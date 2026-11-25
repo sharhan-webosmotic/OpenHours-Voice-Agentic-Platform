@@ -58,6 +58,19 @@ const LIST_SELECT = {
   patient: { select: { id: true, fullName: true, phone: true } },
   doctor: { select: { id: true, fullName: true } },
   service: { select: { id: true, name: true, durationMinutes: true } },
+  /** The visit's issued prescription and its open follow-up, at most one of each (D-024). */
+  prescriptions: {
+    where: { status: 'ISSUED' },
+    select: { id: true, issuedAt: true, fileContentType: true },
+    orderBy: { issuedAt: 'desc' },
+    take: 1,
+  },
+  followUps: {
+    where: { status: 'PENDING' },
+    select: { id: true, dueAt: true, notes: true },
+    orderBy: { dueAt: 'asc' },
+    take: 1,
+  },
 } as const;
 
 export type AppointmentListRow = AppointmentRow & {
@@ -68,6 +81,16 @@ export type AppointmentListRow = AppointmentRow & {
     readonly name: string;
     readonly durationMinutes: number;
   } | null;
+  readonly prescriptions: readonly {
+    readonly id: string;
+    readonly issuedAt: Date | null;
+    readonly fileContentType: string | null;
+  }[];
+  readonly followUps: readonly {
+    readonly id: string;
+    readonly dueAt: Date;
+    readonly notes: string | null;
+  }[];
 };
 
 /**
@@ -102,6 +125,8 @@ export type ListFilters = {
   readonly status?: readonly AppointmentStatus[];
   readonly doctorId?: string;
   readonly patientId?: string;
+  /** Every patient on one telephone line, for the voice agent. Not combined with `patientId`. */
+  readonly patientIds?: readonly string[];
   readonly cursor?: string;
   readonly take: number;
 };
@@ -156,6 +181,7 @@ export const list = async (
       ...(filters.status === undefined ? {} : { status: { in: [...filters.status] } }),
       ...(filters.doctorId === undefined ? {} : { doctorId: filters.doctorId }),
       ...(filters.patientId === undefined ? {} : { patientId: filters.patientId }),
+      ...(filters.patientIds === undefined ? {} : { patientId: { in: [...filters.patientIds] } }),
     },
     select: LIST_SELECT,
     orderBy: [{ startAt: 'asc' }, { id: 'asc' }],

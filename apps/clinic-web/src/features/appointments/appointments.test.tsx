@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWith, stubClient, user } from '../../test-support/harness';
@@ -28,6 +28,8 @@ import { AppointmentsPage } from './AppointmentsPage';
  * browser's zone would show something else and these tests would fail in exactly the way that
  * matters.
  */
+
+const PRESCRIPTION_ID = '0192f0a1-0000-7000-8000-00000000c0de';
 
 const signedIn = (routes = baseRoutes) =>
   stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes });
@@ -256,6 +258,19 @@ describe('the visit outcome in the drawer', () => {
    * whether the visit has started, and a test reading the real clock would flip on the day
    * the fixture's date passes.
    */
+  const drawerWith = (stub: ReturnType<typeof signedIn>) => {
+    renderWith(
+      <AppointmentDetail
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+        now={new Date('2026-11-16T04:00:00.000Z')}
+      />,
+      stub,
+    );
+  };
+
   const drawerAt = (now: string, status: 'SCHEDULED' | 'CONFIRMED' = 'SCHEDULED') => {
     renderWith(
       <AppointmentDetail
@@ -276,17 +291,21 @@ describe('the visit outcome in the drawer', () => {
 
     expect(within(dialog).queryByText('Visit outcome')).not.toBeInTheDocument();
     expect(
-      within(dialog).queryByRole('button', { name: 'Mark as completed' }),
+      within(dialog).queryByRole('button', { name: 'Mark as visited' }),
     ).not.toBeInTheDocument();
     expect(
       within(dialog).queryByRole('button', { name: 'Mark as no show' }),
     ).not.toBeInTheDocument();
   });
 
-  it('is offered once the visit has started, and records the choice', async () => {
+  it('is offered once the visit has started, and records the prescription and follow-up', async () => {
     const stub = signedIn({
       ...baseRoutes,
-      [`POST /api/v1/appointments/${APPOINTMENT_ID}/status`]: { body: appointment },
+      [`POST /api/v1/appointments/${APPOINTMENT_ID}/prescription`]: {
+        status: 201,
+        body: { prescriptionId: PRESCRIPTION_ID },
+      },
+      [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: { status: 204 },
     });
     renderWith(
       <AppointmentDetail
@@ -303,12 +322,84 @@ describe('the visit outcome in the drawer', () => {
     expect(within(dialog).getByText('Visit outcome')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Mark as no show' })).toBeInTheDocument();
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as completed' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as visited' }));
+
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(within(dialog).getByLabelText('Prescription'), photo);
+    await userEvent.type(within(dialog).getByLabelText('Follow-up date'), '2026-11-23');
+    await userEvent.type(within(dialog).getByLabelText('Follow-up note'), 'Review the ECG.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save visit' }));
 
     await waitFor(() => {
-      const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
-      expect(sent?.body).toEqual({ status: 'COMPLETED' });
+      const visit = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
+      expect(visit?.body).toEqual({
+        prescriptionId: PRESCRIPTION_ID,
+        followUp: { dueOn: '2026-11-23', notes: 'Review the ECG.' },
+      });
     });
+    // The file went as itself, before the visit was closed with it.
+    const uploaded = stub.calls.requests.find((request) => request.path.endsWith('/prescription'));
+    expect(uploaded?.body).toBe(photo);
+    // D-024: never the plain status route.
+    expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
+  });
+
+  it('will not record a visit without the prescription', async () => {
+    const stub = signedIn();
+    drawerWith(stub);
+
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as visited' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save visit' }));
+
+    expect(
+      await within(dialog).findByText(
+        'Add the prescription: a photo or a PDF of what the doctor wrote.',
+      ),
+    ).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.method === 'POST')).toBe(false);
+  });
+
+  it('opens a recorded prescription from a link fetched at the click', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const stub = signedIn({
+      ...baseRoutes,
+      [`GET /api/v1/prescriptions/${PRESCRIPTION_ID}/file-url`]: {
+        body: { url: 'https://storage.example.test/rx?signed', expiresInSeconds: 300 },
+      },
+    });
+    renderWith(
+      <AppointmentDetail
+        appointment={{
+          ...appointment,
+          status: 'COMPLETED',
+          prescription: {
+            id: PRESCRIPTION_ID,
+            issuedAt: '2026-11-16T05:00:00.000Z',
+            contentType: 'image/jpeg',
+          },
+          followUp: { id: PRESCRIPTION_ID, dueAt: '2026-11-22T18:30:00.000Z', notes: null },
+        }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+        now={new Date('2026-11-16T06:00:00.000Z')}
+      />,
+      stub,
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('2026-11-23')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'View prescription' }));
+
+    await waitFor(() => {
+      expect(open).toHaveBeenCalledWith(
+        'https://storage.example.test/rx?signed',
+        '_blank',
+        'noopener,noreferrer',
+      );
+    });
+    open.mockRestore();
   });
 
   it('asks a confirmed booking for nothing more than its outcome', async () => {

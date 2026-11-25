@@ -124,10 +124,10 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
   prescriptions: {
     SUPER_ADMIN: '-',
     INTERNAL_ADMIN: '-',
-    CLINIC_OWNER: 'R',
-    CLINIC_MANAGER: '-',
+    CLINIC_OWNER: 'RW',
+    CLINIC_MANAGER: 'RW',
     DOCTOR: 'RW:own',
-    STAFF: '-',
+    STAFF: 'RW',
     VOICE_AGENT: '-',
   },
   follow_ups: {
@@ -242,7 +242,7 @@ describe('the accessors read the matrix correctly', () => {
 
   it('returns false for a denied action', () => {
     expect(permissionScope('DOCTOR', 'recordings', 'read')).toBe(false);
-    expect(permissionScope('STAFF', 'prescriptions', 'read')).toBe(false);
+    expect(permissionScope('VOICE_AGENT', 'prescriptions', 'read')).toBe(false);
     expect(permissionScope('CLINIC_MANAGER', 'platform_users', 'read')).toBe(false);
   });
 

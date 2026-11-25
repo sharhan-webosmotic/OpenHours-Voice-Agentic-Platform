@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import {
   ACTIONS,
@@ -18,6 +18,7 @@ import { jsonBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
 import { markHoursCollected, nextBookableStart } from './support/clinic-schedule.js';
+import { recordVisit, uploadPrescription } from './support/visit-requests.js';
 import {
   AGENT_PROFILE_BODY,
   BOOKING_POLICY_BODY,
@@ -50,6 +51,12 @@ import {
  */
 
 const PASSWORD = 'correct-horse-battery-staple';
+// No S3 server in this suite: storage is stubbed, and the real client has its own test.
+vi.mock(import('../src/storage/object-storage.js'), async (importOriginal) => {
+  const { storageStub } = await import('./support/storage-stub.js');
+  return { ...(await importOriginal()), createObjectStorage: () => storageStub };
+});
+
 const app = createApp({ readiness: () => Promise.resolve() });
 
 let org: OrganisationGraph;
@@ -580,7 +587,57 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       return response.status;
     },
   ],
+  /**
+   * Closing a visit (D-024). Each books its own appointment, because completing one is
+   * terminal. A DOCTOR is granted `own` and the fixture's doctor may not be theirs, so a 404
+   * is a granted answer here, which the guard allows: only a 403 or a 5xx is a failure.
+   */
+  [
+    'POST /api/v1/appointments/:appointmentId/prescription',
+    // An upload leaves the appointment as it was, so every role can share one.
+    async (token) => (await uploadPrescription(app, token, await sharedOpenAppointment())).status,
+  ],
+  [
+    'POST /api/v1/appointments/:appointmentId/visit',
+    async (token) => {
+      const id = await bookAsOwner();
+      const uploaded = await uploadPrescription(app, await tokenFor('CLINIC_OWNER'), id);
+      const { prescriptionId } = jsonBody<{ prescriptionId: string }>(uploaded);
+      const response = await request(app)
+        .post(`/api/v1/appointments/${id}/visit`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ prescriptionId });
+      return response.status;
+    },
+  ],
+  [
+    'GET /api/v1/prescriptions/:prescriptionId/file-url',
+    async (token) => {
+      // A read: one recorded visit serves every role.
+      sharedPrescriptionId ??= await recordVisit(
+        app,
+        await tokenFor('CLINIC_OWNER'),
+        await bookAsOwner(),
+      );
+      const response = await request(app)
+        .get(`/api/v1/prescriptions/${sharedPrescriptionId}/file-url`)
+        .set('Authorization', `Bearer ${token}`);
+      return response.status;
+    },
+  ],
 ]);
+
+/**
+ * One appointment and one recorded visit shared by the recipes that do not change them. A
+ * fresh booking per role ran the fixture clinic's calendar out of free slots.
+ */
+let sharedAppointmentId: string | undefined;
+let sharedPrescriptionId: string | undefined;
+
+const sharedOpenAppointment = async (): Promise<string> => {
+  sharedAppointmentId ??= await bookAsOwner();
+  return sharedAppointmentId;
+};
 
 /**
  * Books an appointment as the clinic owner and returns its id.
@@ -643,6 +700,10 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'POST /api/v1/appointments/:appointmentId/cancel': 'appointments:write',
   'POST /api/v1/appointments/:appointmentId/reschedule': 'appointments:write',
   'POST /api/v1/appointments/:appointmentId/status': 'appointments:write',
+  // D-024: closing a visit is governed by the prescription it records.
+  'POST /api/v1/appointments/:appointmentId/prescription': 'prescriptions:write',
+  'POST /api/v1/appointments/:appointmentId/visit': 'prescriptions:write',
+  'GET /api/v1/prescriptions/:prescriptionId/file-url': 'prescriptions:read',
   'GET /api/v1/appointments/agenda': 'appointments:read',
   'GET /api/v1/appointments/availability': 'appointments:read',
   'GET /api/v1/audit-logs': 'audit_log:read',

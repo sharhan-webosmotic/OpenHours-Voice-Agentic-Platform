@@ -158,6 +158,17 @@ export const PatientProfilePage = () => {
               </dd>
             </div>
             <div className="flex flex-col gap-1">
+              <dt className="text-muted text-xs uppercase tracking-[0.4px]">Contact number</dt>
+              <dd className="m-0 font-semibold text-default text-sm tabular-nums">
+                {/* A masked read nulls both numbers, so the main phone says which null this is. */}
+                {patient.phone === null
+                  ? 'Hidden'
+                  : patient.contactPhone === null
+                    ? 'Not recorded'
+                    : formatPhone(patient.contactPhone)}
+              </dd>
+            </div>
+            <div className="flex flex-col gap-1">
               <dt className="text-muted text-xs uppercase tracking-[0.4px]">Email</dt>
               <dd className="m-0 break-all font-semibold text-default text-sm">
                 {patient.email ?? 'Not recorded'}

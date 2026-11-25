@@ -95,9 +95,19 @@ const email = z.preprocess(
     .nullable(),
 );
 
+/**
+ * A second number to reach the patient on, optional, with an empty field meaning none.
+ * It is never how a patient is found: `phone` is. See the `contact_phone` migration.
+ */
+const contactPhone = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+  phoneSchema.nullable(),
+);
+
 export const patientSchema = z.object({
   fullName,
   phone: phoneSchema,
+  contactPhone: contactPhone.optional(),
   dateOfBirth,
   /**
    * Both optional on a create, so every caller that predates them, the voice agent's

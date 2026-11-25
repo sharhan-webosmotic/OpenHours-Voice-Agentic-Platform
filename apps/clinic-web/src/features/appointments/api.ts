@@ -9,9 +9,12 @@ import {
   type AvailabilityQuery,
   type AvailabilityResult,
   type BookingResult,
+  type PrescriptionFileUrl,
+  type PrescriptionUploadResult,
 } from '@clinicai/api-client';
 import type {
   AppointmentStatus,
+  CompleteVisitInput,
   CancelAppointmentInput,
   CreateAppointmentInput,
   RescheduleAppointmentInput,
@@ -147,6 +150,47 @@ export const appointmentsApi = api.injectEndpoints({
         { type: 'Availability', id: 'DAY' },
       ],
     }),
+
+    /**
+     * The prescription photo or PDF for a visit (D-024). Sent as the file itself; nothing is
+     * invalidated, because an upload alone changes nothing on screen until the visit is marked.
+     */
+    uploadPrescription: build.mutation<
+      PrescriptionUploadResult,
+      { readonly appointmentId: string; readonly file: File }
+    >({
+      query: ({ appointmentId, file }) => ({
+        path: DASHBOARD_PATHS.prescriptionUpload(appointmentId),
+        method: 'POST',
+        body: file,
+      }),
+    }),
+
+    completeVisit: build.mutation<
+      void,
+      { readonly appointmentId: string; readonly input: CompleteVisitInput }
+    >({
+      query: ({ appointmentId, input }) => ({
+        path: DASHBOARD_PATHS.visit(appointmentId),
+        method: 'POST',
+        body: input,
+      }),
+      invalidatesTags: (_result, _error, { appointmentId }) => [
+        { type: 'Appointment', id: appointmentId },
+        { type: 'Appointment', id: 'LIST' },
+        { type: 'Agenda', id: 'RANGE' },
+        // The patient's profile shows the visit, its prescription and its follow-up.
+        { type: 'Patient', id: 'LIST' },
+      ],
+    }),
+
+    /**
+     * A short-lived link to a prescription's file. A mutation, not a query: the URL expires in
+     * minutes, so it is fetched at the click that opens it and never cached.
+     */
+    prescriptionFileUrl: build.mutation<PrescriptionFileUrl, string>({
+      query: (prescriptionId) => ({ path: DASHBOARD_PATHS.prescriptionFileUrl(prescriptionId) }),
+    }),
   }),
 });
 
@@ -159,4 +203,7 @@ export const {
   useRescheduleMutation,
   useCancelMutation,
   useChangeStatusMutation,
+  useUploadPrescriptionMutation,
+  useCompleteVisitMutation,
+  usePrescriptionFileUrlMutation,
 } = appointmentsApi;

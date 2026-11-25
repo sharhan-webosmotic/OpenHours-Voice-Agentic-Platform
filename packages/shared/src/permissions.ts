@@ -245,13 +245,20 @@ export const PERMISSIONS: Matrix = {
     // The agent is IN the recording. Nothing it does needs to read one back.
     VOICE_AGENT: none,
   },
+  /**
+   * EVERY CLINIC ROLE RECORDS A VISIT'S PRESCRIPTION (clinic decision, 2026-11-24, D-024).
+   * The doctor writes it on paper and the front desk usually uploads the photo while marking
+   * the visit done, so a doctor-only grant would leave the clinic unable to close a visit. It
+   * is a record of what the doctor wrote, not a prescribing act. A doctor stays confined to
+   * their own patients, as everywhere.
+   */
   prescriptions: {
     SUPER_ADMIN: none,
     INTERNAL_ADMIN: none,
-    CLINIC_OWNER: r(),
-    CLINIC_MANAGER: none,
+    CLINIC_OWNER: rw(),
+    CLINIC_MANAGER: rw(),
     DOCTOR: rw('own'),
-    STAFF: none,
+    STAFF: rw(),
     // Rule 9: the agent never diagnoses, prescribes or decides anything clinical.
     VOICE_AGENT: none,
   },

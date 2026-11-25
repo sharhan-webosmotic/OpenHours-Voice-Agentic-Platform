@@ -60,6 +60,8 @@ export {
   type AppointmentListPage,
   type AppointmentListQuery,
   type AppointmentView,
+  type PrescriptionFileUrl,
+  type PrescriptionUploadResult,
   type AvailabilityQuery,
   type AvailabilityReason,
   type AvailabilityResult,

@@ -56,6 +56,7 @@ export const PatientForm = ({
     defaultValues: {
       fullName: patient?.fullName ?? '',
       phone: patient?.phone ?? '',
+      contactPhone: patient?.contactPhone ?? '',
       dateOfBirth: patient?.dateOfBirth ?? '',
       sex: patient?.sex ?? null,
       email: patient?.email ?? '',
@@ -128,6 +129,15 @@ export const PatientForm = ({
           hint="A ten-digit Indian mobile number, or one with its country code."
           error={errors.phone?.message}
           {...register('phone')}
+          inputMode="tel"
+          autoComplete="off"
+        />
+
+        <Field
+          label="Contact number"
+          hint="Optional. Another number to reach the patient on. Calls are matched by the phone number above, never this one."
+          error={errors.contactPhone?.message}
+          {...register('contactPhone')}
           inputMode="tel"
           autoComplete="off"
         />

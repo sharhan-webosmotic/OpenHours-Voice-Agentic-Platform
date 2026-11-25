@@ -31,6 +31,7 @@ import { organisationsRouter } from './modules/organisations/organisations.route
 import { patientsRouter } from './modules/patients/patients.routes.js';
 import { appointmentsRouter } from './modules/appointments/appointments.routes.js';
 import { callsRouter } from './modules/calls/calls.routes.js';
+import { prescriptionsRouter, visitsRouter } from './modules/visits/visits.routes.js';
 import { analyticsRouter } from './modules/analytics/analytics.routes.js';
 import { bodyErrorKind } from './common/body-errors.js';
 import { redactRequestUrl } from './common/url-redaction.js';
@@ -98,6 +99,9 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   ['/api/v1/organisations', organisationsRouter],
   ['/api/v1/patients', patientsRouter],
   ['/api/v1/appointments', appointmentsRouter],
+  // The same prefix: closing a visit is an appointment sub-resource (D-024).
+  ['/api/v1/appointments', visitsRouter],
+  ['/api/v1/prescriptions', prescriptionsRouter],
   ['/api/v1/calls', callsRouter],
   ['/api/v1/analytics', analyticsRouter],
   /**

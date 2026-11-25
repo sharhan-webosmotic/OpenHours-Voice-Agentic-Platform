@@ -89,6 +89,15 @@ export class ConflictError extends AppError {
   readonly title = 'Conflict';
 }
 
+/**
+ * The time asked for cannot be booked: outside the hours, past, too soon, or just taken.
+ *
+ * A Conflict like any other on the wire. It is its own class so the voice agent can tell
+ * "that time is not free" from "that appointment changed", and answer the first with the
+ * times that ARE free rather than a bare refusal the caller cannot act on.
+ */
+export class SlotUnavailableError extends ConflictError {}
+
 export class TooManyRequestsError extends AppError {
   readonly status = 429;
   readonly type = `${PROBLEM_BASE}/too-many-requests`;

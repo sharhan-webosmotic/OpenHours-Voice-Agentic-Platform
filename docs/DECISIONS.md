@@ -702,3 +702,60 @@ command in it failed on a fresh shell.
 the next refresh, so a demoted user keeps their previous access for up to the access-token
 lifetime of 15 minutes. This is accepted, and recorded here as well as in
 `docs/features/sign-in.md` so it is not rediscovered as a defect.
+
+---
+
+## D-024 A visit is closed with its prescription, and any clinic role may record it
+
+Decided 2026-11-24 with the clinic, for the pilot.
+
+**What:** an appointment becomes COMPLETED only through "Mark as visited", which needs the
+prescription and takes an optional follow-up date. The general status endpoint no longer
+accepts COMPLETED. The prescription is a **photo or PDF** of what the doctor wrote (JPEG, PNG
+or PDF, up to 10 MB, the type checked from the file's own bytes), not typed items. Every
+clinic role (Owner, Manager, Doctor, Staff) may read and record prescriptions; a Doctor stays
+confined to their own patients. Platform roles and the voice agent still may not.
+
+**Why:** the doctor writes on paper and the front desk closes the visit, so a doctor-only grant,
+which the roadmap's M6 gate assumed, would leave the clinic unable to close a visit at all.
+Uploading the photo records what the doctor prescribed; it is not a prescribing act, so rule 9
+(the agent never prescribes) and the clinical boundary are unchanged.
+
+**What it changes elsewhere:** the M6 gate line "Prescriptions: only Doctor creates and edits;
+Owner reads; Staff and Manager get 403" no longer holds and is superseded by this entry. Typed
+prescription items (`prescription_items`) stay in the schema for a later version.
+
+**How the file is stored:** a private object at `prescriptions/<organisation>/<prescription>`
+in the recordings bucket, served only as a five-minute presigned URL (D-007, D-018). The upload
+is read by the API and written to storage BETWEEN two database transactions, never inside one,
+so a slow upload never holds a database connection.
+
+## D-025 On a call, a booking is found by the number and picked by its day and time
+
+Decided 2026-11-25 with the clinic, for the pilot (option A).
+
+**What:** the voice agent finds bookings by the caller's own line, and picks one by its **day
+and time**, never by a name alone. `lookup_patient` reads back the bookings of the record the
+name matches. When the name matches nobody, matches several, is only a first name that several
+records share, or matches a record with nothing booked, it reads back the days and times of
+**every upcoming booking on that number**, and asks which one. Names are never read out.
+`reschedule` and `cancel` take `currentDate` and `currentTime`, the day and time of the booking
+being changed, and act only when exactly one booking on the line is left after them. The name
+only breaks a tie the day and time leave.
+
+**Why:** a family shares one phone, so `patients.phone` stays non-unique, and speech
+recognition gets names wrong ("Sochitra" for Sojitra) while it hears "Thursday at 11" reliably.
+On 2026-11-25 a caller who said only "Rohit" was matched to a record with nothing booked and
+told there was no appointment, while two records on the same number held their bookings. The
+model never sees appointment ids (Sarvam passes it only the tool message), so it cannot point
+at a booking any other way.
+
+**What it discloses, accepted:** whoever holds the phone hears that someone on this number has
+a booking on a given day and time, though not who. The clinic accepted this: on a shared family
+phone the caller is usually asking about one of those bookings. Option B, reading back only
+the named record's bookings, was declined because it fails exactly the way the "Rohit" call did.
+
+**Unchanged:** only the caller's own line is ever searched, never a number they speak. A line
+with nothing booked, or an `appointmentId` that is not one of its bookings, is answered with a
+call back. An `appointmentId` that is not a uuid is treated as absent, since the model only
+ever invents one. The prompt that sends `currentDate` is v7.

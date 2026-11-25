@@ -139,6 +139,8 @@ export const appointment: AppointmentView = {
   cancellationReason: null,
   rescheduledFromId: null,
   notes: 'Prefers the first slot of the morning.',
+  prescription: null,
+  followUp: null,
   createdAt: '2026-11-01T00:00:00.000Z',
 };
 
@@ -151,6 +153,7 @@ export const patientList: PatientListPage = {
       dateOfBirth: '1988-06-14',
       sex: 'FEMALE',
       email: 'test.patient.one@example.test',
+      contactPhone: null,
       lastAppointmentAt: '2026-10-01T03:30:00.000Z',
       nextAppointmentAt: '2026-11-16T03:30:00.000Z',
       nextAppointment: {

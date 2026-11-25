@@ -119,6 +119,11 @@ export const PatientRow = ({
             <span className="whitespace-nowrap font-medium text-default tabular-nums">
               {formatPhone(patient.phone)}
             </span>
+            {patient.contactPhone !== null && (
+              <span className="whitespace-nowrap text-muted text-xs tabular-nums">
+                Contact: {formatPhone(patient.contactPhone)}
+              </span>
+            )}
             {patient.email !== null && (
               <span className="max-w-[220px] truncate text-muted text-xs">{patient.email}</span>
             )}

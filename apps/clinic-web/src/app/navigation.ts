@@ -1,4 +1,10 @@
-import { isPermitted, isUserRole, type Action, type Resource, type Role } from '@clinicai/shared';
+import {
+  isPermitted,
+  roleBelongsInAudience,
+  type Action,
+  type Resource,
+  type Role,
+} from '@clinicai/shared';
 
 /**
  * The menu, and the rule that decides who sees what.
@@ -116,16 +122,26 @@ export const CLINIC_NAV = [
 ] as const satisfies readonly NavItem[];
 
 /**
- * The items this role may see, in declared order.
+ * The dashboard's authorization predicate, defined once and used by the menu, the route
+ * guard and `useCan`, the mirror of the admin console's `permits`.
  *
- * A MENU IS A PERSON'S MENU. The voice agent is a principal in the permission matrix with
- * a genuine read of appointments, patients, services and the clinic's settings, so filtering
- * on the matrix alone offered it five pages. No session can carry that role, which makes
- * this unreachable rather than a live hole, and an unreachable menu built for a principal
- * that cannot sign in is still the wrong answer to give.
+ * THE ROLE MUST BELONG IN THIS APPLICATION, not merely hold a matrix grant. A platform role
+ * has a masked read of appointments and patients, but only for a clinic it names on each
+ * request (D-017), and this dashboard names none. Sign-in already refuses a platform role
+ * here, yet both applications share the API's refresh cookie, so a session started in the
+ * admin console is restored on a cold load of the dashboard without passing sign-in. Without
+ * this, that session showed the menu and every page failed with "Name the clinic this
+ * request is about".
+ *
+ * A MENU IS A PERSON'S MENU, too: `roleBelongsInAudience` refuses the voice agent, which has
+ * genuine matrix reads but is no person and no sign-in.
  */
+export const permits = (role: Role, resource: Resource, action: Action): boolean =>
+  roleBelongsInAudience(role, 'clinic') && isPermitted(role, resource, action);
+
+/** The items this role may see, in declared order. */
 export const visibleNavigation = (items: readonly NavItem[], role: Role): readonly NavItem[] =>
-  isUserRole(role) ? items.filter((item) => isPermitted(role, item.resource, item.action)) : [];
+  items.filter((item) => permits(role, item.resource, item.action));
 
 /**
  * Where to send this role after sign-in: their first reachable item.

@@ -39,6 +39,7 @@ const REDACTED_KEYS: ReadonlySet<string> = new Set([
   'patientname',
   'phone',
   'phonenumber',
+  'contactphone',
   'dob',
   'dateofbirth',
   'email',

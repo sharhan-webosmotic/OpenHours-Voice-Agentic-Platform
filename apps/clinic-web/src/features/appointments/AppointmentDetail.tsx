@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, UserX } from 'lucide-react';
+import { Check, FileText, UserX } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { canTransition } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -11,7 +11,8 @@ import { TextAreaField } from '../../components/ui/Input';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
 import { formatIsoDay, formatTime24 } from '../../lib/clinicTime';
-import { useCancelMutation, useChangeStatusMutation } from './api';
+import { useCancelMutation, useChangeStatusMutation, usePrescriptionFileUrlMutation } from './api';
+import { VisitForm } from './VisitForm';
 import { sourceLabel, statusBadge, statusLabel } from './status';
 
 /**
@@ -69,10 +70,27 @@ export const AppointmentDetail = ({
   const [changeStatus, changing] = useChangeStatusMutation();
 
   const [confirming, setConfirming] = useState(false);
+  const [recordingVisit, setRecordingVisit] = useState(false);
+  const [mintFileUrl, minting] = usePrescriptionFileUrlMutation();
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
 
   const busy = cancelling.isLoading || changing.isLoading;
+
+  /**
+   * Opens the prescription in a new tab from a link that expires in minutes, fetched at the
+   * click so it is never stale and never cached.
+   */
+  const openPrescription = async (prescriptionId: string): Promise<void> => {
+    setProblem(undefined);
+
+    try {
+      const { url } = await mintFileUrl(prescriptionId).unwrap();
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      setProblem(errorMessage(error, 'The prescription could not be opened. Try again.'));
+    }
+  };
 
   const act = async (action: () => Promise<unknown>): Promise<void> => {
     setProblem(undefined);
@@ -258,48 +276,111 @@ export const AppointmentDetail = ({
           </div>
         )}
 
-      {canWrite && !confirming && started && (offersCompleted || offersNoShow) && (
-        <section className="mt-6" aria-labelledby="visit-outcome">
+      {(appointment.prescription !== null || appointment.followUp !== null) && (
+        <section className="mt-5 flex flex-col gap-2.5" aria-labelledby="visit-record">
           <h3
-            id="visit-outcome"
-            className="m-0 mb-2.5 font-normal text-muted text-xs uppercase tracking-[0.4px]"
+            id="visit-record"
+            className="m-0 font-normal text-muted text-xs uppercase tracking-[0.4px]"
           >
-            Visit outcome
+            Visit record
           </h3>
-          <div className="grid grid-cols-2 gap-2.5">
-            {offersCompleted && (
-              <button
-                type="button"
-                disabled={busy}
+          {appointment.prescription !== null && (
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border-chrome px-4 py-3">
+              <span className="flex items-center gap-2.5 text-default text-sm">
+                <FileText size={16} aria-hidden="true" className="text-accent" />
+                Prescription
+                {appointment.prescription.issuedAt !== null && (
+                  <span className="text-muted text-xs">
+                    {formatIsoDay(appointment.prescription.issuedAt, timeZone)}
+                  </span>
+                )}
+              </span>
+              <Button
+                kind="secondary"
+                loading={minting.isLoading}
                 onClick={() => {
-                  void act(() =>
-                    changeStatus({ appointmentId: appointment.id, status: 'COMPLETED' }).unwrap(),
-                  );
+                  if (appointment.prescription !== null) {
+                    void openPrescription(appointment.prescription.id);
+                  }
                 }}
-                className="flex h-10 items-center justify-center gap-2 rounded-control border border-border-chrome bg-surface font-semibold text-default text-sm hover:border-success/40 hover:bg-success-surface disabled:opacity-60"
               >
-                <Check size={16} aria-hidden="true" className="text-success" />
-                Mark as completed
-              </button>
-            )}
-            {offersNoShow && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  void act(() =>
-                    changeStatus({ appointmentId: appointment.id, status: 'NO_SHOW' }).unwrap(),
-                  );
-                }}
-                className="flex h-10 items-center justify-center gap-2 rounded-control border border-border-chrome bg-surface font-semibold text-default text-sm hover:border-danger/30 hover:bg-danger-surface disabled:opacity-60"
-              >
-                <UserX size={16} aria-hidden="true" className="text-danger" />
-                Mark as no show
-              </button>
-            )}
-          </div>
+                View prescription
+              </Button>
+            </div>
+          )}
+          {appointment.followUp !== null && (
+            <div className="flex flex-col gap-1 rounded-lg border border-border-chrome px-4 py-3">
+              <span className="text-default text-sm">
+                Follow-up on{' '}
+                <strong className="font-semibold">
+                  {formatIsoDay(appointment.followUp.dueAt, timeZone)}
+                </strong>
+              </span>
+              {appointment.followUp.notes !== null && (
+                <span className="whitespace-pre-line text-muted text-xs">
+                  {appointment.followUp.notes}
+                </span>
+              )}
+            </div>
+          )}
         </section>
       )}
+
+      {recordingVisit && (
+        <VisitForm
+          appointmentId={appointment.id}
+          today={formatIsoDay(now.toISOString(), timeZone)}
+          onDone={onClose}
+          onCancel={() => {
+            setRecordingVisit(false);
+          }}
+        />
+      )}
+
+      {canWrite &&
+        !confirming &&
+        !recordingVisit &&
+        started &&
+        (offersCompleted || offersNoShow) && (
+          <section className="mt-6" aria-labelledby="visit-outcome">
+            <h3
+              id="visit-outcome"
+              className="m-0 mb-2.5 font-normal text-muted text-xs uppercase tracking-[0.4px]"
+            >
+              Visit outcome
+            </h3>
+            <div className="grid grid-cols-2 gap-2.5">
+              {offersCompleted && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setRecordingVisit(true);
+                  }}
+                  className="flex h-10 items-center justify-center gap-2 rounded-control border border-border-chrome bg-surface font-semibold text-default text-sm hover:border-success/40 hover:bg-success-surface disabled:opacity-60"
+                >
+                  <Check size={16} aria-hidden="true" className="text-success" />
+                  Mark as visited
+                </button>
+              )}
+              {offersNoShow && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    void act(() =>
+                      changeStatus({ appointmentId: appointment.id, status: 'NO_SHOW' }).unwrap(),
+                    );
+                  }}
+                  className="flex h-10 items-center justify-center gap-2 rounded-control border border-border-chrome bg-surface font-semibold text-default text-sm hover:border-danger/30 hover:bg-danger-surface disabled:opacity-60"
+                >
+                  <UserX size={16} aria-hidden="true" className="text-danger" />
+                  Mark as no show
+                </button>
+              )}
+            </div>
+          </section>
+        )}
 
       {confirming && (
         /**

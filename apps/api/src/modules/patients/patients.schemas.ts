@@ -73,6 +73,8 @@ export const patientSummarySchema = z.object({
   /** Null when not recorded, and for a platform role's masked read. */
   sex: z.enum(PATIENT_SEXES).nullable(),
   email: z.string().nullable(),
+  /** A second number to reach the patient on. Never how a patient is found. */
+  contactPhone: z.string().nullable(),
   lastAppointmentAt: z.string().nullable(),
   nextAppointmentAt: z.string().nullable(),
   /** The same visit as `nextAppointmentAt`, with what it is and its state. */

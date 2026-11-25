@@ -118,3 +118,17 @@ describe('sex and email on a patient', () => {
     expect('email' in parsed).toBe(false);
   });
 });
+
+describe('a patient’s contact number', () => {
+  it('is optional, normalised like the main number, and empty means none', () => {
+    expect(patientSchema.parse(valid)).not.toHaveProperty('contactPhone');
+    expect(patientSchema.parse({ ...valid, contactPhone: '91234 56789' }).contactPhone).toBe(
+      '+919123456789',
+    );
+    expect(patientSchema.parse({ ...valid, contactPhone: '  ' }).contactPhone).toBeNull();
+  });
+
+  it('refuses a number nobody could ring', () => {
+    expect(patientSchema.safeParse({ ...valid, contactPhone: '12345' }).success).toBe(false);
+  });
+});
