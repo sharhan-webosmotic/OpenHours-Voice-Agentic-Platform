@@ -14,6 +14,7 @@ the work lands, not marked done.
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
 | [V3](#v3-a-tool-body-that-fails-validation-is-spoken-as-the-request-is-invalid)          | Tool validation failures speak "The request is invalid."       | **Before a real patient call**                                    |
 | [V4](#v4-a-caller-with-several-upcoming-appointments-cannot-move-or-cancel-one)          | No way to say which appointment to move or cancel              | **Before a real patient call**                                    |
+| [V6](#v6-recording-is-off-for-the-pilot-and-off-is-not-enforced)                         | Recording is off but not enforced, and on needs master-v2      | **Before a real patient call**                                    |
 | [V5](#v5-a-retried-voice-booking-can-make-a-second-appointment)                          | Booking idempotency rests on a client-supplied key             | Before a second clinic                                            |
 | [M1-03](#m1-03-openapi-document-and-generated-client)                                    | OpenAPI document, drift check and generated client             | With M1-14, right after the first real call. Slipped twice        |
 | [M1-14](#m1-14-replace-the-appplatform-guc-with-a-separate-platform-database-role)       | The platform database role replacing `app.platform`            | After the first real call, before a load test or a second clinic  |
@@ -303,6 +304,36 @@ request become the same thing, answered with the existing appointment and `repla
 
 Tests: the same booking sent twice in sequence and ten times concurrently makes one appointment
 and one patient record, with no header and no call identifiers.
+
+---
+
+## V6 Recording is off for the pilot, and off is not enforced
+
+**Due: before a real patient call.** Both halves.
+
+The pilot clinic's consent mode is `NOT_RECORDED`, confirmed by Sharhan on 2026-11-04. That is
+true today only because nothing announces a recording to the caller and the clinic has chosen
+not to record. Two things follow.
+
+**Turning recording on needs a master-v2.** `v1` has no recording line, and its GREETING state
+is fixed wording, so an announcement cannot be added through the clinic's settings. Recording
+can be enabled only with a new prompt version whose greeting announces it, as `ANNOUNCEMENT`
+with the exact words stored. The wording needs Dr. Sudhir's approval before it is landed,
+because it is said to his patients on his behalf.
+
+**Until then the recording path is untested end to end.** The download from Sarvam into our
+bucket and the presigned playback in the call drawer have only ever run against stubs. They
+stay untested until a clinic records with consent.
+
+**`NOT_RECORDED` is a label, not a control.** Nothing reads it. Every ingested call queues the
+recording job (`processWebhookEvent` returns `recordingQueued: true`,
+`apps/api/src/voice/ingest.service.ts`), and `downloadRecording` copies whatever audio Sarvam
+holds into our bucket. So if the Sarvam agent records, a clinic marked as not recording has
+its patients' audio stored anyway. What is owed, before a real patient call: either the
+recording job skips the copy when the clinic's mode is `NOT_RECORDED` (still running the call
+verification it also does), or recording is confirmed switched off in the Sarvam agent and a
+test call shows no audio arriving. The first is the control. The second is a configuration that
+can drift.
 
 ---
 

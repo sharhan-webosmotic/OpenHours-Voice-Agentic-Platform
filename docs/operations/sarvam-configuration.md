@@ -23,6 +23,12 @@ than follows.** They are collected in the last section.
 | `<organisation id>` | The clinic page URL in the admin console                                 | Webhook `metadata` (cross-check only)     |
 | The rendered prompt | Clinic page, "Master prompt", or `pnpm prompt:render "<clinic name>"`    | The agent's instructions in Sarvam        |
 
+From v4 the prompt uses three of Sarvam's own call variables: `@current_day`, `@current_date`
+and `@current_time`, filled by Sarvam at the start of every call. Pasted text is only words, so
+after pasting, delete each of the three and insert it again by typing `@` and choosing it from
+the list, so that it becomes a variable. On the first test call, ask the agent the date and the
+time, to confirm Sarvam fills them in India time.
+
 If either secret was not copied when it was shown, regenerate it from the console. Regenerating
 the tool secret breaks every tool in an agent that still holds the old one. Regenerating the
 webhook secret breaks the webhook URL in the deployment that still holds the old one.
@@ -71,16 +77,37 @@ Three 200 refusals tell you the configuration, not the caller, is wrong:
 | `Sorry, I did not catch that. Could you say it again?`                   | The body was not valid JSON, or was over the size limit                                 |
 | `I am not able to do that right now. I can have somebody call you back.` | An unexpected server failure. The API log has the cause as "voice tool call failed"     |
 
+### What the model is given back: step 3 of every tool
+
+Sarvam does not hand the model the response body. It hands it only what step 3 of the tool
+editor, "Send fields from the API response to the agent", says. **Left empty, the model is told
+"Request completed successfully." and nothing else.** That was the cause of every invented time,
+date and booking on the calls of 2026-11-23 and 2026-11-24: the API answered correctly each
+time, and the model never saw it. The Log Analyser shows it as the tool call's
+"Message To Llm".
+
+Every tool's step 3 is set to the same template, inserting each field with `@`:
+
+```
+ok: @ok. @message
+```
+
+`message` is written to carry everything the agent may say: the day and free times, the fees
+and the clinic's FAQs, a refusal and what to ask next. That is deliberate, so no list field has
+to be passed. `check-availability` may also add ` Date to send to book: @data.date` if the
+picker offers nested fields. The editor's Send button cannot test a tool whose `callerNumber`
+is the User identifier: outside a call it is `null`.
+
 ### Where each body field comes from
 
 Two fields come from Sarvam's **call context**, never from what was said. Everything else comes
 from the conversation.
 
-| Field           | Source                                                    | Rule                                                                                                                                  |
-| --------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `callerNumber`  | Call context: **User Identifier** (the caller's own line) | Must be templated in from the call context. Never filled by the model. It is the only thing that identifies a patient                 |
-| `callId`        | Call context: **Interaction ID**, if used at all          | Only meaningful together with `toolCallId`. See the warning under `book`                                                              |
-| everything else | The conversation                                          | `date` as `YYYY-MM-DD` and `time` as `HH:MM` (24-hour), both in the **clinic's local time**. The API converts to UTC, never the agent |
+| Field           | Source                                                    | Rule                                                                                                                                                                                                                                                                                                                                                  |
+| --------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `callerNumber`  | Call context: **User Identifier** (the caller's own line) | Must be templated in from the call context. Never filled by the model. It is the only thing that identifies a patient                                                                                                                                                                                                                                 |
+| `callId`        | Call context: **Interaction ID**, if used at all          | Only meaningful together with `toolCallId`. See the warning under `book`                                                                                                                                                                                                                                                                              |
+| everything else | The conversation                                          | `date` as the caller's own word (`today`, `tomorrow`, `monday` to `sunday`) or `YYYY-MM-DD`, and `time` as `HH:MM` (24-hour), both in the **clinic's local time**. The API resolves the word on the clinic's calendar and converts to UTC, never the agent. A weekday means the next one, never today. Every reply names the weekday and date it used |
 
 `callerNumber` may arrive in any common format (`+919876543210`, `09876543210`, `98765 43210`).
 It is normalised with India as the default region. If it is missing or unusable, the caller is
@@ -115,6 +142,16 @@ Response `data` (when `ok` is `true`):
 | `hours`          | array of `{ weekday: "MONDAY".."SUNDAY", opensAtMinute: int, closesAtMinute: int }`  | Minutes from local midnight. A weekday with no entry is a weekly off, but only if `hoursCollected` is `true`                 |
 | `services`       | array of `{ id: uuid, name: string, durationMinutes: int, priceMinor: int or null }` | `id` can be passed as `serviceId` to the availability and booking tools. `priceMinor` is in paise (divide by 100 for rupees) |
 | `faqs`           | array of `{ question: string, answer: string }`                                      | The clinic's own answers. Use them as written                                                                                |
+
+The `message` per topic, which is what the model actually receives (see section 1):
+
+- `hours`: every weekday, with each break said as closed
+- `address`: the address
+- `services`: each service with its length and fee in rupees, "Heart check-up, 45 minutes,
+  ₹3,000". A price nobody set is said as "fee not listed", never as free
+- `general`: the clinic's name, the services and fees, the address, and every FAQ as written
+
+Every topic ends with today's weekday, date and time.
 
 Example response:
 
@@ -164,14 +201,27 @@ Example:
 
 Response `data`:
 
-| Field       | Type    | Tell the agent                                                                                                        |
-| ----------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
-| `found`     | boolean | `true`: the caller's line has exactly one matching record. Proceed. The stored name is never returned, and never said |
-| `needsName` | boolean | `true`: ask for the full name (the `message` does), then call this tool again with `fullName` added                   |
+| Field       | Type    | Tell the agent                                                                                                                                                                                                                             |
+| ----------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `found`     | boolean | `true`: the caller's line has exactly one matching record. Proceed. The stored name is never returned, and never said                                                                                                                      |
+| `needsName` | boolean | `true`: ask for the full name (the `message` does), then call this tool again with `fullName` added                                                                                                                                        |
+| `upcoming`  | array   | Only when `found` is `true`: the caller's upcoming appointments, each `{ appointmentId, date, day, time, spoken }`. The `message` reads them out by day and time. The agent never sees this field (step 3 sends `@ok` and `@message` only) |
+
+When the line is found, the `message` reads the caller's upcoming bookings back, by day and time
+only: "Thank you. I can see an appointment on Wednesday 25 November at 10:00 AM." No service,
+doctor or name is said. The agent confirms that booking with the caller before moving or
+cancelling it.
+
+When the name does not settle whose bookings they are (it matches nobody, several people, only
+a first name several records share, or a record with nothing booked) and the number has
+bookings, the `message` reads back **every upcoming booking on the number**, by day and time,
+and asks which one (D-025): "Thank you. I can see appointments on this number on Thursday 26
+November at 11:00 AM and on Friday 27 November at 5:30 PM. Which one are you calling about?"
+`data` then carries `onThisNumber: true`. Names are never read out.
 
 `found: false, needsName: false` means a new caller whose name is already given. Proceed as a
-new patient. Several records on one line (a family) returns `needsName: true`, and the names
-are never listed.
+new patient. Several records on one line with nothing booked returns `needsName: true`, and the
+names are never listed.
 
 ```json
 {
@@ -187,32 +237,36 @@ are never listed.
 
 Request body:
 
-| Field         | Type                | Required | Source                          |
-| ------------- | ------------------- | -------- | ------------------------------- |
-| `date`        | string `YYYY-MM-DD` | **yes**  | Conversation, clinic-local date |
-| `doctorId`    | uuid                | no       | A previous tool's `data`        |
-| `doctorName`  | string              | no       | Conversation                    |
-| `serviceId`   | uuid                | no       | `clinic-info` `services[].id`   |
-| `serviceName` | string              | no       | Conversation                    |
+| Field         | Type   | Required | Source                                                                                                                                                            |
+| ------------- | ------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `date`        | string | **yes**  | The caller's word (`today`, `tomorrow`, a weekday), or `YYYY-MM-DD`. Prefer the word: the agent has no calendar                                                   |
+| `doctorId`    | uuid   | no       | A previous tool's `data`                                                                                                                                          |
+| `doctorName`  | string | no       | Conversation                                                                                                                                                      |
+| `serviceId`   | uuid   | no       | `clinic-info` `services[].id`                                                                                                                                     |
+| `serviceName` | string | no       | The caller's words for the visit: `first visit`, `follow-up`, `ECG`. Send it on every call: a clinic with several services refuses without it, naming the choices |
 
 There is no `callerNumber` here: a slot list names nobody. Send an id when one is known,
 otherwise the name the caller used. If neither is sent, the clinic's only doctor or service is
 used, and the agent is asked which one when there is more than one.
 
 ```json
-{ "date": "2026-11-10", "serviceName": "consultation" }
+{ "date": "tomorrow", "serviceName": "first visit" }
 ```
 
 Response `data` when there are free slots:
 
-| Field       | Type                                                            | Tell the agent                                                                                       |
-| ----------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `date`      | string `YYYY-MM-DD`                                             | The day checked                                                                                      |
-| `timeZone`  | string                                                          | Ignore                                                                                               |
-| `doctorId`  | uuid                                                            | **Pass it to `book` unchanged**, so the booking is for the same doctor                               |
-| `serviceId` | uuid                                                            | **Pass it to `book` unchanged**                                                                      |
-| `slots`     | array of `{ startAt: ISO UTC, endAt: ISO UTC, label: "HH:MM" }` | Offer **only** these. `label` is the clinic-local time, in exactly the format `book` takes as `time` |
-| `reason`    | `null`                                                          |                                                                                                      |
+| Field    | Type                                             | Tell the agent                                                       |
+| -------- | ------------------------------------------------ | -------------------------------------------------------------------- |
+| `date`   | string `YYYY-MM-DD`                              | The day checked. Send it to `book` as `date`                         |
+| `day`    | string                                           | The day as it is said: "Wednesday 25 November"                       |
+| `today`  | string `YYYY-MM-DD`                              | The clinic's today                                                   |
+| `now`    | string `HH:MM`                                   | The clinic's time now                                                |
+| `slots`  | array of `{ label: "HH:MM", spoken: "5:00 PM" }` | Offer **only** these. Say `spoken`, send `label` to `book` as `time` |
+| `reason` | `null`                                           |                                                                      |
+
+There are no UTC instants and no ids in this reply. On 2026-11-24 the agent read the UTC
+instants that used to sit beside each label (`11:30Z` for 17:00) and offered a caller
+"11 AM and 2 PM", a time in the clinic's break. Send `serviceName` to `book`, as here.
 
 When the day has nothing free, `ok` is still `true`, `slots` is `[]`, and `reason` is one of
 `HOURS_NOT_COLLECTED`, `CLINIC_CLOSED`, `DOCTOR_NOT_WORKING`, `DAY_IN_THE_PAST`,
@@ -225,19 +279,13 @@ ask ("Which doctor would you like to see?").
 ```json
 {
   "ok": true,
-  "message": "There is 10:00, 10:30, 11:00 and more on that day. Which would you like?",
+  "message": "On Wednesday 25 November there are free times between 10:15 AM and 12:45 PM, and between 5:00 PM and 7:45 PM. Offer only these. Which time would you like?",
   "data": {
-    "date": "2026-11-10",
-    "timeZone": "Asia/Kolkata",
-    "doctorId": "0192f0a1-0000-7000-8000-0000000000d1",
-    "serviceId": "0192f0a1-0000-7000-8000-000000000001",
-    "slots": [
-      {
-        "startAt": "2026-11-10T04:30:00.000Z",
-        "endAt": "2026-11-10T05:00:00.000Z",
-        "label": "10:00"
-      }
-    ],
+    "date": "2026-11-25",
+    "day": "Wednesday 25 November",
+    "today": "2026-11-24",
+    "now": "10:23",
+    "slots": [{ "label": "10:15", "spoken": "10:15 AM" }],
     "reason": null
   }
 }
@@ -249,19 +297,20 @@ ask ("Which doctor would you like to see?").
 
 Request body:
 
-| Field          | Type                | Required | Source                                                                         |
-| -------------- | ------------------- | -------- | ------------------------------------------------------------------------------ |
-| `callerNumber` | string              | no       | **Call context: User Identifier**                                              |
-| `phone`        | string              | no       | Conversation. Only needed when the caller's line is withheld or unusable       |
-| `fullName`     | string              | no       | Conversation. Required for a new caller, and for a line several patients share |
-| `date`         | string `YYYY-MM-DD` | **yes**  | Conversation, clinic-local                                                     |
-| `time`         | string `HH:MM`      | **yes**  | A `label` from `check-availability`                                            |
-| `doctorId`     | uuid                | no       | `check-availability` `data.doctorId`                                           |
-| `doctorName`   | string              | no       | Conversation, if no id                                                         |
-| `serviceId`    | uuid                | no       | `check-availability` `data.serviceId`                                          |
-| `serviceName`  | string              | no       | Conversation, if no id                                                         |
-| `callId`       | string              | no       | Call context: Interaction ID. **Leave out** for now, see below                 |
-| `toolCallId`   | string              | no       | **Leave out.** No known source                                                 |
+| Field          | Type           | Required | Source                                                                                                                                                                        |
+| -------------- | -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `callerNumber` | string         | no       | **Call context: User Identifier**                                                                                                                                             |
+| `phone`        | string         | no       | Conversation: a number the caller GAVE. With a withheld line it is the record's number; otherwise, if different, it is kept as the record's contact number and never searched |
+| `newPatient`   | string         | no       | `yes` only after the caller says the booking is for someone new (see below)                                                                                                   |
+| `fullName`     | string         | no       | Conversation. Required for a new caller, and for a line several patients share                                                                                                |
+| `date`         | string         | **yes**  | The `date` from the `check-availability` reply, or the caller's word                                                                                                          |
+| `time`         | string `HH:MM` | **yes**  | A `label` from `check-availability`                                                                                                                                           |
+| `doctorId`     | uuid           | no       | `check-availability` `data.doctorId`                                                                                                                                          |
+| `doctorName`   | string         | no       | Conversation, if no id                                                                                                                                                        |
+| `serviceId`    | uuid           | no       | `check-availability` `data.serviceId`                                                                                                                                         |
+| `serviceName`  | string         | no       | The same value as sent to `check-availability`                                                                                                                                |
+| `callId`       | string         | no       | Call context: Interaction ID. **Leave out** for now, see below                                                                                                                |
+| `toolCallId`   | string         | no       | **Leave out.** No known source                                                                                                                                                |
 
 Optional header: `Idempotency-Key`, up to 200 printable characters.
 
@@ -302,6 +351,22 @@ A refused booking (slot taken, too little notice, unknown doctor, missing name o
 `ok: false` with the question or explanation in `message`. Nothing is created, including the
 new patient's record.
 
+**One line, more than one person.** A phone number is not unique: a family shares one. A
+booking finds the patient by the caller's line and the name. A surname the recogniser spelt
+another way, with the same first name, is the same person. When the line already has patients
+and the name matches none of them, the booking is refused with "Is this appointment for someone
+new, or for a patient already registered on this number?…", and a second record is made only
+when the call is repeated with `newPatient: "yes"`. Stored names are never said.
+
+A different number the caller gives (`phone`) is saved as the patient's **contact number**:
+staff see it, and the clinic can ring the patient on it. It is never used to find anybody, so
+calling from it does not reach the record. The voice agent never edits an existing record, so
+a contact number given for a patient already on record is not saved.
+
+In Sarvam, the `book` tool's body needs `phone` and `newPatient` as fields the agent fills
+("Let the agent decide"), beside `callerNumber` (User identifier), `fullName`, `date`, `time`
+and `serviceName`.
+
 **Warning on duplicate protection.** A retried call is recognised as a replay only when the
 body carries **both** `callId` and `toolCallId`, or when the `Idempotency-Key` header is set.
 Do **not** configure a fixed `Idempotency-Key` header or a fixed `toolCallId` in Sarvam: every
@@ -316,17 +381,25 @@ Sarvam retries is also UNKNOWN.
 
 Request body:
 
-| Field                  | Type                | Required | Source                                                                     |
-| ---------------------- | ------------------- | -------- | -------------------------------------------------------------------------- |
-| `callerNumber`         | string              | no*      | **Call context: User Identifier**. *Without it, nothing can be moved       |
-| `appointmentId`        | uuid                | no       | `book`'s `data.appointmentId`, only if booked earlier **in the same call** |
-| `fullName`             | string              | no       | Conversation, when the line is shared                                      |
-| `date`                 | string `YYYY-MM-DD` | **yes**  | The new day, clinic-local                                                  |
-| `time`                 | string `HH:MM`      | **yes**  | The new time, ideally a `label` from `check-availability`                  |
-| `callId`, `toolCallId` | string              | no       | Accepted and **not used**. Leave out                                       |
+| Field                  | Type           | Required | Source                                                                                                                      |
+| ---------------------- | -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `callerNumber`         | string         | no*      | **Call context: User Identifier**. *Without it, nothing can be moved                                                        |
+| `appointmentId`        | uuid           | no       | **Do not define this parameter in Sarvam.** The model cannot see ids and invents one. A value that is not a uuid is ignored |
+| `fullName`             | string         | no       | Conversation. Only breaks a tie the day and time leave                                                                      |
+| `currentDate`          | string         | no       | The **old** booking's day, as `lookup_patient` read it ("Thursday 26 November"). Add it in Sarvam                           |
+| `currentTime`          | string         | no       | The **old** booking's time ("11:00 AM"), when two fall on one day. Add it in Sarvam                                         |
+| `date`                 | string         | **yes**  | The new day: the caller's word, or `YYYY-MM-DD`                                                                             |
+| `time`                 | string `HH:MM` | **yes**  | The new time, ideally a `label` from `check-availability`                                                                   |
+| `callId`, `toolCallId` | string         | no       | Accepted and **not used**. Leave out                                                                                        |
 
 ```json
-{ "callerNumber": "+919876543210", "date": "2026-11-12", "time": "16:30" }
+{
+  "callerNumber": "+919876543210",
+  "currentDate": "Thursday 26 November",
+  "currentTime": "11:00 AM",
+  "date": "Saturday 28 November",
+  "time": "5:00 PM"
+}
 ```
 
 Response `data`:
@@ -337,10 +410,20 @@ Response `data`:
 | `startAt`       | ISO UTC | Ignore                 |
 | `endAt`         | ISO UTC | Ignore                 |
 
-Only the caller's own line's upcoming appointments can be moved. With exactly one, it is moved.
-With none, or an `appointmentId` that is not theirs, the answer is a call-back offer. With more
-than one, the agent is asked "Which day were you calling about?", and see the limitation in
-section 5: there is no field to send that answer.
+Only upcoming bookings on the caller's own line can be moved, whoever on the line they belong
+to (D-025). `currentDate`, then `currentTime`, then `fullName` narrow them, and the booking is
+moved only when exactly one is left. With none on the line, or an `appointmentId` that is not
+one of them, the answer is a call-back offer. A `currentDate` with no booking is answered "I
+cannot see an appointment on this number on …", followed by the days there are. More than one
+left is answered "There is more than one appointment on this number, on … Which one should I
+change?". A value that is not a uuid (on 2026-11-25 the model sent the placeholder
+`current_appointment_id`, and the move was refused) is treated as no `appointmentId` at all.
+
+A time the clinic cannot take (closed, past, too soon, taken) is refused with `ok: false`, the
+appointment is left where it was, and the `message` names the times still free that day:
+"The appointment has not been moved yet. That time is no longer available. On Tuesday 24
+November there are free times between 5:00 PM and 7:45 PM. …" `book` answers a refused time
+the same way.
 
 ### 2.6 `cancel`
 
@@ -351,8 +434,10 @@ Request body:
 | Field                  | Type   | Required | Source                                                                   |
 | ---------------------- | ------ | -------- | ------------------------------------------------------------------------ |
 | `callerNumber`         | string | no*      | **Call context: User Identifier**. *Without it, nothing can be cancelled |
-| `appointmentId`        | uuid   | no       | As for `reschedule`                                                      |
-| `fullName`             | string | no       | Conversation, when the line is shared                                    |
+| `appointmentId`        | uuid   | no       | **Do not define it in Sarvam**, as for `reschedule`                      |
+| `fullName`             | string | no       | Conversation. Only breaks a tie, as for `reschedule`                     |
+| `currentDate`          | string | no       | The booking's day, as for `reschedule`. Add it in Sarvam                 |
+| `currentTime`          | string | no       | The booking's time, as for `reschedule`. Add it in Sarvam                |
 | `reason`               | string | no       | Conversation, at most 500 characters. Tell the agent: no symptoms here   |
 | `callId`, `toolCallId` | string | no       | Accepted and **not used**. Leave out                                     |
 
@@ -367,7 +452,7 @@ Response `data`:
 | `appointmentId` | uuid   | The cancelled appointment |
 | `cancelled`     | `true` |                           |
 
-Same ownership rule and the same limitation as `reschedule`.
+Picked the same way as for `reschedule`.
 
 ## 3. The webhook
 
@@ -497,8 +582,6 @@ finds out.
 | 13  | `phone_numbers[]` against `agent_phone_number` in the deployment's `connection_configs`                       | Doc inconsistency (Q8)                             | Which one the dashboard or API accepts                                                                              |
 | 14  | Pausing a deployment by API                                                                                   | UNKNOWN (Q8)                                       | Rollback may mean deleting the deployment                                                                           |
 
-One limitation that is ours, not Sarvam's: **a caller with more than one upcoming appointment
-cannot move or cancel either by voice.** The tools ask "Which day were you calling about?", but
-there is no body field for the answer, and the agent has no way to learn the `appointmentId` of
-an appointment booked on an earlier call. Such a caller is offered a call back in practice. Test
-it only to confirm that is what happens.
+A caller with more than one upcoming appointment can move or cancel one by voice: `lookup-patient`
+reads them all back with their `appointmentId`s, the caller says which, and the agent sends that
+id. Test it once with two bookings on one line.

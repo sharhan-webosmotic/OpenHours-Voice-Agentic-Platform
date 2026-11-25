@@ -266,17 +266,22 @@ because the agent quotes prices aloud and books by duration.
 | BP and cholesterol management      | 15 min   | Rs 400   | **Placeholder**         |
 | Heart check-up                     | 45 min   | Rs 3,000 | **Placeholder**         |
 
-**Recording is enabled, but no announcement is made to the caller.** The `v1` prompt has no
-recording line. Before a real patient dials, either add an announcement to the greeting or turn
-recording off. Every test call until then is Sharhan's own.
+**Recording is off.** The consent mode is `NOT_RECORDED`, confirmed by Sharhan on 2026-11-04,
+because the `v1` prompt has no recording line and nothing announces a recording to the caller.
+Turning it on needs a master-v2 whose greeting announces it, approved by Dr. Sudhir. **The mode
+is not enforced:** the recording job copies whatever audio Sarvam holds, whatever the mode says.
+Until the job honours it, or the Sarvam agent is confirmed not to record, every test call is
+Sharhan's own. Both are tracked as V6 in `docs/BACKLOG.md`.
+
+**The clinic's greeting field reaches no caller under `v1`.** `v1` fixes its own opening line in
+its GREETING state and has no `{{greeting}}` placeholder, so the stored greeting is read only by
+readiness, by the admin console and by the older `v0` prompts. Changing it changes nothing the
+agent says. To change what callers hear, change the prompt: a new version, as above. The field
+holds the same words as `v1`'s greeting today so that the two do not disagree on screen, not
+because one feeds the other.
 
 Also not yet stored, because the clinic has not said or the platform has no field for it:
 
-- **No recording consent mode.** Calls are recorded and nothing announces it, and none of the
-  three modes says that: `NOT_RECORDED` would deny the recording, and `ANNOUNCEMENT` or
-  `EXPLICIT_OPT_IN` would claim a notice that is not played. So the mode is left unset, which
-  readiness reports, rather than stored as something untrue. The confirmation is unset with it,
-  because there is no arrangement on record for anyone to have confirmed.
 - **No public holiday calendar.** The platform has none. Closure on public holidays is an FAQ
   answer, so the agent can still offer a free slot on a holiday.
 - **The doctor's experience and languages, payment modes, walk-ins and the landmark** are stored

@@ -1,6 +1,12 @@
 import { MASTER_PROMPT_V0_PLACEHOLDER } from './master-v0-placeholder.js';
 import { MASTER_PROMPT_V0_CALLER_IDENTITY } from './master-v0-caller-identity.js';
 import { MASTER_PROMPT_V1 } from './master-v1.js';
+import { MASTER_PROMPT_V2 } from './master-v2.js';
+import { MASTER_PROMPT_V3 } from './master-v3.js';
+import { MASTER_PROMPT_V4 } from './master-v4.js';
+import { MASTER_PROMPT_V5 } from './master-v5.js';
+import { MASTER_PROMPT_V6 } from './master-v6.js';
+import { MASTER_PROMPT_V7 } from './master-v7.js';
 
 /**
  * Every master prompt version the platform knows, keyed by the string a clinic stores.
@@ -81,6 +87,45 @@ const VERSIONS: readonly PromptVersion[] = [
     version: 'v1',
     template: MASTER_PROMPT_V1,
     approved: true,
+  },
+  /**
+   * v1 with explicit date and time handling, after the first real calls. NOT APPROVED until
+   * the clinic has heard it on test calls: the renderer warns, it does not refuse.
+   */
+  {
+    version: 'v2',
+    template: MASTER_PROMPT_V2,
+    approved: false,
+  },
+  /** v2 plus the service on every availability and booking call. Unapproved until heard. */
+  {
+    version: 'v3',
+    template: MASTER_PROMPT_V3,
+    approved: false,
+  },
+  /**
+   * v3 plus Sarvam's live date and time, reading a caller's booking back before changing it,
+   * and names in English letters. Unapproved until heard.
+   */
+  {
+    version: 'v4',
+    template: MASTER_PROMPT_V4,
+    approved: false,
+  } /** v4 with Sarvam's tool names, asking only for what the model is given. Unapproved until heard. */,
+  {
+    version: 'v5',
+    template: MASTER_PROMPT_V5,
+    approved: false,
+  } /** v5 with the number question and the new-patient answer. Unapproved until heard. */,
+  {
+    version: 'v6',
+    template: MASTER_PROMPT_V6,
+    approved: false,
+  } /** v6 with the booking to change named by its day and time (D-025). Unapproved until heard. */,
+  {
+    version: 'v7',
+    template: MASTER_PROMPT_V7,
+    approved: false,
   },
 ];
 

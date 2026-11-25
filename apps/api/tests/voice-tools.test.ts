@@ -6,6 +6,8 @@ import { jsonBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, mintToolSecret, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
 import { markHoursCollected, nextBookableLocal } from './support/clinic-schedule.js';
+import { clinicDayOf } from '@clinicai/shared';
+import { spokenDay, spokenTime } from '../src/voice/spoken-day.js';
 
 /**
  * The voice tool endpoints, driven the way Sarvam will drive them.
@@ -212,6 +214,222 @@ describe('offering times', () => {
   });
 });
 
+describe('the day the caller named', () => {
+  // The first real call (2026-11-23) offered Tuesday's hours as Monday's: the agent had to
+  // invent the date. Now it may send the word, and every answer names the day it resolved.
+  it('resolves "today" on the clinic’s calendar and says which day that is', async () => {
+    const today = clinicDayOf(new Date(), 'Asia/Kolkata');
+    const envelope = envelopeOf(await tool('check-availability', secret).send({ date: 'today' }));
+
+    expect(envelope.data).toMatchObject({ date: today, day: spokenDay(today) });
+    expect(envelope.message).toContain(spokenDay(today));
+  });
+
+  it('names every free stretch of the day rather than three times and "more"', async () => {
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(await tool('check-availability', secret).send({ date: when.date }));
+    const slots = envelope.data?.['slots'] as readonly { readonly spoken: string }[];
+
+    expect(envelope.message).toMatch(
+      new RegExp(
+        `^(On ${spokenDay(when.date)}|Today, ${spokenDay(when.date)}, at \\d{1,2}:\\d\\d [AP]M,) there are free times (between|at) `,
+      ),
+    );
+    // The first and last bookable starts are both in the sentence, so the day is complete.
+    expect(envelope.message).toContain(slots[0]?.spoken);
+    expect(envelope.message).toContain(slots.at(-1)?.spoken);
+  });
+
+  it('hands the agent each time as a label and as it is said, and nothing in UTC', async () => {
+    // On 2026-11-24 the agent read the UTC instants beside the labels and offered a caller
+    // "11 AM and 2 PM" for a day whose free times were 17:00 to 19:45.
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(await tool('check-availability', secret).send({ date: when.date }));
+    const slots = envelope.data?.['slots'] as readonly Record<string, unknown>[];
+
+    expect(slots.length).toBeGreaterThan(0);
+    for (const slot of slots) {
+      expect(Object.keys(slot).sort()).toEqual(['label', 'spoken']);
+      expect(slot['spoken']).toBe(spokenTime(String(slot['label'])));
+    }
+    expect(JSON.stringify(envelope.data)).not.toMatch(/\d{2}:\d{2}:\d{2}(\.\d+)?Z/);
+  });
+
+  it('asks for the day again, and books nothing, when it cannot read the day', async () => {
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(
+      await tool('book', secret).send({
+        callerNumber: clinic.patientPhone,
+        date: 'sometime soon',
+        time: when.time,
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toBe(
+      'Nothing has been booked yet. Which day would you like? You can say today, tomorrow, a day of the week, or a date.',
+    );
+  });
+
+  it('reads a date the way the agent actually writes one', async () => {
+    const when = nextBookableLocal();
+    const [year, month, day] = when.date.split('-');
+    const envelope = envelopeOf(
+      await tool('check-availability', secret).send({ date: `${day}/${month}/${year}` }),
+    );
+
+    expect(envelope.data).toMatchObject({ date: when.date });
+  });
+
+  it('names the weekday and date when it confirms a booking', async () => {
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(
+      await tool('book', secret).send({ callerNumber: clinic.patientPhone, ...when }),
+    );
+
+    expect(envelope.ok).toBe(true);
+    expect(envelope.message).toBe(
+      `The appointment is booked for ${spokenDay(when.date)} at ${spokenTime(when.time)}.`,
+    );
+  });
+
+  it('tells the agent in words that nothing was booked when the time is unreadable', async () => {
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(
+      await tool('book', secret).send({
+        callerNumber: clinic.patientPhone,
+        date: when.date,
+        time: 'evening',
+      }),
+    );
+
+    // The agent once said "booked" over an `ok: false`. The sentence now says otherwise.
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toBe(
+      'Nothing has been booked yet. I did not catch the time. Which of the times I offered would you like?',
+    );
+  });
+
+  it('says nothing was booked when the slot has gone', async () => {
+    const when = nextBookableLocal();
+    const body = { callerNumber: clinic.patientPhone, date: when.date, time: when.time };
+    await tool('book', secret).send({ ...body, callId: uuidV7(), toolCallId: uuidV7() });
+
+    const second = envelopeOf(
+      await tool('book', secret).send({ ...body, callId: uuidV7(), toolCallId: uuidV7() }),
+    );
+
+    expect(second.ok).toBe(false);
+    expect(second.message).toMatch(/^Nothing has been booked yet\./);
+  });
+
+  it('answers a time the clinic cannot take with the times it can', async () => {
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(
+      await tool('book', secret).send({
+        callerNumber: clinic.patientPhone,
+        date: when.date,
+        // The fixture's clinic closes at 17:00.
+        time: '18:00',
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toMatch(/^Nothing has been booked yet\. /);
+    expect(envelope.message).toContain(
+      `On ${spokenDay(when.date)} there are free times between 9:00 AM and`,
+    );
+  });
+});
+
+/**
+ * ONE LINE, MORE THAN ONE PERSON (2026-11-24). One caller, ringing from one phone, became
+ * three patients: a misheard surname made a second record and a new name a third, silently.
+ * A family genuinely shares a line, so the number stays non-unique; what changed is that a
+ * second record is now made only when the caller says it is for somebody new.
+ */
+describe('one line, more than one person', () => {
+  const recordsOn = async (phone: string) =>
+    asPlatform(ownerClient(), (tx) =>
+      tx.patient.findMany({
+        where: { organisationId: clinic.organisationId, phone },
+        select: { id: true, contactPhone: true },
+      }),
+    );
+
+  const book = (body: Record<string, unknown>) =>
+    tool('book', secret).send({ ...nextBookableLocal(), ...body });
+
+  it('asks before making a second record on a line that already has a patient', async () => {
+    const line = '+919812300801';
+    expect(envelopeOf(await book({ callerNumber: line, fullName: 'Sahil Sojitra' })).ok).toBe(true);
+
+    const second = envelopeOf(await book({ callerNumber: line, fullName: 'Meera Sojitra' }));
+
+    expect(second).toMatchObject({ ok: false, data: null });
+    expect(second.message).toBe(
+      'Nothing has been booked yet. Is this appointment for someone new, or for a patient already registered on this number? If already registered, please tell me their full name as the clinic has it.',
+    );
+    // The stored name is never said to whoever holds the phone.
+    expect(second.message).not.toContain('Sahil');
+    expect(await recordsOn(line)).toHaveLength(1);
+  });
+
+  it('makes the second record once the caller says it is for somebody new', async () => {
+    const line = '+919812300802';
+    await book({ callerNumber: line, fullName: 'Sahil Sojitra' });
+
+    const second = envelopeOf(
+      await book({ callerNumber: line, fullName: 'Meera Sojitra', newPatient: 'yes' }),
+    );
+
+    expect(second.ok).toBe(true);
+    expect(await recordsOn(line)).toHaveLength(2);
+  });
+
+  it('books a surname heard another way on the same person, not a new one', async () => {
+    const line = '+919812300803';
+    await book({ callerNumber: line, fullName: 'Sahil Sojitra' });
+
+    const again = envelopeOf(await book({ callerNumber: line, fullName: 'Sahil Suchitra' }));
+
+    expect(again.ok).toBe(true);
+    expect(await recordsOn(line)).toHaveLength(1);
+  });
+
+  it('keeps a different number the caller gives as the contact number, and finds by the line', async () => {
+    const line = '+919812300804';
+    const booked = envelopeOf(
+      await book({ callerNumber: line, fullName: 'Ramesh Iyer', phone: '91234 56780' }),
+    );
+
+    expect(booked.ok).toBe(true);
+    expect(await recordsOn(line)).toEqual([
+      expect.objectContaining({ contactPhone: '+919123456780' }),
+    ]);
+    // The contact number is never how anybody is found.
+    const fromContact = envelopeOf(
+      await tool('lookup-patient', secret).send({ callerNumber: '+919123456780' }),
+    );
+    expect(fromContact.data).toMatchObject({ found: false });
+  });
+
+  it('keeps no contact number when the caller keeps the line they rang from', async () => {
+    const line = '+919812300805';
+    await book({ callerNumber: line, fullName: 'Lata Iyer', phone: line });
+
+    expect(await recordsOn(line)).toEqual([expect.objectContaining({ contactPhone: null })]);
+  });
+
+  it('reads an empty or null field as not given, rather than refusing the request', async () => {
+    // What Sarvam sends for a line it cannot see, and what a model sends for a field it skips.
+    const lookup = await tool('lookup-patient', secret).send({ callerNumber: null, fullName: '' });
+
+    expect(lookup.status).toBe(200);
+    expect(envelopeOf(lookup).data).toMatchObject({ found: false, needsName: true });
+  });
+});
+
 describe('booking by voice', () => {
   it('books for a caller the clinic already knows', async () => {
     const when = nextBookableLocal();
@@ -393,6 +611,30 @@ describe('moving and cancelling', () => {
     expect(envelopeOf(response).data?.['appointmentId']).toBeDefined();
   });
 
+  it('moves it when the model fills appointmentId with a placeholder (2026-11-25)', async () => {
+    const phone = '+919812300777';
+    await bookFor(phone);
+
+    const when = nextBookableLocal();
+    const moved = envelopeOf(
+      await tool('reschedule', secret).send({
+        callerNumber: phone,
+        appointmentId: 'current_appointment_id',
+        date: when.date,
+        time: when.time,
+      }),
+    );
+
+    expect(moved.ok).toBe(true);
+    expect(moved.message).toMatch(/^The appointment is moved to /);
+
+    // The same placeholder on a cancel finds the moved booking by the line, as with none.
+    const cancelled = envelopeOf(
+      await tool('cancel', secret).send({ callerNumber: phone, appointmentId: 'abc' }),
+    );
+    expect(cancelled.ok).toBe(true);
+  });
+
   it('asks which day when the caller has more than one appointment booked', async () => {
     const phone = '+919812300222';
     await bookFor(phone);
@@ -408,6 +650,75 @@ describe('moving and cancelling', () => {
     // Moving the wrong one of two appointments is worse than a question.
     expect(envelopeOf(response).ok).toBe(false);
     expect(envelopeOf(response).message).toMatch(/more than one/i);
+  });
+
+  it('reads the caller’s booking back on a lookup, by day and time only', async () => {
+    const phone = '+919812300744';
+    const appointmentId = await bookFor(phone);
+    const row = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findUniqueOrThrow({ where: { id: appointmentId }, select: { startAt: true } }),
+    );
+    const day = clinicDayOf(row.startAt, 'Asia/Kolkata');
+
+    const envelope = envelopeOf(await tool('lookup-patient', secret).send({ callerNumber: phone }));
+    const upcoming = envelope.data?.['upcoming'] as readonly Record<string, unknown>[];
+
+    expect(envelope.message).toMatch(
+      new RegExp(
+        `^Thank you\\. I can see an appointment on ${spokenDay(day)} at \\d{1,2}:\\d\\d [AP]M\\.$`,
+      ),
+    );
+    expect(upcoming).toHaveLength(1);
+    expect(Object.keys(upcoming[0] ?? {}).sort()).toEqual([
+      'appointmentId',
+      'date',
+      'day',
+      'spoken',
+      'time',
+    ]);
+    expect(upcoming[0]).toMatchObject({ appointmentId, date: day });
+  });
+
+  it('says plainly when the line has no upcoming booking', async () => {
+    const phone = '+919812300755';
+    const appointmentId = await bookFor(phone);
+    await tool('cancel', secret).send({ callerNumber: phone, appointmentId });
+
+    const envelope = envelopeOf(await tool('lookup-patient', secret).send({ callerNumber: phone }));
+
+    expect(envelope.message).toBe(
+      'Thank you. I cannot see an upcoming appointment on this number.',
+    );
+    expect(envelope.data).toMatchObject({ found: true, upcoming: [] });
+  });
+
+  it('does not move an appointment to a time the clinic cannot take, and offers what it can', async () => {
+    const phone = '+919812300766';
+    const appointmentId = await bookFor(phone);
+    const before = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findUniqueOrThrow({ where: { id: appointmentId }, select: { startAt: true } }),
+    );
+
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(
+      await tool('reschedule', secret).send({
+        callerNumber: phone,
+        date: when.date,
+        time: '18:00',
+      }),
+    );
+    const after = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findUniqueOrThrow({
+        where: { id: appointmentId },
+        select: { startAt: true, status: true },
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toMatch(/^The appointment has not been moved yet\. /);
+    expect(envelope.message).toContain(`On ${spokenDay(when.date)} there are free times`);
+    expect(after.startAt).toEqual(before.startAt);
+    expect(after.status).not.toBe('RESCHEDULED');
   });
 
   it('cancels, and says so without needing an id from the caller', async () => {
@@ -433,6 +744,188 @@ describe('moving and cancelling', () => {
 
     expect(envelopeOf(response).ok).toBe(false);
     expect(envelopeOf(response).message).toMatch(/call you back/i);
+  });
+});
+
+describe('which booking on a shared line (D-025)', () => {
+  type Slot = { readonly date: string; readonly time: string };
+
+  /** The next test slot on a different day from `after`: slots fill one Monday at a time. */
+  const slotAfterDay = (after: Slot): Slot => {
+    let next = nextBookableLocal();
+    while (next.date === after.date) {
+      next = nextBookableLocal();
+    }
+    return next;
+  };
+
+  const bookOn = async (
+    line: string,
+    fullName: string,
+    when: Slot,
+    newPatient = false,
+  ): Promise<string> => {
+    const envelope = envelopeOf(
+      await tool('book', secret).send({
+        callerNumber: line,
+        fullName,
+        ...when,
+        ...(newPatient ? { newPatient: 'yes' } : {}),
+      }),
+    );
+
+    if (!envelope.ok) {
+      throw new Error(`could not book: ${envelope.message}`);
+    }
+
+    return String(envelope.data?.['appointmentId']);
+  };
+
+  const statusOf = async (appointmentId: string) =>
+    asPlatform(ownerClient(), async (tx) =>
+      tx.appointment.findUniqueOrThrow({
+        where: { id: appointmentId },
+        select: { status: true, startAt: true },
+      }),
+    );
+
+  const lookup = async (line: string, fullName: string) =>
+    envelopeOf(await tool('lookup-patient', secret).send({ callerNumber: line, fullName }));
+
+  it('a first name two records share reads back the line’s bookings, never the names', async () => {
+    const line = '+919812300811';
+    const first = nextBookableLocal();
+    const onlyFirstName = await bookOn(line, 'Rohit', first);
+    await tool('cancel', secret).send({ callerNumber: line, appointmentId: onlyFirstName });
+    const second = nextBookableLocal();
+    await bookOn(line, 'Rohit Sharma', second, true);
+
+    const envelope = await lookup(line, 'Rohit');
+
+    expect(envelope.message).toBe(
+      `Thank you. I can see an appointment on this number on ${spokenDay(second.date)} at ${spokenTime(second.time)}. Is that the one you are calling about?`,
+    );
+    expect(envelope.message).not.toContain('Sharma');
+    expect(envelope.data).toMatchObject({ onThisNumber: true, needsName: false });
+  });
+
+  it('a name the line does not know still hears the line’s bookings', async () => {
+    const line = '+919812300812';
+    const when = nextBookableLocal();
+    await bookOn(line, 'Meera Shah', when);
+
+    const envelope = await lookup(line, 'Kavita Rao');
+
+    expect(envelope.message).toContain(
+      `on this number on ${spokenDay(when.date)} at ${spokenTime(when.time)}`,
+    );
+    expect(envelope.message).not.toContain('Meera');
+  });
+
+  it('moves the booking on the day the caller names, and leaves the other', async () => {
+    const line = '+919812300813';
+    const firstDay = nextBookableLocal();
+    const secondDay = slotAfterDay(firstDay);
+    const first = await bookOn(line, 'Anil Kapoor', firstDay);
+    const second = await bookOn(line, 'Anil Kapoor', secondDay);
+
+    const target = nextBookableLocal();
+    const moved = envelopeOf(
+      await tool('reschedule', secret).send({
+        callerNumber: line,
+        currentDate: secondDay.date,
+        ...target,
+      }),
+    );
+
+    expect(moved.ok).toBe(true);
+    expect((await statusOf(first)).status).toBe('SCHEDULED');
+    // A move closes the old row and opens a new one linked to it.
+    expect((await statusOf(second)).status).toBe('CANCELLED');
+    expect(
+      await asPlatform(ownerClient(), (tx) =>
+        tx.appointment.count({ where: { rescheduledFromId: second } }),
+      ),
+    ).toBe(1);
+  });
+
+  it('picks one of two family bookings on one day by its time', async () => {
+    const line = '+919812300814';
+    const father = nextBookableLocal();
+    const son = nextBookableLocal();
+    const fathers = await bookOn(line, 'Suresh Patel', father);
+    const sons = await bookOn(line, 'Kiran Patel', { date: father.date, time: son.time }, true);
+
+    const cancelled = envelopeOf(
+      await tool('cancel', secret).send({
+        callerNumber: line,
+        currentDate: father.date,
+        currentTime: spokenTime(son.time),
+      }),
+    );
+
+    expect(cancelled.ok).toBe(true);
+    expect((await statusOf(sons)).status).toBe('CANCELLED');
+    expect((await statusOf(fathers)).status).toBe('SCHEDULED');
+  });
+
+  it('acts on the day even when the name was misheard', async () => {
+    const line = '+919812300815';
+    const firstDay = nextBookableLocal();
+    const secondDay = slotAfterDay(firstDay);
+    const mothers = await bookOn(line, 'Lata Joshi', firstDay);
+    const daughters = await bookOn(line, 'Pooja Joshi', secondDay, true);
+
+    const cancelled = envelopeOf(
+      await tool('cancel', secret).send({
+        callerNumber: line,
+        fullName: 'Puja Jyoshi Kumar',
+        currentDate: secondDay.date,
+      }),
+    );
+
+    expect(cancelled.ok).toBe(true);
+    expect((await statusOf(daughters)).status).toBe('CANCELLED');
+    expect((await statusOf(mothers)).status).toBe('SCHEDULED');
+  });
+
+  it('changes nothing for a day with no booking, and reads back the days there are', async () => {
+    const line = '+919812300816';
+    const when = nextBookableLocal();
+    const booked = await bookOn(line, 'Nikhil Rao', when);
+    const before = await statusOf(booked);
+    const elsewhere = slotAfterDay(when);
+
+    const envelope = envelopeOf(
+      await tool('reschedule', secret).send({
+        callerNumber: line,
+        currentDate: elsewhere.date,
+        ...nextBookableLocal(),
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toBe(
+      `The appointment has not been moved yet. I cannot see an appointment on this number on ${spokenDay(elsewhere.date)}. I can see an appointment on this number on ${spokenDay(when.date)} at ${spokenTime(when.time)}. Is that the one you are calling about?`,
+    );
+    expect(await statusOf(booked)).toEqual(before);
+  });
+
+  it('asks which one, with the days, when nothing says which of several', async () => {
+    const line = '+919812300817';
+    const firstDay = nextBookableLocal();
+    const secondDay = slotAfterDay(firstDay);
+    await bookOn(line, 'Farah Khan', firstDay);
+    await bookOn(line, 'Farah Khan', secondDay);
+
+    const envelope = envelopeOf(
+      await tool('cancel', secret).send({ callerNumber: line, fullName: 'Farah Khan' }),
+    );
+
+    expect(envelope.ok).toBe(false);
+    expect(envelope.message).toBe(
+      `Nothing has been cancelled yet. There is more than one appointment on this number, on ${spokenDay(firstDay.date)} at ${spokenTime(firstDay.time)} and on ${spokenDay(secondDay.date)} at ${spokenTime(secondDay.time)}. Which one should I change?`,
+    );
   });
 });
 
@@ -513,6 +1006,104 @@ describe('a clinic with more than one per slot stored', () => {
  * I6). Before this, any caller could say a neighbour's number, hear the neighbour's name read
  * back, learn they were a patient here, and cancel their appointment.
  */
+describe('a clinic that lists several services', () => {
+  // The first real calls (2026-11-23) all failed here: several services, none named, and a
+  // bare "What would you like to come in for?" that the model answered with invented times.
+  let several: OrganisationGraph;
+  let severalSecret: string;
+
+  beforeAll(async () => {
+    await asPlatform(ownerClient(), async (tx) => {
+      several = await createOrganisationGraph(tx, 'VoiceServices');
+      await markHoursCollected(tx, several.organisationId);
+
+      const serviceId = uuidV7();
+      await tx.service.create({
+        data: {
+          id: serviceId,
+          organisationId: several.organisationId,
+          name: 'Follow-up review',
+          durationMinutes: 15,
+          priceMinor: 40000,
+        },
+      });
+      await tx.doctorService.create({
+        data: {
+          id: uuidV7(),
+          organisationId: several.organisationId,
+          doctorId: several.ids['doctors'] ?? '',
+          serviceId,
+        },
+      });
+
+      severalSecret = await mintToolSecret(tx, several.organisationId);
+    });
+  }, 60_000);
+
+  // Sarvam hands the model only `message` (2026-11-24): fees in `data`, in paise, never
+  // reached it, and a raw 40000 read aloud is ₹40,000.
+  it('says each service with its length and fee in rupees', async () => {
+    const envelope = envelopeOf(
+      await tool('clinic-info', severalSecret).send({ topic: 'services' }),
+    );
+
+    expect(envelope.message).toMatch(/^The clinic offers: /);
+    expect(envelope.message).toContain('Follow-up review, 15 minutes, ₹400');
+    // A price nobody set is not "free".
+    expect(envelope.message).toContain('Consultation, 30 minutes, fee not listed');
+    expect(envelope.message).not.toContain('40000');
+  });
+
+  it('answers a general question with the services, the address and every FAQ', async () => {
+    const envelope = envelopeOf(await tool('clinic-info', severalSecret).send({}));
+
+    expect(envelope.message).toMatch(/^This is Test Clinic VoiceServices\. The clinic offers: /);
+    expect(envelope.message).toContain('Follow-up review, 15 minutes, ₹400');
+    expect(envelope.message).toContain('Do you have parking? Yes, behind the building.');
+    expect(envelope.message).toMatch(/Today is \w+ \d{1,2} \w+ and the time now is /);
+  });
+
+  it('names the choices, and the day, when no service was given', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', severalSecret).send({ date: 'tomorrow' }),
+    );
+
+    expect(envelope.ok).toBe(false);
+    expect(envelope.message).toMatch(
+      /^Which is the visit for: Consultation or Follow-up review\? \(Today is \w+ \d{1,2} \w+, and the time now is \d{1,2}:\d\d [AP]M\.\)$/,
+    );
+  });
+
+  it('matches the caller’s words to a service, hyphen or not', async () => {
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(
+      await tool('check-availability', severalSecret).send({
+        date: when.date,
+        serviceName: 'follow up review',
+      }),
+    );
+
+    expect(envelope.ok).toBe(true);
+    expect((envelope.data?.['slots'] as readonly unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it('books nothing, and says so first, when the service is still open', async () => {
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(
+      await tool('book', severalSecret).send({
+        callerNumber: several.patientPhone,
+        date: when.date,
+        time: when.time,
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toMatch(
+      /^Nothing has been booked yet\. Which is the visit for: Consultation or Follow-up review\?$/,
+    );
+  });
+});
+
 describe('the caller is identified by their own line', () => {
   const storedName = async (patientId: string): Promise<string> =>
     (
