@@ -103,7 +103,7 @@ export const VisitForm = ({
   return (
     <section
       aria-labelledby="mark-visited"
-      className="mt-6 flex flex-col gap-4 rounded-lg border border-success/30 bg-success-surface p-4"
+      className="mt-5 flex flex-col gap-4 rounded-2xl border border-success/30 bg-success-surface p-5"
     >
       <h3 id="mark-visited" className="m-0 font-semibold text-default text-sm">
         Mark as visited
@@ -120,19 +120,21 @@ export const VisitForm = ({
         }}
       />
 
-      <Field
-        label="Follow-up date"
-        hint="Optional. When the patient should come back or be called."
-        type="date"
-        min={today}
-        value={dueOn}
-        disabled={busy}
-        error={dueError}
-        onChange={(event) => {
-          setDueOn(event.target.value);
-          setDueError(undefined);
-        }}
-      />
+      <div className="sm:max-w-[260px]">
+        <Field
+          label="Follow-up date"
+          hint="Optional. When the patient should come back or be called."
+          type="date"
+          min={today}
+          value={dueOn}
+          disabled={busy}
+          error={dueError}
+          onChange={(event) => {
+            setDueOn(event.target.value);
+            setDueError(undefined);
+          }}
+        />
+      </div>
 
       {dueOn !== '' && (
         <TextAreaField

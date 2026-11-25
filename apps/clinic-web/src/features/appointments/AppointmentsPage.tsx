@@ -10,6 +10,7 @@ import {
   type ClinicDay,
 } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
+import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -19,7 +20,8 @@ import { DateInput, FilterSelect, Pager, SearchInput } from '../../components/ui
 import { cn } from '../../components/ui/cn';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
-import { clinicToday, formatIsoDay, formatTime24 } from '../../lib/clinicTime';
+import { clinicToday, formatLongDate, formatTime24 } from '../../lib/clinicTime';
+import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { AppointmentDetail } from './AppointmentDetail';
 import { BookingForm } from './BookingForm';
@@ -211,18 +213,15 @@ export const AppointmentsPage = () => {
   return (
     <div className="flex flex-col gap-4">
       {/* The reference's toolbar: arrows and Today, the period, and the four views. */}
-      <Card
-        padded={false}
-        className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
-      >
-        <div className="flex items-center gap-2">
+      <Card padded={false} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             aria-label="Previous"
             onClick={() => {
               step(-1);
             }}
-            className="grid size-[38px] place-items-center rounded-control border border-border-chrome bg-surface text-default hover:bg-background"
+            className="grid size-9 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted"
           >
             <ChevronLeft size={16} aria-hidden="true" />
           </button>
@@ -231,7 +230,7 @@ export const AppointmentsPage = () => {
             onClick={() => {
               navigate({ date: today });
             }}
-            className="h-[38px] rounded-control border border-border-chrome bg-surface px-4 font-semibold text-default text-sm hover:bg-background"
+            className="h-9 rounded-full bg-surface-muted px-4 font-semibold text-default text-sm hover:bg-border"
           >
             Today
           </button>
@@ -241,11 +240,11 @@ export const AppointmentsPage = () => {
             onClick={() => {
               step(1);
             }}
-            className="grid size-[38px] place-items-center rounded-control border border-border-chrome bg-surface text-default hover:bg-background"
+            className="grid size-9 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted"
           >
             <ChevronRight size={16} aria-hidden="true" />
           </button>
-          <strong className="ml-3 font-bold text-[1.0625rem] text-default">
+          <strong className="ml-3 font-bold text-lg text-default tracking-[-0.3px]">
             {view === 'week' ? weekTitle(anchor) : monthTitle(anchor)}
           </strong>
         </div>
@@ -253,7 +252,7 @@ export const AppointmentsPage = () => {
         <div
           role="tablist"
           aria-label="Calendar view"
-          className="flex rounded-lg bg-background p-1"
+          className="flex gap-0.5 rounded-full bg-surface-muted p-1"
         >
           {VIEWS.map((option) => (
             <button
@@ -264,11 +263,16 @@ export const AppointmentsPage = () => {
               onClick={() => {
                 navigate({ view: option });
               }}
+              /*
+               * The redesign's segmented pill, ink-filled when selected. Tabs rather than the
+               * shared `Segmented` (a radio group): each choice swaps the panel below it, which
+               * is what a tab is, and the tests read the tab roles.
+               */
               className={cn(
-                'h-8 rounded-md px-3.5 text-sm capitalize',
+                'h-8 rounded-full px-4 font-semibold text-sm capitalize transition-colors',
                 view === option
-                  ? 'bg-surface font-medium text-accent shadow-popover'
-                  : 'text-muted hover:text-default',
+                  ? 'bg-ink text-inverse shadow-control'
+                  : 'text-muted hover:bg-surface hover:text-default',
               )}
             >
               {option}
@@ -358,7 +362,7 @@ export const AppointmentsPage = () => {
                   onClick={() => {
                     setBooking({});
                   }}
-                  className="flex h-10 items-center gap-1.5 rounded-control bg-accent px-4 font-semibold text-inverse text-sm shadow-accent hover:opacity-95"
+                  className="flex h-10 items-center gap-1.5 rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent hover:bg-accent-strong"
                 >
                   <Plus size={16} aria-hidden="true" />
                   New Appointment
@@ -426,22 +430,37 @@ export const AppointmentsPage = () => {
             <>
               <Table
                 caption="Appointments in this period, soonest first"
-                head={['Date & time', 'Patient', 'Doctor', 'Service', 'Status', 'Actions']}
+                head={['Time & date', 'Patient', 'Doctor', 'Service', 'Status', 'Actions']}
               >
                 {list.data.items.map((appointment) => (
                   <Row key={appointment.id}>
                     <Cell>
-                      <span className="flex flex-col gap-1">
-                        <strong className="font-semibold text-default">
-                          {formatIsoDay(appointment.startAt, timeZone)}
-                        </strong>
-                        <small className="text-muted text-xs">
+                      {/* A time tile, then the day: the time is what the front desk scans for. */}
+                      <span className="flex items-center gap-3">
+                        <strong className="w-[54px] shrink-0 rounded-lg bg-surface-muted py-1.5 text-center font-semibold text-default text-xs tabular-nums">
                           {formatTime24(appointment.startAt, timeZone)}
+                        </strong>
+                        <small className="text-muted text-xs tabular-nums">
+                          {formatLongDate(appointment.startAt, timeZone)}
                         </small>
                       </span>
                     </Cell>
-                    <Cell>{appointment.patient.fullName ?? 'Name hidden'}</Cell>
-                    <Cell>{appointment.doctor.fullName}</Cell>
+                    <Cell>
+                      <span className="flex items-center gap-3">
+                        <Avatar name={appointment.patient.fullName} />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate font-semibold text-default">
+                            {appointment.patient.fullName ?? 'Name hidden'}
+                          </span>
+                          <span className="truncate text-muted text-xs tabular-nums">
+                            {appointment.patient.phone === null
+                              ? 'Number hidden'
+                              : formatPhone(appointment.patient.phone)}
+                          </span>
+                        </span>
+                      </span>
+                    </Cell>
+                    <Cell muted>{appointment.doctor.fullName}</Cell>
                     <Cell muted={appointment.service === null}>
                       {appointment.service?.name ?? 'No service'}
                     </Cell>
@@ -453,12 +472,13 @@ export const AppointmentsPage = () => {
                     <Cell>
                       <button
                         type="button"
-                        className="font-semibold text-accent text-[0.8125rem] hover:underline"
+                        className="inline-flex h-8 items-center gap-1 rounded-full bg-surface-muted pr-2.5 pl-3.5 font-semibold text-default text-xs hover:bg-accent-surface hover:text-accent"
                         onClick={() => {
                           setSelected(appointment);
                         }}
                       >
                         View details
+                        <ChevronRight size={14} aria-hidden="true" />
                       </button>
                     </Cell>
                   </Row>

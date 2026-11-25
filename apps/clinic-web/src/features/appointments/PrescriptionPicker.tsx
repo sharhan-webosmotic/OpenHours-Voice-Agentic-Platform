@@ -63,7 +63,7 @@ export const PrescriptionPicker = ({
       <label
         htmlFor={id}
         className={cn(
-          'flex items-center gap-3 rounded-md border border-dashed bg-surface px-4 py-3.5',
+          'flex items-center gap-3 rounded-2xl border border-dashed bg-surface px-4 py-3.5',
           'peer-focus-visible:outline-2 peer-focus-visible:outline-accent peer-focus-visible:outline-offset-2',
           locked ? 'cursor-default opacity-80' : 'cursor-pointer hover:border-accent',
           error === undefined ? 'border-border' : 'border-danger',
@@ -71,7 +71,7 @@ export const PrescriptionPicker = ({
       >
         <span
           aria-hidden="true"
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-surface text-accent"
+          className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-surface text-accent"
         >
           {uploaded ? (
             <CheckCircle2 size={18} className="text-success" />

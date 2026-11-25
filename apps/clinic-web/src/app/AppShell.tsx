@@ -125,43 +125,49 @@ export const AppShell = ({
      * below read as the surfaces and the chrome recedes.
      */
     <div className="grid min-h-screen grid-cols-[252px_minmax(0,1fr)] bg-background">
-      <aside className="sticky top-0 flex h-screen flex-col border-r border-border-chrome bg-surface px-4 pb-4">
-        <div className="flex h-[76px] shrink-0 items-center px-2">
-          <Logo subtitle={subtitle} />
-        </div>
+      {/*
+       * The column stretches with the page (so its white and its edge run the full height
+       * of a long page) and the panel inside it sticks to the window.
+       */}
+      <div className="border-r border-border-chrome bg-surface">
+        <aside className="sticky top-0 flex h-screen flex-col px-4 pb-4">
+          <div className="flex h-[76px] shrink-0 items-center px-2">
+            <Logo subtitle={subtitle} />
+          </div>
 
-        {/* `aria-label` because there are two navigation landmarks on some pages. */}
-        <nav aria-label="Main" className="flex flex-col gap-5 pt-2">
-          {groupsOf(menu).map((group) => (
-            <div key={group.label} className="flex flex-col gap-1">
-              <span className="px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
-                {group.label}
-              </span>
-              {group.items.map((item) => (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  className={({ isActive }) =>
-                    cn(
-                      'flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
-                      isActive
-                        ? 'bg-ink font-semibold text-inverse shadow-control'
-                        : 'font-medium text-muted hover:bg-surface-muted hover:text-default',
-                    )
-                  }
-                >
-                  <Icon name={item.icon} />
-                  <span>{item.label}</span>
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </nav>
+          {/* `aria-label` because there are two navigation landmarks on some pages. */}
+          <nav aria-label="Main" className="flex flex-col gap-5 pt-2">
+            {groupsOf(menu).map((group) => (
+              <div key={group.label} className="flex flex-col gap-1">
+                <span className="px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
+                  {group.label}
+                </span>
+                {group.items.map((item) => (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
+                        isActive
+                          ? 'bg-ink font-semibold text-inverse shadow-control'
+                          : 'font-medium text-muted hover:bg-surface-muted hover:text-default',
+                      )
+                    }
+                  >
+                    <Icon name={item.icon} />
+                    <span>{item.label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            ))}
+          </nav>
 
-        <div className="flex-1" />
+          <div className="flex-1" />
 
-        <TodayStamp />
-      </aside>
+          <TodayStamp />
+        </aside>
+      </div>
 
       <div className="flex min-w-0 flex-col">
         <header className="sticky top-0 z-30 flex h-[76px] items-center gap-3 bg-background/85 px-8 backdrop-blur-md">
@@ -173,7 +179,7 @@ export const AppShell = ({
 
           <Link
             to="/appointments?book=1"
-            className="flex h-10 items-center gap-2 rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
+            className="flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
           >
             <Plus size={18} aria-hidden="true" />
             New Appointment
@@ -278,12 +284,12 @@ const PersonMenu = ({
         onClick={() => {
           setOpen((previous) => !previous);
         }}
-        className="flex h-11 items-center gap-2.5 rounded-full border border-border-chrome bg-surface py-1 pr-3 pl-1 text-left shadow-control hover:border-border-strong"
+        className="flex h-11 shrink-0 items-center gap-2.5 rounded-full border border-border-chrome bg-surface py-1 pr-3 pl-1 text-left shadow-control hover:border-border-strong"
       >
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-contrast font-bold text-accent text-xs">
           {initialsOf(personName ?? label)}
         </span>
-        <span className="hidden flex-col leading-tight lg:flex">
+        <span className="hidden flex-col whitespace-nowrap leading-tight 2xl:flex">
           <span className="font-semibold text-default text-sm">{personName ?? label}</span>
           <span className="text-muted text-xs">
             {personName === undefined ? 'Signed in' : label}

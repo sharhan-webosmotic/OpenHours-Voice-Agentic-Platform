@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { WEEKDAYS, type Weekday } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 
 /**
@@ -171,7 +172,7 @@ const TimeField = ({
       onChange={(event) => {
         onChange(event.target.value);
       }}
-      className="h-10 rounded-control border border-border bg-surface px-3 text-default text-sm disabled:bg-surface-sunken"
+      className="h-10 rounded-control border border-border-chrome bg-surface px-3.5 text-default text-sm tabular-nums shadow-control disabled:bg-surface-muted disabled:shadow-none"
     />
   </label>
 );
@@ -249,10 +250,10 @@ export const WeeklyHoursEditor = ({
                     }
                   }}
                   className={cn(
-                    'flex cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2.5 transition-colors',
+                    'flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors',
                     isSelected
-                      ? 'border-accent/40 bg-accent-surface shadow-[inset_3px_0_0_var(--color-accent)]'
-                      : 'border-transparent bg-surface-sunken hover:border-border-chrome',
+                      ? 'border-border-strong bg-surface shadow-card'
+                      : 'border-transparent bg-surface-muted hover:border-border-chrome hover:bg-surface',
                   )}
                 >
                   <span
@@ -264,7 +265,7 @@ export const WeeklyHoursEditor = ({
                   />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="font-semibold text-default text-sm">{DAY_NAMES[weekday]}</span>
-                    <span className="text-muted text-xs">
+                    <span className="text-muted text-xs tabular-nums">
                       {draft.open ? `${draft.start} to ${draft.end}` : 'Day off'}
                     </span>
                   </span>
@@ -284,7 +285,7 @@ export const WeeklyHoursEditor = ({
 
         <section
           aria-label={`${name} availability`}
-          className="flex flex-col gap-5 rounded-lg border border-border-chrome p-5"
+          className="flex flex-col gap-5 rounded-2xl border border-border-chrome p-6"
         >
           <div className="flex items-start justify-between gap-3 border-border-chrome border-b pb-4">
             <div className="flex flex-col gap-0.5">
@@ -295,14 +296,9 @@ export const WeeklyHoursEditor = ({
                   : 'Turn this day on to accept appointments.'}
               </p>
             </div>
-            <span
-              className={cn(
-                'rounded-md px-2 py-0.5 font-semibold text-xs',
-                day.open ? 'bg-success-surface text-success' : 'bg-background text-muted',
-              )}
-            >
+            <Badge kind={day.open ? 'success' : 'neutral'}>
               {day.open ? 'Available' : 'Day off'}
-            </span>
+            </Badge>
           </div>
 
           {day.complex && (

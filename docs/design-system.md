@@ -97,6 +97,12 @@ names, so every component moved with the tokens.
 One-off radii the export carried (22px on the modal, 14px on the account avatar, 12px and 9px
 on the view switcher, and others) were replaced with these tokens rather than kept.
 
+**Raised again on 2026-11-25 for the redesign** (clinic dashboard first, the console to
+follow): `--ca-radius-control` to 10px and `--ca-radius-card` to 16px. The redesign takes its
+structure from a reference with large soft cards; 16px is that structure at a clinical
+restraint, still well under the prototype's 18 to 22px. Buttons and badges became pills
+(`rounded-full`) by class rather than by token, and modals take 20px.
+
 ## Elevation: shorter and quieter
 
 Tightened with the radius. The prototype's long 30px blur under every card and its coloured
@@ -114,6 +120,28 @@ as a surface sitting on the page.
 
 Both applications carry the same values (D-009). The admin console has no accent shadow, control
 radius or card radius, because nothing there uses them yet.
+
+## The 2026-11-25 redesign: what was added
+
+The redesign keeps the palette and adds four invented colours and a handful of components.
+Each colour is invented, not taken from the prototype, so each is listed here.
+
+| Token            | Value     | Role                                                                  |
+| ---------------- | --------- | --------------------------------------------------------------------- |
+| `--ca-navy-950`  | `#0f1a38` | the hover of the ink fill                                             |
+| `--ca-slate-075` | `#f6f7fc` | `surface-muted`: a quiet panel inside a card, a segment track         |
+| `--ca-slate-200` | `#d5dbe8` | `border-strong`: a border that must be seen, a hovered control        |
+| `--ca-rose-600`  | `#c0396b` | `female`: the female glyph's tint, AA on white (`male` is the accent) |
+
+`ink` (`--ca-color-ink`, the navy text colour) is a FILL: the selected navigation item and the
+selected segment. Navy rather than the accent, so "selected" never looks like "the primary
+action". The hero card uses the existing `--ca-gradient-brand`.
+
+New components in `components/ui`: `CardHeader` and `Chip` (every card's title row and its
+meta chip), `Segmented` (radio semantics, arrow keys), `Stat` and `MetricRow` (a figure and
+its label; a label and value on a hairline), and `SexIcon` (the Mars and Venus glyphs with
+their word, so sex is never shown by colour alone). `Button` gained `ghost`, `ink` and a `sm`
+size. `Overlay` is modal-only: the appointment and call drawers became 880px modals.
 
 ## The two layers, and why dark mode is cheap later
 

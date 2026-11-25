@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Check } from 'lucide-react';
 import { cn } from './cn';
 
 /**
@@ -62,7 +63,12 @@ export const Cell = ({
   readonly muted?: boolean | undefined;
 }) => <td className={cn('px-5 py-3.5', muted ? 'text-muted' : 'text-default')}>{children}</td>;
 
-export type BadgeKind = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+/**
+ * `done` is a finished thing (a completed visit): an outlined pill with a tick rather than a
+ * coloured one with a dot, so "it happened" never looks like "it is confirmed" (both were
+ * green until 2026-11-25, and the two read as the same chip).
+ */
+export type BadgeKind = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'done';
 
 const BADGES: Record<BadgeKind, string> = {
   neutral: 'bg-surface-muted text-muted',
@@ -71,6 +77,7 @@ const BADGES: Record<BadgeKind, string> = {
   success: 'bg-success-surface text-success',
   warning: 'bg-warning-surface text-warning',
   danger: 'bg-danger-surface text-danger',
+  done: 'border border-border-strong bg-surface text-default',
 };
 
 /**
@@ -93,8 +100,12 @@ export const Badge = ({
       BADGES[kind],
     )}
   >
-    {/* A dot in the badge's own colour: decoration, since the word carries the meaning. */}
-    <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+    {/* A dot in the badge's own colour, or a tick when done: decoration, the word carries it. */}
+    {kind === 'done' ? (
+      <Check size={12} strokeWidth={3} aria-hidden="true" className="shrink-0 text-success" />
+    ) : (
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+    )}
     {children}
   </span>
 );

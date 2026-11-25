@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Pencil, Plus } from 'lucide-react';
 import { Alert } from '../../components/ui/Alert';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
+import { Card, CardHeader } from '../../components/ui/Card';
+import { SexIcon } from '../../components/ui/SexIcon';
 import { Spinner } from '../../components/ui/Spinner';
+import { cn } from '../../components/ui/cn';
 import type { PatientSex } from '@clinicai/shared';
 import { useCan } from '../../lib/useCan';
 import { errorMessage, isNotFound } from '../../lib/problem';
@@ -14,12 +16,16 @@ import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { PatientForm } from './PatientForm';
 import { usePatientQuery } from './api';
-import { AppointmentOverlay, NextAppointmentCard, PatientTimeline } from './profile';
+import {
+  AppointmentOverlay,
+  NextAppointmentCard,
+  PatientTimeline,
+  VisitSummaryCard,
+} from './profile';
 
 /**
- * One patient, built from the profile reference: a back link, an identity card on the left
- * with the contact details and notes under it, and the next appointment and the patient's
- * timeline on the right.
+ * One patient (the 2026-11-25 redesign): a back link, the person and their facts as a page
+ * header, then three cards (next appointment, visit record, notes) over the timeline.
  *
  * ─── THREE DEVIATIONS, ALL RECORDED IN THE FEATURE DOC ──────────────────────────
  *
@@ -30,9 +36,8 @@ import { AppointmentOverlay, NextAppointmentCard, PatientTimeline } from './prof
  *    by name and number, which is what a clinic identifies a person by.
  * 3. AN EDIT BUTTON, WHICH THE PROTOTYPE DOES NOT HAVE. Its "Add Patient" opens the same
  *    modal with empty fields and there is no path to edit an existing record anywhere in it.
- *    The feature brief requires patients to be editable, so the entry point had to go
- *    somewhere, and the identity card is where the fields it edits are shown. Say if it
- *    belongs on the list row instead.
+ *    The feature brief requires patients to be editable, so the entry point sits under the
+ *    name, beside "Create appointment".
  * 4. AGE WHERE THE REFERENCE SHOWS SEX. Sex is not stored; the age is, through the date of
  *    birth, and it is the thing a receptionist checks a caller against.
  *
@@ -103,98 +108,117 @@ export const PatientProfilePage = () => {
     return <Spinner />;
   }
 
+  const facts: readonly { readonly label: string; readonly value: string }[] = [
+    { label: 'Phone', value: patient.phone === null ? 'Hidden' : formatPhone(patient.phone) },
+    {
+      label: 'Contact number',
+      // A masked read nulls both numbers, so the main phone says which null this is.
+      value:
+        patient.phone === null
+          ? 'Hidden'
+          : patient.contactPhone === null
+            ? 'Not recorded'
+            : formatPhone(patient.contactPhone),
+    },
+    { label: 'Date of birth', value: formatDateOfBirth(patient.dateOfBirth) },
+    { label: 'Email', value: patient.email ?? 'Not recorded' },
+  ];
+
   return (
     <>
       <Link
         to="/patients"
-        className="mb-4 inline-flex items-center gap-1.5 font-semibold text-accent text-xs hover:underline"
+        className="mb-5 inline-flex items-center gap-1.5 font-semibold text-muted text-xs hover:text-accent"
       >
         <ArrowLeft size={14} aria-hidden="true" />
         Back to patients
       </Link>
 
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
-        <Card className="flex flex-col gap-5">
-          <div className="flex flex-col items-center gap-2 text-center">
-            <Avatar name={patient.fullName} size="xl" />
-            <strong className="pt-1 font-semibold text-default text-md">
+      {/*
+       * The redesign's reference header: who, large, on the left with the actions under the
+       * name, and the record's facts as label-over-value columns on the right. No card, so
+       * the person reads as the page's subject and the cards below as what is known.
+       */}
+      <section className="mb-6 flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
+        <div className="flex items-center gap-5">
+          <Avatar name={patient.fullName} size="xl" />
+          <div className="flex flex-col gap-1.5">
+            <h2 className="m-0 font-bold text-[1.75rem] text-default leading-tight tracking-[-0.8px]">
               {patient.fullName ?? 'Name hidden'}
-            </strong>
+            </h2>
             {(patient.sex !== null || patient.dateOfBirth !== null) && (
-              <span className="text-muted text-xs">
-                {[
-                  patient.sex === null ? undefined : SEX_LABELS[patient.sex],
-                  patient.dateOfBirth === null
-                    ? undefined
-                    : `${String(ageOn(patient.dateOfBirth, clinicToday(timeZone)))} years old`,
-                ]
-                  .filter((part) => part !== undefined)
-                  .join(' · ')}
+              <span className="flex items-center gap-1.5 text-muted text-sm">
+                {/* The sentence beside it says the same in words. */}
+                <span aria-hidden="true" className="inline-flex">
+                  <SexIcon sex={patient.sex} />
+                </span>
+                <span>
+                  {[
+                    patient.sex === null ? undefined : SEX_LABELS[patient.sex],
+                    patient.dateOfBirth === null
+                      ? undefined
+                      : `${String(ageOn(patient.dateOfBirth, clinicToday(timeZone)))} years old`,
+                  ]
+                    .filter((part) => part !== undefined)
+                    .join(' · ')}
+                </span>
               </span>
             )}
+            {canWrite && (
+              <div className="flex flex-wrap gap-2 pt-2">
+                <Link
+                  to={`/appointments?patientId=${patient.id}&book=1`}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-accent pr-[18px] pl-3.5 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  Create appointment
+                </Link>
+                <Button
+                  kind="secondary"
+                  onClick={() => {
+                    setEditing(true);
+                  }}
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                  Edit patient
+                </Button>
+              </div>
+            )}
           </div>
+        </div>
 
-          {canWrite && (
-            <div className="flex flex-col gap-2">
-              <Link to={`/appointments?patientId=${patient.id}&book=1`}>
-                <Button fullWidth>＋ Create appointment</Button>
-              </Link>
-              <Button
-                kind="secondary"
-                onClick={() => {
-                  setEditing(true);
-                }}
-              >
-                Edit patient
-              </Button>
+        <dl className="m-0 grid grid-cols-2 gap-x-10 gap-y-4 md:grid-cols-4">
+          {facts.map((fact) => (
+            <div key={fact.label} className="flex min-w-0 flex-col gap-1">
+              <dt className="text-muted text-xs">{fact.label}</dt>
+              <dd className="m-0 max-w-[220px] truncate font-semibold text-default text-sm tabular-nums">
+                {fact.value}
+              </dd>
             </div>
-          )}
+          ))}
+        </dl>
+      </section>
 
-          <dl className="m-0 flex flex-col gap-4 border-border-chrome border-t pt-5">
-            <div className="flex flex-col gap-1">
-              <dt className="text-muted text-xs uppercase tracking-[0.4px]">Phone</dt>
-              <dd className="m-0 font-semibold text-default text-sm tabular-nums">
-                {patient.phone === null ? 'Hidden' : formatPhone(patient.phone)}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1">
-              <dt className="text-muted text-xs uppercase tracking-[0.4px]">Contact number</dt>
-              <dd className="m-0 font-semibold text-default text-sm tabular-nums">
-                {/* A masked read nulls both numbers, so the main phone says which null this is. */}
-                {patient.phone === null
-                  ? 'Hidden'
-                  : patient.contactPhone === null
-                    ? 'Not recorded'
-                    : formatPhone(patient.contactPhone)}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1">
-              <dt className="text-muted text-xs uppercase tracking-[0.4px]">Email</dt>
-              <dd className="m-0 break-all font-semibold text-default text-sm">
-                {patient.email ?? 'Not recorded'}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1">
-              <dt className="text-muted text-xs uppercase tracking-[0.4px]">Date of birth</dt>
-              <dd className="m-0 font-semibold text-default text-sm">
-                {formatDateOfBirth(patient.dateOfBirth)}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1">
-              <dt className="text-muted text-xs uppercase tracking-[0.4px]">Notes</dt>
-              <dd className="m-0 whitespace-pre-wrap text-default text-sm">
-                {patient.notes ?? 'No notes recorded.'}
-              </dd>
-            </div>
-          </dl>
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
+        <NextAppointmentCard
+          patient={patient}
+          timeZone={timeZone}
+          canBook={canWrite}
+          onOpen={setOpenAppointmentId}
+        />
+        <VisitSummaryCard patient={patient} now={Date.now()} />
+        <Card className="flex flex-col">
+          <CardHeader title="Notes" />
+          <p
+            className={cn(
+              'm-0 whitespace-pre-wrap text-sm leading-relaxed',
+              patient.notes === null ? 'text-muted' : 'text-default',
+            )}
+          >
+            {patient.notes ?? 'No notes recorded.'}
+          </p>
         </Card>
-
-        <div className="flex min-w-0 flex-col gap-4">
-          <NextAppointmentCard
-            patient={patient}
-            timeZone={timeZone}
-            onOpen={setOpenAppointmentId}
-          />
+        <div className="lg:col-span-3">
           <PatientTimeline patient={patient} timeZone={timeZone} onOpen={setOpenAppointmentId} />
         </div>
       </div>

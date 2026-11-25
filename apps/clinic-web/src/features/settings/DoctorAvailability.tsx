@@ -46,7 +46,7 @@ export const DoctorAvailability = ({
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-2 rounded-lg border border-border-chrome bg-surface-sunken p-4">
+      <div className="flex flex-col gap-2 rounded-xl bg-surface-muted p-4">
         <div className="max-w-md">
           <SelectField
             label="Doctor"

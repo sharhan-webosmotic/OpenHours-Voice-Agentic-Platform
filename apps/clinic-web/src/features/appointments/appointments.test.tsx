@@ -42,7 +42,7 @@ describe('the appointment list', () => {
 
     // 03:30Z is 09:00 in Kolkata, written on the 24-hour clock as the reference writes it.
     expect(within(row).getByText('09:00')).toBeInTheDocument();
-    expect(within(row).getByText('2026-11-16')).toBeInTheDocument();
+    expect(within(row).getByText('Mon, 16 Nov 2026')).toBeInTheDocument();
     expect(within(row).getByText('Consultation')).toBeInTheDocument();
   });
 
@@ -389,7 +389,7 @@ describe('the visit outcome in the drawer', () => {
     );
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('2026-11-23')).toBeInTheDocument();
+    expect(within(dialog).getByText('Mon, 23 Nov 2026')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'View prescription' }));
 
     await waitFor(() => {
@@ -465,7 +465,10 @@ describe('the booking sheet', () => {
     await screen.findByRole('option', { name: /Test Patient One/ });
     await userEvent.keyboard('{Enter}');
 
-    expect(await screen.findByText('+91 98765 43210')).toBeInTheDocument();
+    // Inside the sheet: the list behind it now shows each patient's number too.
+    expect(
+      await within(screen.getByRole('dialog')).findByText('+91 98765 43210'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Select patient' })).not.toBeInTheDocument();
   });
 
@@ -886,7 +889,7 @@ describe('the calendar views', () => {
 
     const drawer = await screen.findByRole('dialog', { name: 'Test Patient One' });
     // The reference's date tile and the clinic's date with a 24-hour time.
-    expect(within(drawer).getByText('2026-11-16 · 09:00')).toBeInTheDocument();
+    expect(within(drawer).getByText('Mon, 16 Nov 2026 · 9:00 am')).toBeInTheDocument();
     expect(within(drawer).getByText('30 minutes')).toBeInTheDocument();
   });
 });

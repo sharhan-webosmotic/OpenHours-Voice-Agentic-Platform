@@ -44,7 +44,8 @@ describe('the patient list', () => {
     expect(within(row).getByText('AI Booking')).toBeInTheDocument();
     // A date of birth is a calendar day, never shifted through a zone.
     expect(within(row).getByText(/^14 Jun 1988 · \d+ yrs$/)).toBeInTheDocument();
-    // Sex is shown in words on the profile only, never as a mark on every row.
+    // On a row, sex is a labelled glyph, never the word: the word is on the profile.
+    expect(within(row).getByRole('img', { name: 'Female' })).toBeInTheDocument();
     expect(within(row).queryByText(/Female/)).not.toBeInTheDocument();
     expect(within(row).getByText('test.patient.one@example.test')).toBeInTheDocument();
   });

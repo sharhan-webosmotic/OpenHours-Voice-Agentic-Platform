@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ServiceView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { Chip } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Spinner } from '../../components/ui/Spinner';
 import { useCan } from '../../lib/useCan';
@@ -105,10 +106,16 @@ export const ServicesPage = () => {
         />
       ) : (
         <section aria-label="Services">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <p className="m-0 text-muted text-sm">
-              What the AI receptionist and the front desk can book.
-            </p>
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <p className="m-0 text-muted text-sm">
+                What the AI receptionist and the front desk can book.
+              </p>
+              <Chip>
+                {clinic.services.filter((service) => service.active).length} of{' '}
+                {clinic.services.length} active
+              </Chip>
+            </div>
             {canWrite && (
               <Button
                 onClick={() => {

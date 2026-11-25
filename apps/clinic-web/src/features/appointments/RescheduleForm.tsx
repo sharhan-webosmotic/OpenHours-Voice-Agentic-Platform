@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CalendarClock } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -112,10 +113,19 @@ export const RescheduleForm = ({
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="rounded-lg border border-border bg-background p-4">
-          <p className="m-0 text-muted text-xs">
-            Currently {formatDateTime(appointment.startAt, timeZone)} with{' '}
-            {appointment.doctor.fullName}.
+        <div className="flex items-center gap-3 rounded-2xl bg-surface-muted p-4">
+          <span
+            aria-hidden="true"
+            className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface text-accent shadow-control"
+          >
+            <CalendarClock size={17} />
+          </span>
+          <p className="m-0 text-muted text-sm">
+            Currently{' '}
+            <strong className="font-semibold text-default">
+              {formatDateTime(appointment.startAt, timeZone)}
+            </strong>{' '}
+            with {appointment.doctor.fullName}.
           </p>
         </div>
 
@@ -133,7 +143,7 @@ export const RescheduleForm = ({
             />
 
             <div className="flex flex-col gap-2">
-              <span className="font-semibold text-[0.6875rem] text-muted uppercase">
+              <span className="font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
                 Available times
               </span>
 
@@ -150,10 +160,10 @@ export const RescheduleForm = ({
                         setStartAt(slot.startAt);
                       }}
                       className={cn(
-                        'h-9 rounded-md border px-3 font-semibold text-xs',
+                        'h-9 min-w-[74px] rounded-full border px-3.5 font-semibold text-[0.8125rem] tabular-nums transition-colors',
                         startAt === slot.startAt
-                          ? 'border-accent bg-accent text-inverse'
-                          : 'border-border bg-surface text-default hover:bg-background',
+                          ? 'border-accent bg-accent text-inverse shadow-accent'
+                          : 'border-border-chrome bg-surface text-default hover:border-accent hover:text-accent',
                       )}
                     >
                       {slot.label}

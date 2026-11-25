@@ -1,26 +1,30 @@
 import { useState } from 'react';
-import { Check, FileText, UserX } from 'lucide-react';
+import { Link } from 'react-router';
+import { Check, ChevronRight, FileText, UserX } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { canTransition } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { Avatar } from '../../components/ui/Avatar';
 import { Overlay } from '../../components/ui/Overlay';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 import { TextAreaField } from '../../components/ui/Input';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
-import { formatIsoDay, formatTime24 } from '../../lib/clinicTime';
+import { formatIsoDay, formatLongDate, formatTime } from '../../lib/clinicTime';
+import { formatPhone } from '../../lib/phone';
 import { useCancelMutation, useChangeStatusMutation, usePrescriptionFileUrlMutation } from './api';
 import { VisitForm } from './VisitForm';
 import { sourceLabel, statusBadge, statusLabel } from './status';
 
 /**
- * One appointment, in the drawer from `docs/prototype/state-34-appointment-detail.png`.
+ * One appointment, in a wide modal (the 2026-11-25 redesign; it was the drawer from
+ * `docs/prototype/state-34-appointment-detail.png`).
  *
- * The capture's structure is kept: the patient's name as the title, a highlighted card with
- * the date chip, service and status, then the detail rows, then the actions stacked at full
- * width with the destructive one last.
+ * The patient's name is the title. The record sits on the left: a highlighted card with the
+ * date tile, service and status, then the detail rows and the note. What can be done with it
+ * sits on the right: confirming, the visit's outcome and its record.
  *
  * ─── A DEVIATION, FROM SOMETHING THE SCHEMA DOES NOT HAVE ───────────────────────
  *
@@ -62,7 +66,7 @@ export const AppointmentDetail = ({
   readonly timeZone: string;
   readonly onClose: () => void;
   readonly onReschedule: () => void;
-  /** The moment the drawer judges "has this visit started" against. A prop, for tests. */
+  /** The moment the dialog judges "has this visit started" against. A prop, for tests. */
   readonly now?: Date | undefined;
 }) => {
   const canWrite = useCan('appointments', 'write');
@@ -100,7 +104,7 @@ export const AppointmentDetail = ({
       onClose();
     } catch (error) {
       /**
-       * The drawer stays OPEN on failure, showing why.
+       * The dialog stays OPEN on failure, showing why.
        *
        * A 409 here means somebody else moved this appointment while it was on screen, and
        * closing the panel would leave the user with no idea what happened to their click.
@@ -153,11 +157,11 @@ export const AppointmentDetail = ({
         onClick={() => {
           setConfirming(true);
         }}
-        className="mr-auto rounded-control px-3 py-2 font-semibold text-danger text-sm hover:bg-danger-surface disabled:opacity-60"
+        className="mr-auto h-10 rounded-full px-4 font-semibold text-danger text-sm hover:bg-danger-surface disabled:opacity-60"
       >
         Cancel appointment
       </button>
-      <Button disabled={busy} onClick={onReschedule}>
+      <Button kind="ghost" disabled={busy} onClick={onReschedule}>
         Edit or reschedule
       </Button>
     </>
@@ -169,6 +173,30 @@ export const AppointmentDetail = ({
     new Date(appointment.startAt),
   );
 
+  const details: readonly (readonly [string, string])[] = [
+    [
+      'Patient contact',
+      appointment.patient.phone === null ? 'Hidden' : formatPhone(appointment.patient.phone),
+    ],
+    ['Assigned doctor', appointment.doctor.fullName],
+    [
+      'Duration',
+      appointment.service === null ? '—' : `${String(appointment.service.durationMinutes)} minutes`,
+    ],
+    ['Booking source', sourceLabel(appointment.source)],
+    ...(appointment.cancellationReason === null
+      ? []
+      : [['Cancellation reason', appointment.cancellationReason] as const]),
+  ];
+
+  const offersOutcome =
+    canWrite && !confirming && !recordingVisit && started && (offersCompleted || offersNoShow);
+  const awaitsConfirmation =
+    canWrite &&
+    !confirming &&
+    appointment.status === 'SCHEDULED' &&
+    canTransition('SCHEDULED', 'CONFIRMED');
+
   return (
     <Overlay
       size="wide"
@@ -178,89 +206,107 @@ export const AppointmentDetail = ({
       onClose={onClose}
     >
       {/*
-       * The reference's highlighted card: a 56px date tile in the accent, the service, the
-       * clinic's date and 24-hour time, and the status, on the accent's own pale tint.
+       * TWO COLUMNS, NOW THAT IT IS A WIDE MODAL (the 2026-11-25 redesign). The record on the
+       * left, what can be done with it on the right, so the actions never scroll out of reach
+       * under a long note. Below 768px the two stack.
        */}
-      <div className="flex items-start gap-4 rounded-card bg-accent-surface p-[18px]">
-        <span
-          className="flex size-14 shrink-0 flex-col items-center justify-center rounded-xl bg-accent text-inverse shadow-accent"
-          aria-hidden="true"
-        >
-          <span className="font-bold text-[1.375rem] leading-none">{dayOfMonth}</span>
-          <span className="mt-1 font-semibold text-[0.6875rem] uppercase leading-none">
-            {month}
-          </span>
-        </span>
-
-        <span className="flex flex-col gap-1.5">
-          <strong className="font-medium text-default text-md">
-            {appointment.service?.name ?? 'No service recorded'}
-          </strong>
-          <small className="text-muted text-xs">
-            {isoDay} · {formatTime24(appointment.startAt, timeZone)}
-          </small>
-          <span>
-            <Badge kind={statusBadge(appointment.status, appointment.source)}>
-              {statusLabel(appointment.status, appointment.source)}
-            </Badge>
-          </span>
-        </span>
-      </div>
-
-      <dl className="m-0 mt-3 flex flex-col">
-        {[
-          ['Patient contact', appointment.patient.phone ?? 'Hidden'],
-          ['Assigned doctor', appointment.doctor.fullName],
-          [
-            'Duration',
-            appointment.service === null
-              ? '—'
-              : `${String(appointment.service.durationMinutes)} minutes`,
-          ],
-          ['Booking source', sourceLabel(appointment.source)],
-          ...(appointment.cancellationReason === null
-            ? []
-            : [['Cancellation reason', appointment.cancellationReason] as const]),
-          ...(appointment.notes === null ? [] : [['Notes', appointment.notes] as const]),
-        ].map(([label, value]) => (
-          /*
-           * A fixed label column with the value beside it, left-aligned, as the reference
-           * lays the rows out: a long note then wraps under itself rather than across.
-           */
-          <div
-            key={label}
-            className="grid grid-cols-[135px_minmax(0,1fr)] gap-4 border-border-chrome border-b py-4"
-          >
-            <dt className="text-muted text-xs uppercase tracking-[0.4px]">{label}</dt>
-            <dd className="m-0 whitespace-pre-line break-words font-semibold text-default text-[0.8125rem]">
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-
-      {canWrite &&
-        !confirming &&
-        appointment.status === 'SCHEDULED' &&
-        canTransition('SCHEDULED', 'CONFIRMED') && (
-          <div
-            className={cn(
-              'mt-5 flex items-center justify-between gap-4 rounded-lg border px-4 py-3.5',
-              appointment.source === 'VOICE_AGENT'
-                ? 'border-accent/20 bg-accent-surface'
-                : 'border-warning/25 bg-warning-surface',
-            )}
-          >
-            <div className="flex flex-col gap-0.5">
-              <strong className="font-semibold text-default text-sm">Awaiting confirmation</strong>
-              <span className="text-muted text-xs">
-                {appointment.source === 'VOICE_AGENT'
-                  ? 'Booked by the AI receptionist. Confirm once the clinic is happy with it.'
-                  : 'Confirm once the time is agreed with the patient.'}
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* The visit at a glance: the date tile, the service, the clinic's day and time. */}
+          <div className="flex items-center gap-4 rounded-2xl bg-accent-surface p-4">
+            <span
+              className="flex size-[60px] shrink-0 flex-col items-center justify-center rounded-2xl bg-[image:var(--ca-gradient-brand)] text-inverse shadow-accent-strong"
+              aria-hidden="true"
+            >
+              <span className="font-bold text-[1.5rem] leading-none">{dayOfMonth}</span>
+              <span className="mt-1 font-semibold text-[0.6875rem] uppercase leading-none tracking-[0.6px]">
+                {month}
               </span>
+            </span>
+
+            <span className="flex min-w-0 flex-col gap-1.5">
+              <strong className="font-semibold text-default text-md tracking-[-0.2px]">
+                {appointment.service?.name ?? 'No service recorded'}
+              </strong>
+              <small className="font-medium text-muted text-sm tabular-nums">
+                {formatLongDate(appointment.startAt, timeZone)} ·{' '}
+                {formatTime(appointment.startAt, timeZone)}
+              </small>
+              <span>
+                <Badge kind={statusBadge(appointment.status, appointment.source)}>
+                  {statusLabel(appointment.status, appointment.source)}
+                </Badge>
+              </span>
+            </span>
+          </div>
+
+          <dl className="m-0 flex flex-col rounded-2xl border border-border-chrome px-4">
+            {details.map(([label, value]) => (
+              <div
+                key={label}
+                className="flex items-start justify-between gap-4 border-border-chrome border-b py-3 last:border-b-0"
+              >
+                <dt className="shrink-0 text-muted text-sm">{label}</dt>
+                <dd className="m-0 whitespace-pre-line break-words text-right font-semibold text-default text-sm">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+          {appointment.notes !== null && (
+            <div className="flex flex-col gap-1.5 rounded-2xl bg-surface-muted px-4 py-3.5">
+              <span className="font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
+                Notes
+              </span>
+              <p className="m-0 whitespace-pre-line break-words text-default text-sm">
+                {appointment.notes}
+              </p>
             </div>
-            <div className="shrink-0 whitespace-nowrap">
+          )}
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-4" aria-label="Appointment actions">
+          <div className="flex items-center gap-3 rounded-2xl border border-border-chrome p-3.5">
+            <Avatar name={appointment.patient.fullName} size="md" />
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-semibold text-default text-sm">
+                {appointment.patient.fullName ?? 'Name hidden'}
+              </span>
+              <span className="text-muted text-xs">With {appointment.doctor.fullName}</span>
+              <Link
+                to={`/patients/${appointment.patient.id}`}
+                className="mt-1 inline-flex items-center gap-0.5 font-semibold text-accent text-xs hover:underline"
+              >
+                Open patient profile
+                <ChevronRight size={13} aria-hidden="true" />
+              </Link>
+            </span>
+          </div>
+
+          {awaitsConfirmation && (
+            <div
+              className={cn(
+                'flex flex-col gap-3 rounded-2xl border p-4',
+                appointment.source === 'VOICE_AGENT'
+                  ? 'border-accent/20 bg-accent-surface'
+                  : 'border-warning/25 bg-warning-surface',
+              )}
+            >
+              <div className="flex flex-col gap-1">
+                <strong className="font-semibold text-default text-sm">
+                  Awaiting confirmation
+                </strong>
+                <span className="text-muted text-xs">
+                  {appointment.source === 'VOICE_AGENT'
+                    ? 'Booked by the AI receptionist. Confirm once the clinic is happy with it.'
+                    : 'Confirm once the time is agreed with the patient.'}
+                </span>
+              </div>
+              {/* Ink, not the accent: "Mark as visited" is this panel's primary action. */}
               <Button
+                kind="ink"
+                fullWidth
                 loading={changing.isLoading}
                 disabled={busy}
                 onClick={() => {
@@ -272,58 +318,112 @@ export const AppointmentDetail = ({
                 Confirm appointment
               </Button>
             </div>
-          </div>
-        )}
+          )}
 
-      {(appointment.prescription !== null || appointment.followUp !== null) && (
-        <section className="mt-5 flex flex-col gap-2.5" aria-labelledby="visit-record">
-          <h3
-            id="visit-record"
-            className="m-0 font-normal text-muted text-xs uppercase tracking-[0.4px]"
-          >
-            Visit record
-          </h3>
-          {appointment.prescription !== null && (
-            <div className="flex items-center justify-between gap-4 rounded-lg border border-border-chrome px-4 py-3">
-              <span className="flex items-center gap-2.5 text-default text-sm">
-                <FileText size={16} aria-hidden="true" className="text-accent" />
-                Prescription
-                {appointment.prescription.issuedAt !== null && (
-                  <span className="text-muted text-xs">
-                    {formatIsoDay(appointment.prescription.issuedAt, timeZone)}
-                  </span>
-                )}
-              </span>
-              <Button
-                kind="secondary"
-                loading={minting.isLoading}
-                onClick={() => {
-                  if (appointment.prescription !== null) {
-                    void openPrescription(appointment.prescription.id);
-                  }
-                }}
+          {offersOutcome && (
+            <section
+              className="flex flex-col gap-2.5 rounded-2xl border border-border-chrome p-4"
+              aria-labelledby="visit-outcome"
+            >
+              <h3
+                id="visit-outcome"
+                className="m-0 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
               >
-                View prescription
-              </Button>
-            </div>
-          )}
-          {appointment.followUp !== null && (
-            <div className="flex flex-col gap-1 rounded-lg border border-border-chrome px-4 py-3">
-              <span className="text-default text-sm">
-                Follow-up on{' '}
-                <strong className="font-semibold">
-                  {formatIsoDay(appointment.followUp.dueAt, timeZone)}
-                </strong>
-              </span>
-              {appointment.followUp.notes !== null && (
-                <span className="whitespace-pre-line text-muted text-xs">
-                  {appointment.followUp.notes}
-                </span>
+                Visit outcome
+              </h3>
+              {offersCompleted && (
+                <Button
+                  fullWidth
+                  disabled={busy}
+                  onClick={() => {
+                    setRecordingVisit(true);
+                  }}
+                >
+                  <Check size={16} aria-hidden="true" />
+                  Mark as visited
+                </Button>
               )}
-            </div>
+              {offersNoShow && (
+                <Button
+                  kind="ghost"
+                  fullWidth
+                  disabled={busy}
+                  onClick={() => {
+                    void act(() =>
+                      changeStatus({ appointmentId: appointment.id, status: 'NO_SHOW' }).unwrap(),
+                    );
+                  }}
+                >
+                  <UserX size={16} aria-hidden="true" className="text-danger" />
+                  Mark as no show
+                </Button>
+              )}
+            </section>
           )}
-        </section>
-      )}
+
+          {(appointment.prescription !== null || appointment.followUp !== null) && (
+            <section
+              className="flex flex-col gap-3 rounded-2xl border border-border-chrome p-4"
+              aria-labelledby="visit-record"
+            >
+              <h3
+                id="visit-record"
+                className="m-0 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
+              >
+                Visit record
+              </h3>
+              {appointment.prescription !== null && (
+                <div className="flex flex-col gap-2.5">
+                  <span className="flex items-center gap-2.5 text-default text-sm">
+                    <span
+                      aria-hidden="true"
+                      className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent-surface text-accent"
+                    >
+                      <FileText size={15} />
+                    </span>
+                    <span className="flex flex-col leading-tight">
+                      <span className="font-semibold">Prescription</span>
+                      {appointment.prescription.issuedAt !== null && (
+                        <span className="text-muted text-xs">
+                          {formatLongDate(appointment.prescription.issuedAt, timeZone)}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  <Button
+                    kind="secondary"
+                    size="sm"
+                    fullWidth
+                    loading={minting.isLoading}
+                    onClick={() => {
+                      if (appointment.prescription !== null) {
+                        void openPrescription(appointment.prescription.id);
+                      }
+                    }}
+                  >
+                    View prescription
+                  </Button>
+                </div>
+              )}
+              {appointment.followUp !== null && (
+                <div className="flex flex-col gap-1 rounded-xl bg-surface-muted px-3 py-2.5">
+                  <span className="text-default text-sm">
+                    Follow-up on{' '}
+                    <strong className="font-semibold">
+                      {formatLongDate(appointment.followUp.dueAt, timeZone)}
+                    </strong>
+                  </span>
+                  {appointment.followUp.notes !== null && (
+                    <span className="whitespace-pre-line text-muted text-xs">
+                      {appointment.followUp.notes}
+                    </span>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+        </aside>
+      </div>
 
       {recordingVisit && (
         <VisitForm
@@ -336,58 +436,13 @@ export const AppointmentDetail = ({
         />
       )}
 
-      {canWrite &&
-        !confirming &&
-        !recordingVisit &&
-        started &&
-        (offersCompleted || offersNoShow) && (
-          <section className="mt-6" aria-labelledby="visit-outcome">
-            <h3
-              id="visit-outcome"
-              className="m-0 mb-2.5 font-normal text-muted text-xs uppercase tracking-[0.4px]"
-            >
-              Visit outcome
-            </h3>
-            <div className="grid grid-cols-2 gap-2.5">
-              {offersCompleted && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setRecordingVisit(true);
-                  }}
-                  className="flex h-10 items-center justify-center gap-2 rounded-control border border-border-chrome bg-surface font-semibold text-default text-sm hover:border-success/40 hover:bg-success-surface disabled:opacity-60"
-                >
-                  <Check size={16} aria-hidden="true" className="text-success" />
-                  Mark as visited
-                </button>
-              )}
-              {offersNoShow && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    void act(() =>
-                      changeStatus({ appointmentId: appointment.id, status: 'NO_SHOW' }).unwrap(),
-                    );
-                  }}
-                  className="flex h-10 items-center justify-center gap-2 rounded-control border border-border-chrome bg-surface font-semibold text-default text-sm hover:border-danger/30 hover:bg-danger-surface disabled:opacity-60"
-                >
-                  <UserX size={16} aria-hidden="true" className="text-danger" />
-                  Mark as no show
-                </button>
-              )}
-            </div>
-          </section>
-        )}
-
       {confirming && (
         /**
-         * THE CONFIRMATION IS INLINE, not a second dialog. A dialog on top of a drawer is two
+         * THE CONFIRMATION IS INLINE, not a second dialog. A dialog on top of a dialog is two
          * overlays deep and a keyboard user has to escape twice. Its two buttons are in the
          * footer, where the action that opened it was.
          */
-        <div className="mt-6 flex flex-col gap-3 rounded-lg border border-danger/30 bg-danger-surface p-4">
+        <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-danger/30 bg-danger-surface p-4">
           <strong className="font-semibold text-danger text-sm">Cancel this appointment?</strong>
           <p className="m-0 text-muted text-xs">
             The record stays in the patient&apos;s history and the slot becomes available again.

@@ -34,19 +34,13 @@ const smoothPath = (points: readonly (readonly [number, number])[]): string => {
 };
 
 /**
- * The trend line on a KPI card, 96 by 42 as the design draws it, with the area under it
- * faded to nothing in the line's own colour.
+ * The trend line on a KPI card, with the area under it faded to nothing. Drawn in
+ * `currentColor`, so the card's tone class colours it and no hex value lives here.
  */
-export const Sparkline = ({
-  values,
-  colour,
-}: {
-  readonly values: readonly number[];
-  readonly colour: string;
-}) => {
+export const Sparkline = ({ values }: { readonly values: readonly number[] }) => {
   const gradientId = useId();
-  const width = 96;
-  const height = 42;
+  const width = 72;
+  const height = 30;
   const max = Math.max(...values, 0);
   const series = values.length < 2 ? [values[0] ?? 0, values[0] ?? 0] : values;
 
@@ -69,12 +63,12 @@ export const Sparkline = ({
     >
       <defs>
         <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor={colour} stopOpacity="0.22" />
-          <stop offset="100%" stopColor={colour} stopOpacity="0" />
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
         </linearGradient>
       </defs>
       <path d={area} fill={`url(#${gradientId})`} />
-      <path d={line} stroke={colour} strokeWidth="2" strokeLinecap="round" />
+      <path d={line} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 };

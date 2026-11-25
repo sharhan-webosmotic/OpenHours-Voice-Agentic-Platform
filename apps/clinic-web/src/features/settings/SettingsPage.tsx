@@ -65,22 +65,37 @@ const SectionCard = ({
   readonly description: string;
   readonly children: ReactNode;
   readonly footer?: ReactNode | undefined;
-}) => (
-  <Card padded={false} className="flex flex-col">
-    <div className="flex flex-col gap-1 border-border-chrome border-b px-6 py-5">
-      <h2 className="m-0 font-bold text-default text-lg">{title}</h2>
-      <p className="m-0 max-w-3xl text-muted text-sm">{description}</p>
-    </div>
+}) => {
+  // The section's own icon, the one beside it in the list, so the two read as the same thing.
+  const Icon = SECTIONS.find((section) => section.label === title)?.Icon;
 
-    <div className="flex flex-col gap-6 px-6 py-6">{children}</div>
-
-    {footer !== undefined && (
-      <div className="flex items-center justify-end gap-3 rounded-b-card border-border-chrome border-t bg-surface-sunken px-6 py-4">
-        {footer}
+  return (
+    <Card padded={false} className="flex flex-col">
+      <div className="flex items-start gap-4 border-border-chrome border-b px-6 py-5">
+        {Icon !== undefined && (
+          <span
+            aria-hidden="true"
+            className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-surface text-accent"
+          >
+            <Icon size={20} />
+          </span>
+        )}
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 className="m-0 font-bold text-default text-lg tracking-[-0.3px]">{title}</h2>
+          <p className="m-0 max-w-3xl text-muted text-sm">{description}</p>
+        </div>
       </div>
-    )}
-  </Card>
-);
+
+      <div className="flex flex-col gap-6 px-6 py-6">{children}</div>
+
+      {footer !== undefined && (
+        <div className="flex items-center justify-end gap-3 border-border-chrome border-t px-6 py-4">
+          {footer}
+        </div>
+      )}
+    </Card>
+  );
+};
 
 /** A titled group of fields inside a section, so a long form reads as parts. */
 const FieldGroup = ({
@@ -274,25 +289,22 @@ export const SettingsPage = () => {
                   setParams({ section: id }, { replace: true });
                 }}
                 className={cn(
-                  'flex items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors',
-                  current ? 'bg-accent-surface' : 'hover:bg-background',
+                  'flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors',
+                  current ? 'bg-surface-muted' : 'hover:bg-surface-muted',
                 )}
               >
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'grid size-8 shrink-0 place-items-center rounded-md',
-                    current ? 'bg-accent text-inverse' : 'bg-background text-muted',
+                    'grid size-9 shrink-0 place-items-center rounded-[10px] transition-colors',
+                    current ? 'bg-ink text-inverse shadow-control' : 'bg-surface-muted text-muted',
                   )}
                 >
                   <Icon size={16} />
                 </span>
                 <span className="flex min-w-0 flex-col">
                   <span
-                    className={cn(
-                      'font-semibold text-sm',
-                      current ? 'text-accent' : 'text-default',
-                    )}
+                    className={cn('font-semibold text-sm', current ? 'text-default' : 'text-muted')}
                   >
                     {label}
                   </span>

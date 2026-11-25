@@ -102,3 +102,22 @@ export const durationLabel = (seconds: number | null): string => {
 /** The caller, as a clinic reads one: their name if we know it, else their number. */
 export const callerLabel = (call: CallView): string =>
   call.patient?.fullName ?? (call.fromE164 === null ? 'Number hidden' : call.fromE164);
+
+/**
+ * An outcome's badge. Only a cancellation is tinted as a loss, and "Not classified" stays
+ * neutral, because it says nobody has decided rather than that something went wrong.
+ */
+export const outcomeBadge = (outcome: string): BadgeKind => {
+  switch (outcome) {
+    case 'BOOKED':
+      return 'success';
+    case 'RESCHEDULED':
+      return 'info';
+    case 'CANCELLED':
+      return 'danger';
+    case 'TRANSFERRED':
+      return 'warning';
+    default:
+      return 'neutral';
+  }
+};

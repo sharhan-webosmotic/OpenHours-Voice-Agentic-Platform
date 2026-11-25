@@ -1,9 +1,11 @@
+import type { ReactNode } from 'react';
 import type { PatientSummary } from '@clinicai/api-client';
-import { ChevronRight } from 'lucide-react';
-import { Link } from 'react-router';
+import { CalendarClock, ChevronRight, Users } from 'lucide-react';
+import { Link, useNavigate } from 'react-router';
 import { Avatar } from '../../components/ui/Avatar';
 import { Card } from '../../components/ui/Card';
-import { Badge, Cell, Row } from '../../components/ui/Table';
+import { SexIcon } from '../../components/ui/SexIcon';
+import { Badge, Cell } from '../../components/ui/Table';
 import { ageOn, formatDate, formatDateOfBirth, formatTime24 } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { statusBadge, statusLabel } from '../appointments/status';
@@ -27,44 +29,77 @@ import { usePatientSummaryQuery } from './api';
  * be scanned.
  */
 
-const plural = (count: number, one: string, many: string): string =>
-  `${String(count)} ${count === 1 ? one : many}`;
-
-export const DirectoryHeader = () => {
+/**
+ * The directory's head: the clinic's two counts on the left and the page's tools on the right,
+ * in one strip (the 2026-11-25 redesign), where there used to be a banner and a separate
+ * toolbar. The counts are the summary endpoint's and nothing else; a third tile would mean a
+ * number the API does not return.
+ */
+export const DirectoryHeader = ({ tools }: { readonly tools: ReactNode }) => {
   const { data } = usePatientSummaryQuery();
 
   return (
     <Card
       padded={false}
-      className="mb-4 flex flex-wrap items-center justify-between gap-4 px-6 py-5"
+      className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-4 px-5 py-4"
     >
-      <div className="flex flex-col gap-1">
-        <p className="m-0 font-bold text-accent text-xs uppercase tracking-[1px]">
-          Patient directory
-        </p>
-        <h2 className="m-0 font-bold text-default text-lg">
-          {data === undefined
-            ? 'Registered patients'
-            : plural(data.registered, 'registered patient', 'registered patients')}
-        </h2>
-        <p className="m-0 text-muted text-xs">
-          Review contact details and each patient&apos;s next visit.
-        </p>
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <SummaryTile icon={<Users size={18} />}>
+          <h2 className="m-0 flex items-baseline gap-2 font-normal">
+            {data === undefined ? (
+              <span className="font-semibold text-default text-md">Registered patients</span>
+            ) : (
+              <>
+                <span className="font-bold text-2xl text-default tabular-nums tracking-[-0.6px]">
+                  {data.registered}
+                </span>{' '}
+                <span className="text-muted text-sm">
+                  {data.registered === 1 ? 'registered patient' : 'registered patients'}
+                </span>
+              </>
+            )}
+          </h2>
+        </SummaryTile>
+
+        {data !== undefined && (
+          <>
+            <span aria-hidden="true" className="hidden h-10 w-px bg-border-chrome sm:block" />
+            <SummaryTile icon={<CalendarClock size={18} />}>
+              <p className="m-0 flex items-baseline gap-2">
+                <strong className="font-bold text-2xl text-default tabular-nums tracking-[-0.6px]">
+                  {data.upcomingVisits}
+                </strong>
+                <span className="text-muted text-sm">
+                  {data.upcomingVisits === 1 ? 'upcoming visit' : 'upcoming visits'}
+                </span>
+              </p>
+            </SummaryTile>
+          </>
+        )}
       </div>
 
-      {data !== undefined && (
-        <div className="flex items-center gap-3 rounded-lg border border-border-chrome bg-surface-sunken px-4 py-3">
-          <strong className="font-bold text-2xl text-accent leading-none">
-            {data.upcomingVisits}
-          </strong>
-          <span className="text-muted text-xs">
-            {data.upcomingVisits === 1 ? 'upcoming visit' : 'upcoming visits'}
-          </span>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-3">{tools}</div>
     </Card>
   );
 };
+
+const SummaryTile = ({
+  icon,
+  children,
+}: {
+  readonly icon: ReactNode;
+  readonly children: ReactNode;
+}) => (
+  <div className="flex items-center gap-3">
+    <span
+      aria-hidden="true"
+      className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-surface text-accent"
+    >
+      {icon}
+    </span>
+    {children}
+  </div>
+);
 
 export const DIRECTORY_COLUMNS = [
   'Patient',
@@ -95,17 +130,35 @@ export const PatientRow = ({
   readonly today: string;
 }) => {
   const next = patient.nextAppointment;
+  const navigate = useNavigate();
+  const profile = `/patients/${patient.id}`;
 
   return (
-    <Row>
+    /**
+     * THE WHOLE ROW OPENS THE PROFILE for a mouse, because that is where every row leads and
+     * a 40px link at the far right is a long way to travel. The link in the last cell stays
+     * the one control a keyboard and a screen reader use, so the row adds no second tab stop
+     * and announces nothing new.
+     */
+    <tr
+      className="cursor-pointer border-border-chrome border-b transition-colors last:border-b-0 hover:bg-surface-muted"
+      onClick={(event) => {
+        if (!(event.target instanceof Element) || event.target.closest('a, button') === null) {
+          void navigate(profile);
+        }
+      }}
+    >
       <Cell>
         <span className="flex items-center gap-3">
           <Avatar name={patient.fullName} size="md" />
           <span className="flex min-w-0 flex-col gap-0.5">
-            <strong className="font-semibold text-default text-sm">
-              {/* Masked for a platform role, which is a state and not an error. */}
-              {patient.fullName ?? 'Name hidden'}
-            </strong>
+            <span className="flex items-center gap-1.5">
+              <strong className="font-semibold text-default text-sm">
+                {/* Masked for a platform role, which is a state and not an error. */}
+                {patient.fullName ?? 'Name hidden'}
+              </strong>
+              <SexIcon sex={patient.sex} />
+            </span>
             <span className="text-muted text-xs">{identityLine(patient, today)}</span>
           </span>
         </span>
@@ -135,7 +188,7 @@ export const PatientRow = ({
         {patient.lastAppointmentAt === null ? (
           <Quiet>None yet</Quiet>
         ) : (
-          <span className="whitespace-nowrap">
+          <span className="whitespace-nowrap text-muted">
             {formatDate(patient.lastAppointmentAt, timeZone)}
           </span>
         )}
@@ -146,7 +199,7 @@ export const PatientRow = ({
           <Quiet>Not booked</Quiet>
         ) : (
           <span className="flex flex-col gap-0.5">
-            <span className="whitespace-nowrap font-medium text-default">
+            <span className="whitespace-nowrap font-medium text-default tabular-nums">
               {`${formatDate(next.startAt, timeZone)} · ${formatTime24(next.startAt, timeZone)}`}
             </span>
             <span className="text-muted text-xs">{next.serviceName ?? 'No service named'}</span>
@@ -166,13 +219,13 @@ export const PatientRow = ({
 
       <Cell>
         <Link
-          to={`/patients/${patient.id}`}
-          className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-control border border-border-chrome bg-surface px-3 font-semibold text-default text-xs shadow-control hover:border-accent/40 hover:text-accent"
+          to={profile}
+          className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full bg-surface-muted pr-2.5 pl-3.5 font-semibold text-default text-xs transition-colors hover:bg-accent-surface hover:text-accent"
         >
           View profile
           <ChevronRight size={14} aria-hidden="true" />
         </Link>
       </Cell>
-    </Row>
+    </tr>
   );
 };

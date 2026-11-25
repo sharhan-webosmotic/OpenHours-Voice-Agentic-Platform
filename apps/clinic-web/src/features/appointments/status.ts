@@ -53,8 +53,9 @@ export const statusLabel = (status: AppointmentStatus, source: AppointmentSource
 export const statusBadge = (status: AppointmentStatus, source?: AppointmentSource): BadgeKind => {
   switch (status) {
     case 'CONFIRMED':
-    case 'COMPLETED':
       return 'success';
+    case 'COMPLETED':
+      return 'done';
     case 'SCHEDULED':
       return source === 'VOICE_AGENT' ? 'info' : 'warning';
     case 'CANCELLED':
