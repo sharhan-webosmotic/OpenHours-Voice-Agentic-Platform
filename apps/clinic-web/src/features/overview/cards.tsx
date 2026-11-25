@@ -1,7 +1,14 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import {
+  ArrowRight,
   Bot,
   CalendarCheck2,
+  CalendarDays,
+  CircleCheck,
+  CircleDot,
+  CircleX,
+  Plus,
   ChevronDown,
   Inbox,
   PhoneIncoming,
@@ -208,39 +215,49 @@ export const HeroCard = ({
   }).format(now);
   const state = voiceAgent?.state;
 
+  const booked = today?.booked ?? 0;
+  const done = (today?.seen ?? 0) + (today?.missed ?? 0);
+  const progress = booked === 0 ? 0 : Math.round((done / booked) * 100);
+
   return (
     <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] p-6 text-inverse shadow-accent-strong">
-      {/* Two soft discs of light, decoration only, so the gradient reads as a surface. */}
+      {/*
+       * The faint dot grid over the brand surface, fading in towards the ocean side: texture
+       * only, so the surface reads as a material rather than a flat fill.
+       */}
       <span
         aria-hidden="true"
-        className="-top-24 -right-16 pointer-events-none absolute size-72 rounded-full bg-inverse/10 blur-2xl"
-      />
-      <span
-        aria-hidden="true"
-        className="-bottom-28 left-1/3 pointer-events-none absolute size-64 rounded-full bg-inverse/10 blur-3xl"
+        className="pointer-events-none absolute inset-0 bg-[image:var(--ca-texture-dots)] bg-[size:var(--ca-texture-dots-size)] [mask-image:linear-gradient(90deg,transparent_10%,black_70%)]"
       />
 
-      <div className="absolute top-5 right-5 z-10">
-        <PeriodSelect value={range} onChange={onRangeChange} />
-      </div>
+      <div className="@container relative flex flex-col gap-5">
+        {/* The header row: what this card is on the left, the period it reports on the right. */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="grid size-8 place-items-center rounded-lg border border-inverse/15 bg-inverse/10"
+            >
+              <CalendarDays size={16} />
+            </span>
+            <p className="m-0 font-semibold text-inverse/85 text-sm">{dateLine}</p>
+          </div>
+          <PeriodSelect value={range} onChange={onRangeChange} />
+        </div>
 
-      <div className="@container relative">
-        <div className="flex flex-col gap-6 @3xl:flex-row @3xl:items-end @3xl:justify-between">
-          <div className="flex min-w-0 max-w-[520px] flex-1 flex-col pr-32 @3xl:pr-0">
-            <p className="m-0 font-medium text-inverse/75 text-xs uppercase tracking-[1px]">
-              {dateLine}
-            </p>
-            <p className="m-0 pt-1.5 font-bold text-[1.625rem] leading-tight tracking-[-0.6px]">
+        <div className="grid grid-cols-1 gap-6 @2xl:grid-cols-[minmax(0,1fr)_minmax(250px,300px)] @2xl:items-center">
+          <div className="flex min-w-0 flex-col">
+            <p className="m-0 font-bold text-[1.75rem] leading-tight tracking-[-0.7px]">
               {greetingFor(now, timeZone)}, {personName}
             </p>
-            <p className="m-0 pt-2 text-inverse/80 text-sm leading-relaxed">
+            <p className="m-0 max-w-[440px] pt-2 text-inverse/75 text-sm leading-relaxed">
               {voiceAgent === undefined
                 ? 'Checking on your AI receptionist…'
                 : voiceAgentSentence(voiceAgent)}
             </p>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-5">
-              <span className="flex h-7 items-center gap-2 rounded-full border border-inverse/20 bg-inverse/15 pr-3 pl-2.5 font-semibold text-xs backdrop-blur-sm">
+            <div className="flex flex-wrap items-center gap-2.5 pt-4">
+              <span className="flex h-7 items-center gap-2 rounded-full border border-inverse/20 bg-inverse/10 pr-3 pl-2.5 font-semibold text-xs">
                 <Bot size={14} aria-hidden="true" />
                 <span
                   aria-hidden="true"
@@ -255,36 +272,82 @@ export const HeroCard = ({
                 />
                 {voiceAgent === undefined ? '…' : VOICE_AGENT_BADGE[voiceAgent.state].label}
               </span>
-              <span className="font-medium text-inverse/75 text-xs">
+              <span className="font-medium text-inverse/65 text-xs">
                 {agent?.lastCallAt === null || agent?.lastCallAt === undefined
                   ? 'No calls yet'
                   : `Last active ${relative(agent.lastCallAt, now)}`}
               </span>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-6">
+              <Link
+                to="/appointments?book=1"
+                className="flex h-10 items-center gap-2 rounded-full bg-surface px-[18px] font-semibold text-default text-sm shadow-control transition-colors hover:bg-surface-muted"
+              >
+                <Plus size={16} aria-hidden="true" />
+                Book a visit
+              </Link>
+              <Link
+                to="/appointments?view=day"
+                className="flex h-10 items-center gap-2 rounded-full border border-inverse/20 bg-inverse/10 px-[18px] font-semibold text-inverse text-sm transition-colors hover:bg-inverse/15"
+              >
+                Today’s schedule
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-end gap-x-8 gap-y-3 @3xl:flex-col @3xl:items-end @3xl:gap-3">
-            <div className="flex items-baseline gap-2">
-              <span className="font-light text-[3.75rem] leading-none tabular-nums tracking-[-2px]">
-                {today?.booked ?? '—'}
-              </span>
-              <span className="text-inverse/75 text-sm">appointments today</span>
-            </div>
+          {/*
+           * Today, on a frosted card, as the reference sets its status card: the count as the
+           * card's title figure, then the day's three states as rows, then how much of the day
+           * is behind the clinic.
+           */}
+          <div className="flex flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] p-5 backdrop-blur-md">
+            <span className="font-semibold text-sm">Today</span>
+            <span className="pt-1 font-bold text-[2.75rem] leading-none tabular-nums tracking-[-1.5px]">
+              {today?.booked ?? '—'}
+            </span>
+            <span className="pt-1 text-inverse/60 text-xs">appointments today</span>
 
-            <dl className="m-0 flex gap-6 border-inverse/20 border-l pl-6 @3xl:border-l-0 @3xl:pl-0">
+            <dl className="m-0 flex flex-col gap-2.5 pt-4">
               {(
                 [
-                  ['Seen', today?.seen],
-                  ['Still to come', today?.toCome],
-                  ['No-shows', today?.missed],
+                  ['Seen', today?.seen, CircleCheck],
+                  ['Still to come', today?.toCome, CircleDot],
+                  ['No-shows', today?.missed, CircleX],
                 ] as const
-              ).map(([label, value]) => (
-                <div key={label} className="flex flex-col gap-0.5 @3xl:items-end">
-                  <dt className="text-inverse/70 text-xs">{label}</dt>
-                  <dd className="m-0 font-semibold text-md tabular-nums">{value ?? '—'}</dd>
+              ).map(([label, value, Mark]) => (
+                <div key={label} className="flex items-center justify-between gap-3">
+                  <dt className="flex items-center gap-2 text-inverse/80 text-sm">
+                    <Mark size={15} aria-hidden="true" className="text-inverse/70" />
+                    {label}
+                  </dt>
+                  <dd className="m-0 font-semibold text-sm tabular-nums">{value ?? '—'}</dd>
                 </div>
               ))}
             </dl>
+
+            <div className="flex flex-col gap-1.5 pt-4">
+              <div
+                role="progressbar"
+                aria-label="Share of today's appointments behind the clinic"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progress}
+                className="h-1.5 overflow-hidden rounded-full bg-inverse/15"
+              >
+                {/* An SVG rect, so the width is an attribute rather than an inline style. */}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 100 2"
+                  preserveAspectRatio="none"
+                  className="block h-full w-full"
+                >
+                  <rect width={progress} height="2" rx="1" className="fill-inverse" />
+                </svg>
+              </div>
+              <span className="text-inverse/60 text-xs">{progress}% of the day done</span>
+            </div>
           </div>
         </div>
       </div>

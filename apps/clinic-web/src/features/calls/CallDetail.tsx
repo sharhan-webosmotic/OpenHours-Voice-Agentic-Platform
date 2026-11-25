@@ -137,7 +137,13 @@ export const CallDetail = ({
   const started = call.startedAt ?? call.createdAt;
 
   return (
-    <Overlay size="wide" title={callerLabel(call)} eyebrow="AI call details" onClose={onClose}>
+    <Overlay
+      size="wide"
+      scroll="columns"
+      title={callerLabel(call)}
+      eyebrow="AI call details"
+      onClose={onClose}
+    >
       {/*
        * ONLY for a call Sarvam's own records do not hold (D-006, checked after the call
        * arrived). Not for one that has not been checked yet, and never for a call that simply
@@ -159,8 +165,9 @@ export const CallDetail = ({
        * was on the left, what was said on the right, so the conversation is read at a
        * comfortable width instead of squeezed under a list of facts.
        */}
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
+      {/* The facts stay put and only the recording and transcript side scrolls (md up). */}
+      <div className="grid grid-cols-1 gap-6 md:h-full md:min-h-0 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div className="flex min-w-0 flex-col gap-5 md:overflow-y-auto md:py-6">
           <div className="flex flex-col gap-2 rounded-2xl bg-accent-surface p-4">
             <div className="flex items-center justify-between gap-2">
               <strong className="font-semibold text-default text-sm">Conversation summary</strong>
@@ -222,7 +229,7 @@ export const CallDetail = ({
           </div>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5 md:-mr-4 md:overflow-y-auto md:py-6 md:pr-4">
           <section className="flex flex-col gap-2.5 rounded-2xl border border-border-chrome p-4">
             <SectionTitle>Recording</SectionTitle>
 

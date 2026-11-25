@@ -44,6 +44,13 @@ export type OverlayProps = {
    * A size rather than a class name, so the two widths stay the only two.
    */
   readonly size?: 'standard' | 'wide' | undefined;
+  /**
+   * `columns`: the body does not scroll and the content's own columns do, so a record's
+   * facts stay put while a long transcript beside them scrolls (from md up; a narrow screen
+   * stacks the columns and scrolls the body as `body` does). The modal then takes its full
+   * height, so the columns have a height to scroll within.
+   */
+  readonly scroll?: 'body' | 'columns' | undefined;
 };
 
 export const Overlay = ({
@@ -53,6 +60,7 @@ export const Overlay = ({
   children,
   footer,
   size = 'standard',
+  scroll = 'body',
 }: OverlayProps) => {
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
@@ -129,6 +137,7 @@ export const Overlay = ({
         className={cn(
           'flex max-h-[min(92vh,900px)] w-full flex-col overflow-hidden rounded-[20px] bg-surface shadow-modal outline-none',
           size === 'wide' ? 'max-w-[880px]' : 'max-w-xl',
+          scroll === 'columns' && 'md:h-[min(92vh,900px)]',
         )}
         // A click inside the panel must not reach the backdrop's dismiss handler.
         onClick={(event) => {
@@ -159,7 +168,14 @@ export const Overlay = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-7 py-6">{children}</div>
+        <div
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto px-7',
+            scroll === 'columns' ? 'py-6 md:overflow-hidden md:py-0' : 'py-6',
+          )}
+        >
+          {children}
+        </div>
 
         {footer !== undefined && (
           <div className="flex items-center justify-end gap-2.5 border-border-chrome border-t px-7 py-4">
