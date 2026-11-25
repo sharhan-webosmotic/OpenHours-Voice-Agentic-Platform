@@ -119,9 +119,9 @@ export const AppShell = ({
   return (
     /**
      * THE 2026-11-25 REDESIGN. A white sidebar with the navigation in two groups and the
-     * selected item filled in ink; then the page, whose header carries the page's own title
+     * selected item filled in the accent, as the buttons are; then the page, whose header carries the page's own title
      * on the left (where the old breadcrumb sat above the content) and the actions on the
-     * right. The header sits on the page colour rather than on a white bar, so the cards
+     * right, with the selected item in the accent, as the buttons are. The header sits on the page colour rather than on a white bar, so the cards
      * below read as the surfaces and the chrome recedes.
      */
     <div className="grid min-h-screen grid-cols-[252px_minmax(0,1fr)] bg-background">
@@ -150,7 +150,7 @@ export const AppShell = ({
                       cn(
                         'flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
                         isActive
-                          ? 'bg-ink font-semibold text-inverse shadow-control'
+                          ? 'bg-accent font-semibold text-inverse shadow-accent'
                           : 'font-medium text-muted hover:bg-surface-muted hover:text-default',
                       )
                     }
