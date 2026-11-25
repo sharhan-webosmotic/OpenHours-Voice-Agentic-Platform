@@ -220,7 +220,7 @@ export const HeroCard = ({
   const progress = booked === 0 ? 0 : Math.round((done / booked) * 100);
 
   return (
-    <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] p-6 text-inverse shadow-accent-strong">
+    <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] px-6 py-5 text-inverse shadow-accent-strong">
       {/*
        * The faint dot grid over the brand surface, fading in towards the ocean side: texture
        * only, so the surface reads as a material rather than a flat fill.
@@ -230,7 +230,7 @@ export const HeroCard = ({
         className="pointer-events-none absolute inset-0 bg-[image:var(--ca-texture-dots)] bg-[size:var(--ca-texture-dots-size)] [mask-image:linear-gradient(90deg,transparent_10%,black_70%)]"
       />
 
-      <div className="@container relative flex flex-col gap-5">
+      <div className="@container relative flex flex-col gap-3">
         {/* The header row: what this card is on the left, the period it reports on the right. */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -245,18 +245,18 @@ export const HeroCard = ({
           <PeriodSelect value={range} onChange={onRangeChange} />
         </div>
 
-        <div className="grid grid-cols-1 gap-6 @2xl:grid-cols-[minmax(0,1fr)_minmax(250px,300px)] @2xl:items-center">
+        <div className="grid grid-cols-1 gap-5 @2xl:grid-cols-[minmax(0,1fr)_minmax(250px,300px)] @2xl:items-center">
           <div className="flex min-w-0 flex-col">
             <p className="m-0 font-bold text-[1.75rem] leading-tight tracking-[-0.7px]">
               {greetingFor(now, timeZone)}, {personName}
             </p>
-            <p className="m-0 max-w-[440px] pt-2 text-inverse/75 text-sm leading-relaxed">
+            <p className="m-0 max-w-[440px] pt-1.5 text-inverse/75 text-sm">
               {voiceAgent === undefined
                 ? 'Checking on your AI receptionist…'
                 : voiceAgentSentence(voiceAgent)}
             </p>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-4">
+            <div className="flex flex-wrap items-center gap-2.5 pt-3">
               <span className="flex h-7 items-center gap-2 rounded-full border border-inverse/20 bg-inverse/10 pr-3 pl-2.5 font-semibold text-xs">
                 <Bot size={14} aria-hidden="true" />
                 <span
@@ -279,7 +279,7 @@ export const HeroCard = ({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-6">
+            <div className="flex flex-wrap items-center gap-2.5 pt-4">
               <Link
                 to="/appointments?book=1"
                 className="flex h-10 items-center gap-2 rounded-full bg-surface px-[18px] font-semibold text-default text-sm shadow-control transition-colors hover:bg-surface-muted"
@@ -302,14 +302,16 @@ export const HeroCard = ({
            * card's title figure, then the day's three states as rows, then how much of the day
            * is behind the clinic.
            */}
-          <div className="flex flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] p-5 backdrop-blur-md">
-            <span className="font-semibold text-sm">Today</span>
-            <span className="pt-1 font-bold text-[2.75rem] leading-none tabular-nums tracking-[-1.5px]">
-              {today?.booked ?? '—'}
-            </span>
-            <span className="pt-1 text-inverse/60 text-xs">appointments today</span>
+          <div className="flex flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] px-5 py-4 backdrop-blur-md">
+            {/* The count on one line with its words, so the card stays short. */}
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-[2rem] leading-none tabular-nums tracking-[-1px]">
+                {today?.booked ?? '—'}
+              </span>
+              <span className="text-inverse/65 text-xs">appointments today</span>
+            </div>
 
-            <dl className="m-0 flex flex-col gap-2.5 pt-4">
+            <dl className="m-0 flex flex-col gap-1.5 pt-3">
               {(
                 [
                   ['Seen', today?.seen, CircleCheck],
@@ -327,7 +329,7 @@ export const HeroCard = ({
               ))}
             </dl>
 
-            <div className="flex flex-col gap-1.5 pt-4">
+            <div className="flex flex-col gap-1 pt-3">
               <div
                 role="progressbar"
                 aria-label="Share of today's appointments behind the clinic"
