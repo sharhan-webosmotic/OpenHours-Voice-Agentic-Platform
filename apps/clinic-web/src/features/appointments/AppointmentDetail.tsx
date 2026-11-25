@@ -171,7 +171,6 @@ export const AppointmentDetail = ({
 
   return (
     <Overlay
-      variant="drawer"
       size="wide"
       eyebrow="APPOINTMENT DETAILS"
       footer={footer}

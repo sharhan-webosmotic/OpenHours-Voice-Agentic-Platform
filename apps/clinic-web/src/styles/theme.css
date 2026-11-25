@@ -25,7 +25,13 @@
   --color-background: var(--ca-color-background);
   --color-surface: var(--ca-color-surface);
   --color-surface-sunken: var(--ca-color-surface-sunken);
+  --color-surface-muted: var(--ca-color-surface-muted);
   --color-border: var(--ca-color-border);
+  --color-border-strong: var(--ca-color-border-strong);
+  --color-ink: var(--ca-color-ink);
+  --color-ink-strong: var(--ca-color-ink-strong);
+  --color-male: var(--ca-color-male);
+  --color-female: var(--ca-color-female);
   --color-border-chrome: var(--ca-color-border-chrome);
   --color-scrim: var(--ca-color-scrim);
 

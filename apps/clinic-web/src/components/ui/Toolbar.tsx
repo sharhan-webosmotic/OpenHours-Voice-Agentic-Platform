@@ -63,7 +63,7 @@ export const SearchInput = ({
           onChange={(event) => {
             onChange(event.target.value);
           }}
-          className="h-10 w-72 max-w-full rounded-md border border-border bg-surface pr-3 pl-9 text-xs text-default placeholder:text-subtle"
+          className="h-10 w-72 max-w-full rounded-full border border-border-chrome bg-surface pr-4 pl-9 text-sm text-default shadow-control placeholder:text-subtle"
         />
       </div>
     </div>
@@ -92,7 +92,10 @@ export const FilterSelect = ({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="font-semibold text-[0.6875rem] text-muted uppercase">
+      <label
+        htmlFor={id}
+        className="font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
+      >
         {label}
       </label>
       <select
@@ -101,7 +104,7 @@ export const FilterSelect = ({
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        className="h-10 rounded-md border border-border bg-surface px-3 text-xs text-default"
+        className="h-10 rounded-full border border-border-chrome bg-surface pr-8 pl-4 text-sm text-default shadow-control"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -134,7 +137,9 @@ export const DateInput = ({
       <label
         htmlFor={id}
         className={cn(
-          hideLabel ? 'sr-only' : 'font-semibold text-[0.6875rem] text-muted uppercase',
+          hideLabel
+            ? 'sr-only'
+            : 'font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]',
         )}
       >
         {label}
@@ -147,7 +152,7 @@ export const DateInput = ({
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        className="h-10 rounded-md border border-border bg-surface px-3 text-xs text-default"
+        className="h-10 rounded-full border border-border-chrome bg-surface px-4 text-sm text-default shadow-control"
       />
     </div>
   );
@@ -178,7 +183,7 @@ export const Pager = ({
       type="button"
       disabled={page === 1 || busy}
       onClick={onPrevious}
-      className="h-9 rounded-md border border-border bg-surface px-3 font-semibold text-xs text-default disabled:cursor-not-allowed disabled:opacity-50"
+      className="h-9 rounded-full border border-border-chrome bg-surface px-4 font-semibold text-xs text-default shadow-control hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-50"
     >
       Previous
     </button>
@@ -186,7 +191,7 @@ export const Pager = ({
       type="button"
       disabled={!hasNext || busy}
       onClick={onNext}
-      className="h-9 rounded-md border border-border bg-surface px-3 font-semibold text-xs text-default disabled:cursor-not-allowed disabled:opacity-50"
+      className="h-9 rounded-full border border-border-chrome bg-surface px-4 font-semibold text-xs text-default shadow-control hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-50"
     >
       Next
     </button>

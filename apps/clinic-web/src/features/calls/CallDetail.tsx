@@ -95,7 +95,7 @@ export const CallDetail = ({
   const started = call.startedAt ?? call.createdAt;
 
   return (
-    <Overlay variant="drawer" title={callerLabel(call)} eyebrow="AI call details" onClose={onClose}>
+    <Overlay size="wide" title={callerLabel(call)} eyebrow="AI call details" onClose={onClose}>
       <div className="flex flex-col gap-5">
         {/*
          * ONLY for a call Sarvam's own records do not hold (D-006, checked after the call

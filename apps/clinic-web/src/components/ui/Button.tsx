@@ -5,16 +5,17 @@ import { Spinner } from './Spinner';
 /**
  * The only button in the product.
  *
- * Three kinds, taken from the prototype: a filled accent primary, an outlined secondary,
- * and a filled danger for destructive confirmations. No ghost or link kind, because
- * nothing in this feature needs one and an unused variant is a variant nobody maintains.
+ * Pills since the 2026-11-25 redesign. Five kinds: a filled accent primary, an outlined
+ * secondary, a quiet ghost on the muted surface (the "Reschedule" beside a primary
+ * "Confirm"), a filled ink for a strong action that is not the page's primary one, and a
+ * filled danger for destructive confirmations.
  *
  * `type` DEFAULTS TO `button`, not to `submit`. HTML's own default is `submit`, which is
  * the wrong default inside a form: a button added for an unrelated purpose silently
  * becomes a second submit control. A button that submits says so.
  */
 
-export type ButtonKind = 'primary' | 'secondary' | 'danger';
+export type ButtonKind = 'primary' | 'secondary' | 'ghost' | 'ink' | 'danger';
 
 /**
  * `md` is the product chrome size; `lg` is the prototype's 46px form button.
@@ -22,7 +23,7 @@ export type ButtonKind = 'primary' | 'secondary' | 'danger';
  * Two sizes, not a scale. A third would be a choice every author has to make and nothing
  * in the design needs one.
  */
-export type ButtonSize = 'md' | 'lg';
+export type ButtonSize = 'sm' | 'md' | 'lg';
 
 export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className'> & {
   readonly kind?: ButtonKind | undefined;
@@ -34,7 +35,7 @@ export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'classNa
 };
 
 const BASE =
-  'inline-flex items-center justify-center gap-2 rounded-md px-4 font-semibold ' +
+  'inline-flex items-center justify-center gap-2 rounded-full font-semibold whitespace-nowrap ' +
   'transition-colors disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
@@ -45,13 +46,17 @@ const BASE =
  * for every type size it absorbed. Review finding M3.
  */
 const SIZES: Record<ButtonSize, string> = {
-  md: 'h-10 text-sm',
-  lg: 'h-11 text-base',
+  sm: 'h-8 px-3.5 text-xs',
+  md: 'h-10 px-[18px] text-sm',
+  lg: 'h-11 px-6 text-base',
 };
 
 const KINDS: Record<ButtonKind, string> = {
-  primary: 'bg-accent text-inverse shadow-control hover:bg-accent-strong',
-  secondary: 'bg-surface text-default border border-border shadow-control hover:bg-background',
+  primary: 'bg-accent text-inverse shadow-accent hover:bg-accent-strong',
+  secondary:
+    'bg-surface text-default border border-border-chrome shadow-control hover:border-border-strong hover:bg-surface-muted',
+  ghost: 'bg-surface-muted text-default hover:bg-border',
+  ink: 'bg-ink text-inverse shadow-control hover:bg-ink-strong',
   danger: 'bg-danger text-inverse hover:brightness-95',
 };
 
