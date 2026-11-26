@@ -313,11 +313,22 @@ describe('the day the caller named', () => {
 
   it('says nothing was booked when the slot has gone', async () => {
     const when = nextBookableLocal();
-    const body = { callerNumber: clinic.patientPhone, date: when.date, time: when.time };
-    await tool('book', secret).send({ ...body, callId: uuidV7(), toolCallId: uuidV7() });
+    // Taken by somebody else: the same caller asking again is their own booking, not a loss.
+    await tool('book', secret).send({
+      callerNumber: '+919812300033',
+      fullName: 'Earlier Caller',
+      ...when,
+      callId: uuidV7(),
+      toolCallId: uuidV7(),
+    });
 
     const second = envelopeOf(
-      await tool('book', secret).send({ ...body, callId: uuidV7(), toolCallId: uuidV7() }),
+      await tool('book', secret).send({
+        callerNumber: clinic.patientPhone,
+        ...when,
+        callId: uuidV7(),
+        toolCallId: uuidV7(),
+      }),
     );
 
     expect(second.ok).toBe(false);
@@ -523,17 +534,62 @@ describe('booking by voice', () => {
 
   it('tells the caller a slot has gone rather than failing the call', async () => {
     const when = nextBookableLocal();
-    const body = { callerNumber: clinic.patientPhone, date: when.date, time: when.time };
 
-    const first = envelopeOf(await tool('book', secret).send(body));
-    // No idempotency key, so this is a genuine second attempt at a taken slot rather than
-    // a replay. The exclusion constraint refuses it; the patient hears a sentence.
-    const second = await tool('book', secret).send(body);
+    const first = envelopeOf(
+      await tool('book', secret).send({ callerNumber: clinic.patientPhone, ...when }),
+    );
+    // Somebody else, so this is a genuine second attempt at a taken slot rather than a
+    // repeat. The exclusion constraint refuses it; the patient hears a sentence.
+    const second = await tool('book', secret).send({
+      callerNumber: '+919812300066',
+      fullName: 'Second Caller',
+      ...when,
+    });
 
     expect(first.ok).toBe(true);
     expect(second.status).toBe(200);
     expect(envelopeOf(second).ok).toBe(false);
     expect(envelopeOf(second).message.length).toBeGreaterThan(0);
+  });
+
+  it('answers a repeated booking with no key as the booking it already made (2026-11-25)', async () => {
+    const when = nextBookableLocal();
+    const line = '+919812300055';
+    // What Sarvam sends: no call id, no tool call id, no header. The same body twice.
+    const body = { callerNumber: line, fullName: 'Repeated Request', ...when };
+
+    const first = envelopeOf(await tool('book', secret).send(body));
+    const second = envelopeOf(await tool('book', secret).send(body));
+
+    // Before the fix the second copy was refused by the first, and the caller, told their
+    // slot was "no longer available", booked another one.
+    expect(second).toMatchObject({ ok: true, data: { replayed: true } });
+    expect(second.data?.['appointmentId']).toBe(first.data?.['appointmentId']);
+    expect(second.message).not.toMatch(/no longer available|taken/i);
+    expect(
+      await asPlatform(ownerClient(), (tx) =>
+        tx.appointment.count({
+          where: { organisationId: clinic.organisationId, patient: { phone: line } },
+        }),
+      ),
+    ).toBe(1);
+  });
+
+  it('books again over a cancelled booking rather than calling it a repeat', async () => {
+    const when = nextBookableLocal();
+    const body = { callerNumber: '+919812300044', fullName: 'Cancelled Then Rebooked', ...when };
+
+    const first = envelopeOf(await tool('book', secret).send(body));
+    await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.update({
+        where: { id: String(first.data?.['appointmentId']) },
+        data: { status: 'CANCELLED', cancelledAt: new Date() },
+      }),
+    );
+    const second = envelopeOf(await tool('book', secret).send(body));
+
+    expect(second).toMatchObject({ ok: true, data: { replayed: false } });
+    expect(second.data?.['appointmentId']).not.toBe(first.data?.['appointmentId']);
   });
 
   it('asks which patient when one number has two records', async () => {
@@ -1343,7 +1399,7 @@ describe('ten callers racing for one slot', () => {
     expect(raceOutcome(responses, rows)).toEqual(ONE_WINNER);
   });
 
-  it('one NEW caller whose booking is retried ten times without a key: one record', async () => {
+  it('one NEW caller whose booking is retried ten times without a key: one record, all told booked', async () => {
     const when = nextBookableLocal();
     const line = '+919812300799';
 
@@ -1362,7 +1418,15 @@ describe('ten callers racing for one slot', () => {
       }),
     }));
 
-    expect(raceOutcome(responses, rows)).toEqual(ONE_WINNER);
+    // Every copy is the same request, so every copy is told it is booked: a copy refused by
+    // its own twin is how a caller came to be told their slot had gone (2026-11-25).
+    expect(raceOutcome(responses, rows)).toEqual({
+      statuses: [200],
+      booked: 10,
+      refusals: [],
+      patients: 1,
+      appointments: 1,
+    });
   });
 
   it('a replayed booking from a withheld line creates no second record', async () => {
