@@ -297,20 +297,20 @@ ask ("Which doctor would you like to see?").
 
 Request body:
 
-| Field          | Type           | Required | Source                                                                                                                                                                        |
-| -------------- | -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `callerNumber` | string         | no       | **Call context: User Identifier**                                                                                                                                             |
-| `phone`        | string         | no       | Conversation: a number the caller GAVE. With a withheld line it is the record's number; otherwise, if different, it is kept as the record's contact number and never searched |
-| `newPatient`   | string         | no       | `yes` only after the caller says the booking is for someone new (see below)                                                                                                   |
-| `fullName`     | string         | no       | Conversation. Required for a new caller, and for a line several patients share                                                                                                |
-| `date`         | string         | **yes**  | The `date` from the `check-availability` reply, or the caller's word                                                                                                          |
-| `time`         | string `HH:MM` | **yes**  | A `label` from `check-availability`                                                                                                                                           |
-| `doctorId`     | uuid           | no       | `check-availability` `data.doctorId`                                                                                                                                          |
-| `doctorName`   | string         | no       | Conversation, if no id                                                                                                                                                        |
-| `serviceId`    | uuid           | no       | `check-availability` `data.serviceId`                                                                                                                                         |
-| `serviceName`  | string         | no       | The same value as sent to `check-availability`                                                                                                                                |
-| `callId`       | string         | no       | Call context: Interaction ID. **Leave out** for now, see below                                                                                                                |
-| `toolCallId`   | string         | no       | **Leave out.** No known source                                                                                                                                                |
+| Field          | Type           | Required | Source                                                                                                                                                                                    |
+| -------------- | -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `callerNumber` | string         | no       | **Call context: User Identifier**                                                                                                                                                         |
+| `phone`        | string         | no       | Conversation: a number the caller GAVE. With a withheld line it is the record's number; otherwise, if different, it is kept as the record's contact number and never searched             |
+| `newPatient`   | string         | no       | `yes` only after the caller says the booking is for someone new (see below)                                                                                                               |
+| `fullName`     | string         | no       | Conversation, in English letters. Parameter description: "The patient's full name in English letters, never Devanagari". Required for a new caller, and for a line several patients share |
+| `date`         | string         | **yes**  | The `date` from the `check-availability` reply, or the caller's word                                                                                                                      |
+| `time`         | string `HH:MM` | **yes**  | A `label` from `check-availability`                                                                                                                                                       |
+| `doctorId`     | uuid           | no       | `check-availability` `data.doctorId`                                                                                                                                                      |
+| `doctorName`   | string         | no       | Conversation, if no id                                                                                                                                                                    |
+| `serviceId`    | uuid           | no       | `check-availability` `data.serviceId`                                                                                                                                                     |
+| `serviceName`  | string         | no       | The same value as sent to `check-availability`                                                                                                                                            |
+| `callId`       | string         | no       | Call context: Interaction ID. **Leave out** for now, see below                                                                                                                            |
+| `toolCallId`   | string         | no       | **Leave out.** No known source                                                                                                                                                            |
 
 Optional header: `Idempotency-Key`, up to 200 printable characters.
 
@@ -372,8 +372,14 @@ body carries **both** `callId` and `toolCallId`, or when the `Idempotency-Key` h
 Do **not** configure a fixed `Idempotency-Key` header or a fixed `toolCallId` in Sarvam: every
 later booking for that clinic would be answered as a replay of the first, and nothing new would
 be booked. Sarvam is not known to supply a per-invocation id (UNKNOWN), so for the first calls
-leave all three out. The cost is that a tool call Sarvam retries books twice, and whether
-Sarvam retries is also UNKNOWN.
+leave all three out.
+
+**Sarvam does repeat a `book` request (observed 2026-11-25).** One tool call reached the API
+twice, about ten seconds apart, with no id. Without a key, a repeat is now recognised by what it
+asks for: a patient who already holds the same doctor at the same minute is answered with that
+booking, marked `replayed`, and nothing new is written. The cost of having no key is now only
+that a repeat which changes the name or the time is a new request, which is what it would be
+anyway.
 
 ### 2.5 `reschedule`
 
@@ -565,22 +571,22 @@ The tool endpoints do not use the allow-list, so they work either way.
 From `docs/sarvam-contract.md` and the code. Each of these is what the first configuration
 finds out.
 
-| #   | Item                                                                                                          | Status                                             | What the run shows                                                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| 1   | The exact request an API tool sends: how the body is templated and how call-context variables are substituted | UNKNOWN (contract Q3)                              | Whether the bodies in section 2 arrive as written. `The request is invalid.` spoken on a call means they do not     |
-| 2   | The syntax for inserting **User Identifier** into a tool body, and the number's format                        | UNKNOWN (Q3)                                       | Whether `callerNumber` arrives at all. If not, every caller is treated as new and nothing can be moved or cancelled |
-| 3   | Whether the bearer header is sent exactly as `Authorization: Bearer <secret>`                                 | Documented as an option, exact request UNKNOWN     | A 401 on every tool. The fallback (secret in the path) needs a code change                                          |
-| 4   | What the agent does on a 401, a 429 or a timeout                                                              | UNKNOWN (Q3)                                       | What the caller hears when a tool fails outright                                                                    |
-| 5   | Whether a tool receives a per-invocation id, and whether Sarvam retries a tool call                           | UNKNOWN                                            | Whether a retried `book` can double-book. Until known, the duplicate protection is off (section 2.4)                |
-| 6   | Whether a tool receives the dialled number or deployment metadata                                             | UNKNOWN (Q4)                                       | Nothing on this run depends on it: one agent per clinic is the design                                               |
-| 7   | Response templates: how our JSON is turned into what the agent says and uses                                  | Documented as existing, syntax not in the contract | Whether `message` is spoken and `data` is visible to the model                                                      |
-| 8   | Whether the webhook is signed                                                                                 | Nothing documented (Q1)                            | Look for any signature header on the stored request. We do not check one                                            |
-| 9   | Whether the published source addresses apply to webhooks                                                      | UNKNOWN (Q1)                                       | Section 4: the address in the log                                                                                   |
-| 10  | Whether webhooks are retried, and what counts as success                                                      | UNKNOWN (Q2)                                       | Repeat deliveries show as `received: false`. We always answer 200 except for the 404 cases                          |
-| 11  | The webhook payload as actually sent: date format of `start_datetime`, the `role` values, `duration`'s type   | Fields documented, formats not                     | Compare `webhook_events.payload` against section 3. The adapter's test fixture is synthetic until then              |
-| 12  | Whether the interactions list cleanly omits an unknown id                                                     | UNCONFIRMED (contract section 7)                   | `first-real-call.md` step 12. A call marked "Sarvam has no record" is a reason to look, not proof of forgery        |
-| 13  | `phone_numbers[]` against `agent_phone_number` in the deployment's `connection_configs`                       | Doc inconsistency (Q8)                             | Which one the dashboard or API accepts                                                                              |
-| 14  | Pausing a deployment by API                                                                                   | UNKNOWN (Q8)                                       | Rollback may mean deleting the deployment                                                                           |
+| #   | Item                                                                                                          | Status                                             | What the run shows                                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The exact request an API tool sends: how the body is templated and how call-context variables are substituted | UNKNOWN (contract Q3)                              | Whether the bodies in section 2 arrive as written. `The request is invalid.` spoken on a call means they do not                  |
+| 2   | The syntax for inserting **User Identifier** into a tool body, and the number's format                        | UNKNOWN (Q3)                                       | Whether `callerNumber` arrives at all. If not, every caller is treated as new and nothing can be moved or cancelled              |
+| 3   | Whether the bearer header is sent exactly as `Authorization: Bearer <secret>`                                 | Documented as an option, exact request UNKNOWN     | A 401 on every tool. The fallback (secret in the path) needs a code change                                                       |
+| 4   | What the agent does on a 401, a 429 or a timeout                                                              | UNKNOWN (Q3)                                       | What the caller hears when a tool fails outright                                                                                 |
+| 5   | Whether a tool receives a per-invocation id, and whether Sarvam retries a tool call                           | UNKNOWN                                            | Sarvam does repeat a `book` (2026-11-25). A repeat for the same patient, doctor and minute is answered as a replay (section 2.4) |
+| 6   | Whether a tool receives the dialled number or deployment metadata                                             | UNKNOWN (Q4)                                       | Nothing on this run depends on it: one agent per clinic is the design                                                            |
+| 7   | Response templates: how our JSON is turned into what the agent says and uses                                  | Documented as existing, syntax not in the contract | Whether `message` is spoken and `data` is visible to the model                                                                   |
+| 8   | Whether the webhook is signed                                                                                 | Nothing documented (Q1)                            | Look for any signature header on the stored request. We do not check one                                                         |
+| 9   | Whether the published source addresses apply to webhooks                                                      | UNKNOWN (Q1)                                       | Section 4: the address in the log                                                                                                |
+| 10  | Whether webhooks are retried, and what counts as success                                                      | UNKNOWN (Q2)                                       | Repeat deliveries show as `received: false`. We always answer 200 except for the 404 cases                                       |
+| 11  | The webhook payload as actually sent: date format of `start_datetime`, the `role` values, `duration`'s type   | Fields documented, formats not                     | Compare `webhook_events.payload` against section 3. The adapter's test fixture is synthetic until then                           |
+| 12  | Whether the interactions list cleanly omits an unknown id                                                     | UNCONFIRMED (contract section 7)                   | `first-real-call.md` step 12. A call marked "Sarvam has no record" is a reason to look, not proof of forgery                     |
+| 13  | `phone_numbers[]` against `agent_phone_number` in the deployment's `connection_configs`                       | Doc inconsistency (Q8)                             | Which one the dashboard or API accepts                                                                                           |
+| 14  | Pausing a deployment by API                                                                                   | UNKNOWN (Q8)                                       | Rollback may mean deleting the deployment                                                                                        |
 
 A caller with more than one upcoming appointment can move or cancel one by voice: `lookup-patient`
 reads them all back with their `appointmentId`s, the caller says which, and the agent sends that

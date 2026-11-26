@@ -286,6 +286,29 @@ export const findByIdempotencyKey = async (
   });
 
 /**
+ * The booking this patient already holds with this doctor at exactly this start, if any.
+ *
+ * Used by the voice agent to recognise a repeated request that carried no idempotency key:
+ * one patient cannot hold the same doctor at the same minute twice, so a match is always
+ * the earlier copy of this booking, never a second appointment someone meant to make.
+ */
+export const findHeldSlot = async (
+  db: TenantDb,
+  organisationId: string,
+  slot: { readonly patientId: string; readonly doctorId: string; readonly startAt: Date },
+): Promise<AppointmentRow | null> =>
+  db.appointment.findFirst({
+    where: {
+      organisationId,
+      patientId: slot.patientId,
+      doctorId: slot.doctorId,
+      startAt: slot.startAt,
+      status: { in: ['SCHEDULED', 'CONFIRMED'] },
+    },
+    select: APPOINTMENT_SELECT,
+  });
+
+/**
  * Moves an appointment to a new status, ONLY IF it is still in the status that was read.
  *
  * `where` carries the expected current status, which makes this a compare-and-set rather

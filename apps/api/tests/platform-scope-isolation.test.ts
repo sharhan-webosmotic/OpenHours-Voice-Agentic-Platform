@@ -181,6 +181,17 @@ const CASES: readonly {
       appointments.findByIdempotencyKey(db, organisationId, 'platform-scope-probe'),
   },
   {
+    name: 'appointments.findHeldSlot',
+    // The other clinic's own appointment, exactly as the fixture made it, so an unconfined
+    // read would return it rather than find nothing for an unrelated reason.
+    run: (db, organisationId) =>
+      appointments.findHeldSlot(db, organisationId, {
+        patientId: other.ids.patients ?? '',
+        doctorId: other.ids.doctors ?? '',
+        startAt: new Date('2026-11-02T03:00:00.000Z'),
+      }),
+  },
+  {
     name: 'appointments.dayOccupancy',
     run: (db, organisationId) =>
       appointments.dayOccupancy(

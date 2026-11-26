@@ -7,6 +7,7 @@ import { MASTER_PROMPT_V4 } from './master-v4.js';
 import { MASTER_PROMPT_V5 } from './master-v5.js';
 import { MASTER_PROMPT_V6 } from './master-v6.js';
 import { MASTER_PROMPT_V7 } from './master-v7.js';
+import { MASTER_PROMPT_V8 } from './master-v8.js';
 
 /**
  * Every master prompt version the platform knows, keyed by the string a clinic stores.
@@ -125,6 +126,12 @@ const VERSIONS: readonly PromptVersion[] = [
   {
     version: 'v7',
     template: MASTER_PROMPT_V7,
+    approved: false,
+  },
+  /** v7 with names in English letters said again where they are sent. Unapproved until heard. */
+  {
+    version: 'v8',
+    template: MASTER_PROMPT_V8,
     approved: false,
   },
 ];

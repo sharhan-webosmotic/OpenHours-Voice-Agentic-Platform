@@ -904,6 +904,51 @@ const idempotencyKey = (
   return header;
 };
 
+/** An existing booking answered as the result of this request, with nothing written. */
+const replayOf = (
+  row: { readonly id: string; readonly startAt: Date; readonly endAt: Date },
+  timeZone: string,
+) => ({
+  ok: true as const,
+  on: spokenDay(clinicDayOf(row.startAt, timeZone)),
+  booking: {
+    appointmentId: row.id,
+    startAt: row.startAt.toISOString(),
+    endAt: row.endAt.toISOString(),
+    replayed: true,
+  },
+});
+
+/**
+ * The booking the caller already holds at the slot they were just refused, if any.
+ *
+ * A read in a scope of its own, because the refused booking's transaction has rolled back.
+ * The patient is found the same way the booking found them, by the line and the name.
+ */
+const heldByCaller = async (
+  principal: ReturnType<typeof voicePrincipal>,
+  organisationId: string,
+  line: string,
+  fullName: string | undefined,
+  slot: { readonly doctorId: string; readonly startAt: Date },
+) =>
+  withOrganisationScope(principal, organisationId, 'voice.book.replay', async (db) => {
+    const patient = await matchPatient(db, organisationId, line, fullName);
+
+    if (patient.kind !== 'one') {
+      return null;
+    }
+
+    const held = await appointmentRepository.findHeldSlot(db, organisationId, {
+      patientId: patient.id,
+      ...slot,
+    });
+
+    return held === null
+      ? null
+      : replayOf(held, await appointmentRepository.organisationTimeZone(db, organisationId));
+  });
+
 export const book = async (
   identity: VoiceAgentIdentity,
   body: BookBody,
@@ -941,6 +986,9 @@ export const book = async (
 
   const key = idempotencyKey(body, header);
 
+  /** The doctor and start this request tried to book, kept for the check after a refusal. */
+  let attempted: { readonly doctorId: string; readonly startAt: Date } | undefined;
+
   /**
    * ONE TRANSACTION, from resolving the caller to the booking (Feature 3 review, I4).
    *
@@ -956,8 +1004,6 @@ export const book = async (
     'voice.book',
     async (db) => {
       const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
-      const spokenStart = (startAt: string | Date): string =>
-        spokenDay(clinicDayOf(new Date(startAt), timeZone));
 
       // Read before anything is created, so an unreadable day leaves no patient record behind.
       const day = readDay(body.date, clinicDayOf(now, timeZone));
@@ -974,16 +1020,7 @@ export const book = async (
         const replay = await appointmentRepository.findByIdempotencyKey(db, organisationId, key);
 
         if (replay !== null) {
-          return {
-            ok: true as const,
-            on: spokenStart(replay.startAt),
-            booking: {
-              appointmentId: replay.id,
-              startAt: replay.startAt.toISOString(),
-              endAt: replay.endAt.toISOString(),
-              replayed: true,
-            },
-          };
+          return replayOf(replay, timeZone);
         }
       }
 
@@ -1051,6 +1088,26 @@ export const book = async (
             ).patientId;
 
       const startAt = zonedTimeToUtc(day, minuteOfDay(body.time), timeZone);
+      attempted = { doctorId: doctor.value.id, startAt };
+
+      /**
+       * A REPEATED REQUEST WITH NO KEY (2026-11-25). Sarvam sends no call or tool-call id, so a
+       * `book` it sent twice arrived as two bookings: the first held the slot, the second was
+       * refused by it, and the caller was told their own appointment was "no longer
+       * available" and booked a second one. A patient already holding this doctor at this
+       * minute is that earlier copy, so it is answered as a replay.
+       */
+      if (patient.kind === 'one') {
+        const held = await appointmentRepository.findHeldSlot(db, organisationId, {
+          patientId,
+          doctorId: doctor.value.id,
+          startAt,
+        });
+
+        if (held !== null) {
+          return replayOf(held, timeZone);
+        }
+      }
 
       const booking = await appointments.bookWithin(
         db,
@@ -1067,12 +1124,21 @@ export const book = async (
 
       return { ok: true as const, on: spokenDay(day), booking };
     },
-  ).catch((error: unknown) => {
-    if (error instanceof SlotUnavailableError) {
-      return { ok: false as const, slotUnavailable: error };
+  ).catch(async (error: unknown) => {
+    if (!(error instanceof SlotUnavailableError)) {
+      throw error;
     }
 
-    throw error;
+    /**
+     * The same repeat, arriving while the first copy was still being written: its check above
+     * saw nothing, and the exclusion constraint then refused it once the first committed.
+     */
+    const held =
+      attempted === undefined || line === null
+        ? null
+        : await heldByCaller(principal, organisationId, line, body.fullName, attempted);
+
+    return held ?? { ok: false as const, slotUnavailable: error };
   });
 
   if (!outcome.ok) {
