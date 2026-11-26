@@ -266,28 +266,37 @@ export const BookingForm = ({
            * and what has been chosen so far on the right, so the receptionist reads the whole
            * booking back to the caller without scrolling.
            */
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_250px]">
-            <div className="flex min-w-0 flex-col gap-6">
-              <Step number={1} title="Patient">
-                <div className="flex flex-col gap-2">
-                  <PatientPicker
-                    selected={patientId === '' || patient === undefined ? undefined : patient}
-                    onChange={setPatientId}
-                  />
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_280px]">
+            {/*
+             * THE STEPS IN READING ORDER, one column (2026-11-26): patient, visit, time, notes.
+             * The date sits with the doctor and service, so the times below have the full width
+             * and a whole day of them takes two rows rather than four. That is what lets the
+             * sheet fit a laptop screen without breaking the order.
+             */}
+            <div className="flex min-w-0 flex-col gap-4">
+              <Step
+                number={1}
+                title="Patient"
+                action={
                   <button
                     type="button"
-                    className="self-start font-semibold text-accent text-xs hover:underline"
+                    className="font-semibold text-accent text-xs hover:underline"
                     onClick={() => {
                       setAddingPatient(true);
                     }}
                   >
                     ＋ Add a new patient
                   </button>
-                </div>
+                }
+              >
+                <PatientPicker
+                  selected={patientId === '' || patient === undefined ? undefined : patient}
+                  onChange={setPatientId}
+                />
               </Step>
 
               <Step number={2} title="Visit">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)]">
                   {doctors.length === 0 ? (
                     <Alert kind="warning">
                       This clinic has no active doctor, so nothing can be booked yet.
@@ -332,27 +341,25 @@ export const BookingForm = ({
                       }))}
                     />
                   )}
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-semibold text-default text-xs">Appointment date</span>
+                    <input
+                      type="date"
+                      value={date}
+                      onChange={(event) => {
+                        setDate(event.target.value);
+                        resetTime();
+                      }}
+                      className="h-10 rounded-control border border-border bg-surface px-3.5 text-default text-sm"
+                    />
+                  </label>
                 </div>
               </Step>
 
-              <Step number={3} title="Date and time">
-                <label className="flex flex-col gap-1.5">
-                  <span className="font-semibold text-default text-sm">Appointment date</span>
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(event) => {
-                      setDate(event.target.value);
-                      resetTime();
-                    }}
-                    className="h-[42px] rounded-control border border-border bg-surface px-3.5 text-default text-sm sm:max-w-[240px]"
-                  />
-                </label>
-
+              <Step number={3} title="Time">
                 <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
-                  <legend className="mb-2 font-semibold text-default text-sm">
-                    Available time slots
-                  </legend>
+                  <legend className="sr-only">Available time slots</legend>
 
                   {(doctorId === '' || serviceId === '') && (
                     <p className="m-0 text-muted text-xs">
@@ -407,7 +414,7 @@ export const BookingForm = ({
                 <TextAreaField
                   label="Notes (optional)"
                   placeholder="Add helpful appointment notes"
-                  rows={4}
+                  rows={2}
                   maxLength={APPOINTMENT_NOTES_MAX}
                   value={notes}
                   onChange={(event) => {
@@ -486,10 +493,13 @@ export const BookingForm = ({
 const Step = ({
   number,
   title,
+  action,
   children,
 }: {
   readonly number: number;
   readonly title: string;
+  /** A small link at the right of the step's heading, such as "Add a new patient". */
+  readonly action?: ReactNode | undefined;
   readonly children: ReactNode;
 }) => (
   <section className="flex flex-col gap-3" aria-label={title}>
@@ -501,6 +511,7 @@ const Step = ({
         {number}
       </span>
       <span className="font-semibold text-default text-sm">{title}</span>
+      {action !== undefined && <span className="ml-auto">{action}</span>}
     </span>
     <div className="flex flex-col gap-4 pl-[34px]">{children}</div>
   </section>
@@ -528,10 +539,10 @@ const Summary = ({
           key={label}
           className="flex items-baseline justify-between gap-3 border-border border-b py-2.5 last:border-b-0"
         >
-          <dt className="text-muted text-xs">{label}</dt>
+          <dt className="shrink-0 text-muted text-xs">{label}</dt>
           <dd
             className={cn(
-              'm-0 truncate text-right text-xs',
+              'm-0 min-w-0 break-words text-right text-xs',
               value === undefined ? 'text-subtle' : 'font-semibold text-default',
             )}
           >

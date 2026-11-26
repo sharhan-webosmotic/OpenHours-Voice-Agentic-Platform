@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { Bot, Play, UserRound } from 'lucide-react';
 import type { CallView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
+import { AudioPlayer } from '../../components/ui/AudioPlayer';
 import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
 import { Spinner } from '../../components/ui/Spinner';
@@ -279,11 +280,17 @@ export const CallDetail = ({
             )}
 
             {audioUrl !== undefined && (
-              // The browser's own player. A custom one would be a scrubber, a volume slider and
-              // a set of keyboard behaviours to get wrong.
-              <audio controls src={audioUrl} className="w-full">
-                <track kind="captions" />
-              </audio>
+              // Starts on the click that asked for it: "Play recording" is the request to hear it.
+              <AudioPlayer
+                src={audioUrl}
+                label="call recording"
+                autoPlay
+                onError={() => {
+                  setAudioError(
+                    'The recording could not be played. Close this call and try again.',
+                  );
+                }}
+              />
             )}
 
             {audioError !== undefined && <Alert kind="danger">{audioError}</Alert>}

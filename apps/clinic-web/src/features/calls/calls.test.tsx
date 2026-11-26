@@ -167,6 +167,18 @@ describe('the call drawer', () => {
         true,
       );
     });
+
+    // The clinic's own player, not the browser's: a named play control, a scrubber a keyboard
+    // and a screen reader can use, and the speed control.
+    expect(
+      await within(dialog).findByRole('button', { name: /^(Play|Pause) call recording$/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('slider', { name: 'Position in call recording' }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: /Playback speed 1 times/ }),
+    ).toBeInTheDocument();
   });
 
   it('says which of three things happened when there is no recording', async () => {

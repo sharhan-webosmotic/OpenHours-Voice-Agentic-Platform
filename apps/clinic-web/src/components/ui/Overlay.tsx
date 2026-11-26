@@ -40,8 +40,13 @@ export type OverlayProps = {
   /** The row of buttons pinned to the bottom of the panel. */
   readonly footer?: ReactNode | undefined;
   /**
-   * `wide` (880px) for a record with sections and the booking sheet; `standard` for a form.
-   * A size rather than a class name, so the two widths stay the only two.
+   * `wide` (1120px) for a record with sections, the booking sheet and the patient form;
+   * `standard` (672px) for a short form. A size rather than a class name, so the two widths
+   * stay the only two.
+   *
+   * WIDER, SO LESS SCROLLS (2026-11-26). At 880px and 576px the booking sheet and the patient
+   * form scrolled on a laptop screen. The forms now lay their sections side by side at this
+   * width, so they need less height.
    */
   readonly size?: 'standard' | 'wide' | undefined;
   /**
@@ -136,7 +141,7 @@ export const Overlay = ({
         tabIndex={-1}
         className={cn(
           'flex max-h-[min(92vh,900px)] w-full flex-col overflow-hidden rounded-[20px] bg-surface shadow-modal outline-none',
-          size === 'wide' ? 'max-w-[880px]' : 'max-w-xl',
+          size === 'wide' ? 'max-w-[1120px]' : 'max-w-2xl',
           scroll === 'columns' && 'md:h-[min(92vh,900px)]',
         )}
         // A click inside the panel must not reach the backdrop's dismiss handler.
