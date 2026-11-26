@@ -55,6 +55,20 @@ let boss: PgBoss | undefined;
  */
 const RETRY = { retryLimit: 6, retryDelay: 30, retryBackoff: true } as const;
 
+/**
+ * The recording download, which waits up to a day for audio (`RECORDING_SETTLE_MS`).
+ *
+ * The same 30-second backoff, capped at an hour between attempts, and enough attempts that
+ * the last falls after the settle window: roughly an hour of quick retries, then about one
+ * an hour. With the default policy the job gave up after a quarter of an hour.
+ */
+const RECORDING_RETRY = {
+  retryLimit: 32,
+  retryDelay: 30,
+  retryBackoff: true,
+  retryDelayMax: 3600,
+} as const;
+
 export const startQueue = async (): Promise<PgBoss> => {
   if (boss !== undefined) {
     return boss;
@@ -131,7 +145,7 @@ export const enqueue = async (
   }
 
   return boss.send(queue, data, {
-    ...RETRY,
+    ...(queue === VOICE_QUEUES.downloadRecording ? RECORDING_RETRY : RETRY),
     ...(options.startAfterSeconds === undefined ? {} : { startAfter: options.startAfterSeconds }),
   });
 };

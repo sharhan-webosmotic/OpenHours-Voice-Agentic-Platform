@@ -6,6 +6,7 @@ import {
   catchUpInteractions,
   downloadRecording,
   processWebhookEvent,
+  RecordingPendingError,
   VerificationPendingError,
 } from '../voice/ingest.service.js';
 import {
@@ -45,12 +46,13 @@ const withJobContext = async <T>(name: string, run: () => Promise<T>): Promise<T
       logger.info({ job: name, ms: Date.now() - started }, 'job finished');
       return result;
     } catch (error) {
-      if (error instanceof VerificationPendingError) {
-        // Expected while Sarvam's interactions list catches up (it is cached for 60 seconds).
-        // Re-thrown so pg-boss retries it later, but not an error, or real ones get buried.
+      if (error instanceof VerificationPendingError || error instanceof RecordingPendingError) {
+        // Expected while Sarvam's interactions list catches up (it is cached for 60 seconds),
+        // or while a recording is not there yet. Re-thrown so pg-boss retries it later, but
+        // not an error, or real ones get buried.
         logger.info(
-          { job: name, ms: Date.now() - started },
-          'job deferred: call not verifiable yet',
+          { job: name, ms: Date.now() - started, reason: error.name },
+          'job deferred: not ready at the provider yet',
         );
         throw error;
       }

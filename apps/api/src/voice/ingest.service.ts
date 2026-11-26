@@ -238,6 +238,24 @@ export class VerificationPendingError extends Error {
   }
 }
 
+/**
+ * How long after we received a call a missing recording is taken as "there is none".
+ *
+ * A DAY, NOT ONE ASK (2026-11-26). The recording was asked for once, two minutes after the
+ * call, and a 404 was written as `has_recording = false` for good, so a recording that was
+ * late, or missing because of a misconfiguration fixed later the same day, was never fetched.
+ * The download queue's retry policy (`RECORDING_RETRY` in jobs/queue.ts) is sized to span it.
+ */
+export const RECORDING_SETTLE_MS = 24 * 60 * 60_000;
+
+/** Thrown when a call's recording is not there YET, so the job is retried later. */
+export class RecordingPendingError extends Error {
+  constructor(callId: string) {
+    super(`call ${callId} has no recording at the provider yet; retrying later`);
+    this.name = 'RecordingPendingError';
+  }
+}
+
 export type RecordingResult = {
   readonly stored: boolean;
   readonly key: string | null;
@@ -286,44 +304,56 @@ export const downloadRecording = async (
     return { stored: false, key: null, verification: 'UNCHECKED' };
   }
 
+  const at = now();
+
   const stored =
     call.hasRecording === null && call.recordingKey === null
-      ? await copyRecording(
-          provider,
-          storage,
-          agent.appId,
-          organisationId,
-          callId,
-          call.externalCallId,
-        )
-      : { stored: false, key: call.recordingKey };
+      ? await copyRecording(provider, storage, agent.appId, organisationId, call, at)
+      : { stored: false, key: call.recordingKey, pending: false };
 
+  // Verified on every attempt, so a call whose recording is late is not left unverified too.
   const verification =
     call.verification === 'UNCHECKED'
-      ? await verifyCall(provider, agent.appId, organisationId, call, now())
+      ? await verifyCall(provider, agent.appId, organisationId, call, at)
       : call.verification;
 
-  return { ...stored, verification };
+  if (stored.pending) {
+    throw new RecordingPendingError(callId);
+  }
+
+  return { stored: stored.stored, key: stored.key, verification };
 };
 
-/** Asks for the audio once and records the answer, with the key when there was audio. */
+/**
+ * Asks for the audio and records the answer, with the key when there was audio. A missing
+ * recording inside the settle window is `pending` and nothing is written, so it is asked again.
+ */
 const copyRecording = async (
   provider: VoiceProvider,
   storage: StorageClient,
   appId: string,
   organisationId: string,
-  callId: string,
-  externalCallId: string,
-): Promise<{ readonly stored: boolean; readonly key: string | null }> => {
-  const recording = await provider.fetchRecording({ appId }, externalCallId);
+  call: { readonly id: string; readonly externalCallId: string; readonly createdAt: Date },
+  at: Date,
+): Promise<{
+  readonly stored: boolean;
+  readonly key: string | null;
+  readonly pending: boolean;
+}> => {
+  const callId = call.id;
+  const recording = await provider.fetchRecording({ appId }, call.externalCallId);
+
+  if (recording === null && at.getTime() - call.createdAt.getTime() < RECORDING_SETTLE_MS) {
+    return { stored: false, key: null, pending: true };
+  }
 
   if (recording === null) {
-    // No audio, which is a real answer: consent may have been declined, or the clinic may not
-    // record. It says nothing about whether the call happened.
+    // No audio a day on, which is a real answer: consent may have been declined, or the clinic
+    // may not record. It says nothing about whether the call happened.
     await withTenant({ organisationId }, (db) =>
       calls.setRecordingResult(db, organisationId, callId, { hasRecording: false }),
     );
-    return { stored: false, key: null };
+    return { stored: false, key: null, pending: false };
   }
 
   const key = recordingKey(organisationId, callId, 'wav');
@@ -351,7 +381,7 @@ const copyRecording = async (
     });
   });
 
-  return { stored: true, key };
+  return { stored: true, key, pending: false };
 };
 
 /**

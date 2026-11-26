@@ -6,6 +6,8 @@ import {
   catchUpInteractions,
   downloadRecording,
   processWebhookEvent,
+  RECORDING_SETTLE_MS,
+  RecordingPendingError,
   VERIFICATION_SETTLE_MS,
   VerificationPendingError,
 } from '../src/voice/ingest.service.js';
@@ -119,6 +121,14 @@ const confirmed = (externalCallId: string): ProviderInteraction => ({
 });
 
 let clinic: OrganisationGraph;
+
+/** A moment `window` after we received the call, plus a second. */
+const receivedPlus = async (callId: string, window: number): Promise<Date> => {
+  const row = await asPlatform(ownerClient(), (tx) =>
+    tx.call.findUniqueOrThrow({ where: { id: callId }, select: { createdAt: true } }),
+  );
+  return new Date(row.createdAt.getTime() + window + 1_000);
+};
 
 beforeAll(async () => {
   await asPlatform(ownerClient(), async (tx) => {
@@ -367,21 +377,79 @@ describe('copying the recording', () => {
     expect(again.puts).toHaveLength(0);
   });
 
-  it('treats no recording as an answer rather than a failure', async () => {
+  it('treats no recording a day after the call as an answer rather than a failure', async () => {
     const interactionId = `20261102/rec_none_${Date.now()}`;
     const callId = await ingest(interactionId);
 
     const result = await downloadRecording(
       callId,
       clinic.organisationId,
-      stub({ recording: null, interaction: found }),
+      stub({
+        recording: null,
+        interaction: found,
+        now: await receivedPlus(callId, RECORDING_SETTLE_MS),
+      }),
     );
 
-    // Consent may have been declined, or the call may have ended before anything was
-    // recorded. Throwing would retry six times for a file that will never exist.
+    // Consent may have been declined, or the clinic may not record. A day on, retrying again
+    // would be asking for a file that will never exist.
     expect(result.stored).toBe(false);
     expect(result.key).toBeNull();
-    expect((await callFor(interactionId))?.recordingKey).toBeNull();
+    expect(await callFor(interactionId)).toMatchObject({ recordingKey: null, hasRecording: false });
+  });
+
+  it('does not believe a missing recording inside the day: retries, and writes nothing (2026-11-26)', async () => {
+    const interactionId = `20261102/rec_late_${Date.now()}`;
+    const callId = await ingest(interactionId);
+
+    await expect(
+      downloadRecording(
+        callId,
+        clinic.organisationId,
+        stub({ recording: null, interaction: found }),
+      ),
+    ).rejects.toThrow(RecordingPendingError);
+
+    // Unanswered, so the next attempt asks again. Before, one 404 two minutes after the call
+    // was written as "no recording" for good.
+    expect((await callFor(interactionId))?.hasRecording).toBeNull();
+  });
+
+  it('copies a recording that arrives on a later attempt', async () => {
+    const interactionId = `20261102/rec_arrives_${Date.now()}`;
+    const callId = await ingest(interactionId);
+
+    await expect(
+      downloadRecording(
+        callId,
+        clinic.organisationId,
+        stub({ recording: null, interaction: found }),
+      ),
+    ).rejects.toThrow(RecordingPendingError);
+    const later = stub({ recording: RECORDING, interaction: found });
+    const result = await downloadRecording(callId, clinic.organisationId, later);
+
+    expect(result.stored).toBe(true);
+    expect(later.puts).toHaveLength(1);
+    expect((await callFor(interactionId))?.hasRecording).toBe(true);
+  });
+
+  it('verifies the call even while its recording is still pending', async () => {
+    const interactionId = `20261102/rec_pending_verify_${Date.now()}`;
+    const callId = await ingest(interactionId);
+
+    await expect(
+      downloadRecording(
+        callId,
+        clinic.organisationId,
+        stub({ recording: null, interaction: confirmed(interactionId) }),
+      ),
+    ).rejects.toThrow(RecordingPendingError);
+
+    expect(await callFor(interactionId)).toMatchObject({
+      verification: 'VERIFIED',
+      hasRecording: null,
+    });
   });
 
   it('audits the copy with the size and not the audio', async () => {
@@ -420,12 +488,8 @@ describe('verifying a call after it arrived', () => {
     return result.callId ?? '';
   };
 
-  const afterSettling = async (callId: string): Promise<Date> => {
-    const row = await asPlatform(ownerClient(), (tx) =>
-      tx.call.findUniqueOrThrow({ where: { id: callId }, select: { createdAt: true } }),
-    );
-    return new Date(row.createdAt.getTime() + VERIFICATION_SETTLE_MS + 1_000);
-  };
+  const afterSettling = (callId: string): Promise<Date> =>
+    receivedPlus(callId, VERIFICATION_SETTLE_MS);
 
   it('marks a call VERIFIED when Sarvam’s interactions list holds it', async () => {
     const interactionId = `20261104/verify_found_${Date.now()}`;
@@ -447,11 +511,16 @@ describe('verifying a call after it arrived', () => {
     const interactionId = `20261104/verify_silent_${Date.now()}`;
     const callId = await ingest(interactionId);
 
-    // The recording endpoint's 404, which a clinic that does not record gets on every call.
+    // The recording endpoint's 404, which a clinic that does not record gets on every call,
+    // still there a day on.
     await downloadRecording(
       callId,
       clinic.organisationId,
-      stub({ interaction: confirmed(interactionId), recording: null }),
+      stub({
+        interaction: confirmed(interactionId),
+        recording: null,
+        now: await receivedPlus(callId, RECORDING_SETTLE_MS),
+      }),
     );
 
     expect(await callFor(interactionId)).toMatchObject({
@@ -467,7 +536,11 @@ describe('verifying a call after it arrived', () => {
     const result = await downloadRecording(
       callId,
       clinic.organisationId,
-      stub({ interaction: null, recording: null, now: await afterSettling(callId) }),
+      stub({
+        interaction: null,
+        recording: null,
+        now: await receivedPlus(callId, RECORDING_SETTLE_MS),
+      }),
     );
 
     expect(result.verification).toBe('NOT_FOUND');
@@ -549,7 +622,7 @@ describe('verifying a call after it arrived', () => {
       ),
       stub(),
     ).then((result) => result.callId ?? '');
-    const dependencies = stub({ interaction: confirmed(interactionId), recording: null });
+    const dependencies = stub({ interaction: confirmed(interactionId), recording: RECORDING });
 
     await downloadRecording(callId, clinic.organisationId, dependencies);
 

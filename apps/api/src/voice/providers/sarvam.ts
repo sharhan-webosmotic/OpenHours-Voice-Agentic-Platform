@@ -131,7 +131,15 @@ const instant = (value: string | undefined): Date | null => {
     return null;
   }
 
-  const parsed = new Date(value);
+  /**
+   * NO ZONE MEANS UTC (2026-11-26). The interactions list sends `2026-11-23T06:18:09` with no
+   * offset, and `new Date` reads that in the server's own zone, which put every time 5.5 hours
+   * out on a machine in India. Checked against the call ids, which carry the IST clock: each
+   * list time is exactly 5:30 behind its id. The webhook's times carry an offset and are read
+   * as they are.
+   */
+  const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value.trim()) ? value : `${value.trim()}Z`;
+  const parsed = new Date(zoned);
 
   /**
    * The contract does not state the format of `start_datetime`, only that it exists. So an
@@ -296,39 +304,65 @@ const headers = (): Record<string, string> => {
   return { 'X-API-Key': config.SARVAM_API_KEY, accept: 'application/json' };
 };
 
+/**
+ * One row of the interactions list.
+ *
+ * NULLISH, NOT OPTIONAL (2026-11-26). Real rows send `null` for fields they have no value
+ * for (`bot_contact_identifier` was one), and a single `null` against `.optional()` failed
+ * the whole list, so no call could be caught up or verified.
+ *
+ * THE NUMBERS ARE `user_contact` AND `bot_contact_identifier` in the list, where the webhook
+ * calls them `user_phone_number` and `agent_phone_number`. Both spellings are read.
+ */
 const interactionSchema = z.object({
   interaction_id: z.string().min(1),
-  start_datetime: z.string().optional(),
-  end_datetime: z.string().optional(),
-  duration_in_seconds: z.union([z.number(), z.string()]).optional(),
-  channel_direction: z.string().optional(),
-  user_phone_number: z.string().optional(),
-  agent_phone_number: z.string().optional(),
-  ended_by: z.string().optional(),
-  failure_reason: z.string().optional(),
+  start_datetime: z.string().nullish(),
+  end_datetime: z.string().nullish(),
+  duration_in_seconds: z.union([z.number(), z.string()]).nullish(),
+  channel_direction: z.string().nullish(),
+  user_phone_number: z.string().nullish(),
+  user_contact: z.string().nullish(),
+  agent_phone_number: z.string().nullish(),
+  bot_contact_identifier: z.string().nullish(),
+  ended_by: z.string().nullish(),
+  failure_reason: z.string().nullish(),
 });
 
-/** The list endpoint's envelope is not documented, so three plausible shapes are accepted. */
+/**
+ * The list endpoint's envelope. `{ items, total, limit, offset, ... }` is what Sarvam sends
+ * (observed 2026-11-26); the other three were accepted before it was seen, and are kept so
+ * a change back is not another outage.
+ */
 const interactionListSchema = z.union([
+  z.object({ items: z.array(interactionSchema) }),
   z.array(interactionSchema),
   z.object({ interactions: z.array(interactionSchema) }),
   z.object({ data: z.array(interactionSchema) }),
 ]);
 
+const phoneOf = (value: string | null | undefined): string | null =>
+  value === null || value === undefined ? null : e164(value);
+
 const toInteraction = (row: z.infer<typeof interactionSchema>): ProviderInteraction => ({
   externalCallId: row.interaction_id,
-  startedAt: instant(row.start_datetime),
-  endedAt: instant(row.end_datetime),
-  durationSeconds: seconds(row.duration_in_seconds),
+  startedAt: instant(row.start_datetime ?? undefined),
+  endedAt: instant(row.end_datetime ?? undefined),
+  durationSeconds: seconds(row.duration_in_seconds ?? undefined),
   direction: row.channel_direction?.toLowerCase() === 'outbound' ? 'OUTBOUND' : 'INBOUND',
-  fromE164: row.user_phone_number === undefined ? null : e164(row.user_phone_number),
-  toE164: row.agent_phone_number === undefined ? null : e164(row.agent_phone_number),
+  fromE164: phoneOf(row.user_phone_number ?? row.user_contact),
+  toE164: phoneOf(row.agent_phone_number ?? row.bot_contact_identifier),
   endedBy: row.ended_by ?? null,
   failureReason: row.failure_reason ?? null,
 });
 
 const rowsOf = (parsed: z.infer<typeof interactionListSchema>) =>
-  Array.isArray(parsed) ? parsed : 'interactions' in parsed ? parsed.interactions : parsed.data;
+  Array.isArray(parsed)
+    ? parsed
+    : 'items' in parsed
+      ? parsed.items
+      : 'interactions' in parsed
+        ? parsed.interactions
+        : parsed.data;
 
 /** A JSON GET against analytics, with the provider's error detail surfaced and no PHI logged. */
 const getJson = async (url: string): Promise<unknown> => {
@@ -438,7 +472,9 @@ const fetchRecording = async (
 export const sarvamProvider: VoiceProvider = {
   name: 'SARVAM',
   parseWebhook,
-  getInteraction: (agent, externalCallId) => getInteraction(agent, externalCallId),
+  // `around` passed on: dropping it searched the six hours before NOW, so a call older than
+  // that could never be verified however long the job kept trying.
+  getInteraction: (agent, externalCallId, around) => getInteraction(agent, externalCallId, around),
   listInteractions,
   fetchRecording,
 };

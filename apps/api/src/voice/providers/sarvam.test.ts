@@ -1,7 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { inboundCallFinished } from './__fixtures__/inbound-call-finished.js';
 import { internals, sarvamProvider } from './sarvam.js';
 import { ProviderContractError } from '../provider.js';
+
+// The analytics tests below need a configured Sarvam account; config.ts reads it at import.
+vi.hoisted(() => {
+  // config.ts reads the environment at import, so these must exist before it is loaded.
+  process.env['SARVAM_API_KEY'] = 'unit-test-sarvam-key';
+  process.env['SARVAM_ORG_ID'] = 'org-test';
+  process.env['SARVAM_WORKSPACE_ID'] = 'ws-test';
+});
 
 /**
  * The Sarvam adapter against recorded payloads.
@@ -164,5 +172,134 @@ describe('the awkward values a real payload will carry', () => {
 
     expect(turns).toHaveLength(1);
     expect(turns[0]?.text).toBe('मुझे अपॉइंटमेंट चाहिए');
+  });
+});
+
+/**
+ * The analytics calls, against the response shape Sarvam actually sent on 2026-11-26.
+ *
+ * Every value here is synthetic. The STRUCTURE is the real one: an `items` envelope, numbers
+ * under `user_contact` and `bot_contact_identifier`, `null` for absent fields, and times with
+ * no zone that are UTC (each was exactly 5:30 behind the IST clock in its call id).
+ */
+
+const agent = { appId: 'app-test' };
+
+const row = (overrides: Record<string, unknown> = {}) => ({
+  interaction_id: '20261125/aaaa1111-18:31:58-zz000001',
+  user_identifier: 'f'.repeat(64),
+  duration_in_seconds: 91,
+  start_datetime: '2026-11-25T13:01:58',
+  end_datetime: '2026-11-25T13:03:29',
+  user_contact: '+919800000001',
+  channel_direction: 'inbound',
+  failure_reason: 'call_ended_by_user',
+  ended_by: 'user',
+  bot_contact_identifier: null,
+  deployment_id: null,
+  provider_identifier: null,
+  audio_url: 'https://example.invalid/audio.wav',
+  ...overrides,
+});
+
+const envelope = (items: readonly object[]) => ({
+  items,
+  total: items.length,
+  limit: 1000,
+  offset: 0,
+  next_page_uri: '',
+  prev_page_uri: '',
+});
+
+const answering = (body: unknown) => {
+  const fetchMock = vi.fn((_url: string | URL) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status: 200 })),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('the interactions list', () => {
+  it('reads the `items` envelope Sarvam sends, with null fields in a row', async () => {
+    answering(envelope([row(), row({ interaction_id: '20261125/bbbb2222-18:40:00-zz000002' })]));
+
+    const interactions = await sarvamProvider.listInteractions(agent, {
+      from: new Date('2026-11-24T00:00:00Z'),
+      to: new Date('2026-11-26T00:00:00Z'),
+    });
+
+    expect(interactions.map((interaction) => interaction.externalCallId)).toEqual([
+      '20261125/aaaa1111-18:31:58-zz000001',
+      '20261125/bbbb2222-18:40:00-zz000002',
+    ]);
+  });
+
+  it('reads the caller from `user_contact`, the list’s name for it', async () => {
+    answering(envelope([row()]));
+
+    const [interaction] = await sarvamProvider.listInteractions(agent, {
+      from: new Date('2026-11-24T00:00:00Z'),
+      to: new Date('2026-11-26T00:00:00Z'),
+    });
+
+    expect(interaction?.fromE164).toBe('+919800000001');
+    expect(interaction?.toE164).toBeNull();
+  });
+
+  it('reads a time with no zone as UTC, whatever zone the server is in', async () => {
+    answering(envelope([row()]));
+
+    const [interaction] = await sarvamProvider.listInteractions(agent, {
+      from: new Date('2026-11-24T00:00:00Z'),
+      to: new Date('2026-11-26T00:00:00Z'),
+    });
+
+    expect(interaction?.startedAt?.toISOString()).toBe('2026-11-25T13:01:58.000Z');
+    expect(interaction?.durationSeconds).toBe(91);
+  });
+
+  it('still reads a bare array, the shape accepted before the real one was seen', async () => {
+    answering([row()]);
+
+    const interactions = await sarvamProvider.listInteractions(agent, {
+      from: new Date('2026-11-24T00:00:00Z'),
+      to: new Date('2026-11-26T00:00:00Z'),
+    });
+
+    expect(interactions).toHaveLength(1);
+  });
+
+  it('refuses an envelope it does not know, rather than reading nothing as no calls', async () => {
+    answering({ results: [row()] });
+
+    await expect(
+      sarvamProvider.listInteractions(agent, {
+        from: new Date('2026-11-24T00:00:00Z'),
+        to: new Date('2026-11-26T00:00:00Z'),
+      }),
+    ).rejects.toThrow(/did not match/);
+  });
+});
+
+describe('looking up one call', () => {
+  it('searches around the time it is given, not around now', async () => {
+    const fetchMock = answering(envelope([row()]));
+    const around = new Date('2026-11-25T13:03:00Z');
+
+    const found = await sarvamProvider.getInteraction(
+      agent,
+      '20261125/aaaa1111-18:31:58-zz000001',
+      around,
+    );
+
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(found?.externalCallId).toBe('20261125/aaaa1111-18:31:58-zz000001');
+    // Six hours before to one after, as `getInteraction` builds it.
+    expect(url.searchParams.get('start_datetime')).toBe('2026-11-25T07:03:00.000Z');
+    expect(url.searchParams.get('end_datetime')).toBe('2026-11-25T14:03:00.000Z');
   });
 });
