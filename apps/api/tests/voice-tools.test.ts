@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { uuidV7 } from '../src/common/uuid.js';
+import { logger } from '../src/common/logger.js';
 import { jsonBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, mintToolSecret, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
@@ -1105,6 +1106,48 @@ describe('a clinic that lists several services', () => {
 });
 
 describe('the caller is identified by their own line', () => {
+  it('reads a key typed with a stray space, as Sarvam sent " callerNumber" (2026-11-25)', async () => {
+    const line = '+919812300888';
+    const first = envelopeOf(
+      await tool('book', secret).send({
+        ' callerNumber': line,
+        fullName: 'Space Key',
+        phone: '',
+        newPatient: 'yes',
+        ...nextBookableLocal(),
+      }),
+    );
+
+    expect(first.ok).toBe(true);
+    expect(
+      await asPlatform(ownerClient(), (tx) =>
+        tx.patient.count({ where: { organisationId: clinic.organisationId, phone: line } }),
+      ),
+    ).toBe(1);
+  });
+
+  it('logs an unreadable caller number by its shape, never its digits', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+
+    const envelope = envelopeOf(
+      await tool('book', secret).send({
+        callerNumber: 'user_9876543',
+        fullName: 'Shape Check',
+        ...nextBookableLocal(),
+      }),
+    );
+
+    expect(envelope.message).toContain('Could I take a number the clinic can reach you on?');
+    const logged = warn.mock.calls.find(
+      ([, message]) => message === 'voice tool got a caller number it could not read',
+    );
+    expect(logged?.[0]).toEqual({
+      callerNumberShape: { length: 12, digits: 7, leadingPlus: false, letters: true },
+    });
+    expect(JSON.stringify(logged)).not.toContain('9876543');
+    warn.mockRestore();
+  });
+
   const storedName = async (patientId: string): Promise<string> =>
     (
       await asPlatform(ownerClient(), (tx) =>

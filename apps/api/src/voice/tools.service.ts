@@ -93,9 +93,38 @@ const callerPhone = (spoken: string): string | null => {
   return result.ok ? result.e164 : null;
 };
 
-/** The caller's own line, in E.164, or null when the provider sent none or nothing usable. */
-const callerLine = (callerNumber: string | undefined): string | null =>
-  callerNumber === undefined ? null : callerPhone(callerNumber);
+/**
+ * The caller's own line, in E.164, or null when the provider sent none or nothing usable.
+ *
+ * AN UNUSABLE LINE IS LOGGED BY ITS SHAPE (2026-11-25). A real inbound call was refused a
+ * booking as if it had no line while its webhook carried a valid number, and nothing on our
+ * side could say what Sarvam had put in the field. The shape (length, digit count, a leading
+ * plus, whether there are letters) is enough to tell a placeholder from a malformed number,
+ * and it is not the number: no digit is ever logged (rule 4).
+ */
+const callerLine = (callerNumber: string | undefined): string | null => {
+  if (callerNumber === undefined) {
+    return null;
+  }
+
+  const line = callerPhone(callerNumber);
+
+  if (line === null) {
+    logger.warn(
+      {
+        callerNumberShape: {
+          length: callerNumber.length,
+          digits: callerNumber.replace(/\D/g, '').length,
+          leadingPlus: callerNumber.trim().startsWith('+'),
+          letters: /[a-z]/i.test(callerNumber),
+        },
+      },
+      'voice tool got a caller number it could not read',
+    );
+  }
+
+  return line;
+};
 
 /** Asked before a second record is made on a line that already has patients. */
 const NEW_OR_REGISTERED =

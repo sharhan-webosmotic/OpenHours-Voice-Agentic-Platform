@@ -88,9 +88,71 @@ export type VoiceToolLimits = {
  * before the secret has been resolved; the clinic limit runs immediately after, because its
  * key does not exist until then.
  */
+/**
+ * The SHAPE of what a tool received: each key, with its value's type and length.
+ *
+ * WHY (2026-11-25). Real calls were refused a booking as if they had no caller line, while
+ * the call's own webhook carried a valid number and the request body was long enough to hold
+ * one. Validation drops keys it does not know, so a field arriving under another name would
+ * vanish without a trace. Key names and lengths say which, and no value is logged: the values
+ * are a caller's name and number (rule 4).
+ */
+const logBodyShape: RequestHandler = (req, _res, next) => {
+  const body: unknown = req.body;
+
+  if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
+    // Strings, not an object: the log redactor blanks keys like `phone` wherever they appear,
+    // which here would hide the very shape this exists to show.
+    const shape = Object.entries(body as Record<string, unknown>).map(
+      ([key, value]) =>
+        `${key}: ${
+          value === null
+            ? 'null'
+            : typeof value === 'string'
+              ? `string(${String(value.length)})`
+              : typeof value
+        }`,
+    );
+    logger.info({ tool: req.path, bodyShape: shape }, 'voice tool body shape');
+  }
+
+  next();
+};
+
+/**
+ * Body keys with the spaces around them removed, before validation reads them.
+ *
+ * WHY (2026-11-25). A key typed into Sarvam's tool form as " callerNumber", with a leading
+ * space, arrived under that name; validation drops unknown keys, so every booking on that
+ * tool was refused as if the caller had no line. The keys are ours, written by hand in a
+ * dashboard, and a space around one is never meaningful. An exact key wins over a trimmed
+ * duplicate, so a correct field is never overwritten by a stray one.
+ */
+const trimBodyKeys: RequestHandler = (req, _res, next) => {
+  const body: unknown = req.body;
+
+  if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
+    const entries = Object.entries(body as Record<string, unknown>);
+    const trimmed: Record<string, unknown> = {};
+
+    for (const [key, value] of entries) {
+      const name = key.trim();
+      if (name === key || !(name in trimmed)) {
+        trimmed[name] = value;
+      }
+    }
+
+    req.body = trimmed;
+  }
+
+  next();
+};
+
 const toolChain = (limits: VoiceToolLimits): readonly RequestHandler[] => [
   perAddress(limits.callsPerMinutePerAddress ?? appConfig.VOICE_TOOL_CALLS_PER_MINUTE_PER_ADDRESS),
   requireVoiceAgent,
+  logBodyShape,
+  trimBodyKeys,
   perClinic(limits.callsPerMinutePerClinic ?? appConfig.VOICE_TOOL_CALLS_PER_MINUTE_PER_CLINIC),
 ];
 
