@@ -1,24 +1,29 @@
 import { useEffect, useState } from 'react';
+import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
 import { CALL_STATUSES, type CallView, type OverviewRange } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
+import { Avatar } from '../../components/ui/Avatar';
+import { cn } from '../../components/ui/cn';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Spinner } from '../../components/ui/Spinner';
 import { Badge, Cell, Row, Table } from '../../components/ui/Table';
-import { DateInput, FilterSelect, Pager, SearchInput, Toolbar } from '../../components/ui/Toolbar';
+import { DateInput, Pager, SearchInput } from '../../components/ui/Toolbar';
 import { errorMessage } from '../../lib/problem';
 import { formatDate, formatTime } from '../../lib/clinicTime';
+import { formatPhone } from '../../lib/phone';
 import { useCan } from '../../lib/useCan';
 import { useClinic } from '../clinic/api';
 import { useOverviewQuery } from '../overview/api';
 import { AgentCard, VoiceMetrics } from './dashboard';
 import { useCallsQuery } from './api';
 import { CallDetail } from './CallDetail';
+import { PillSelect } from './CallFilters';
 import {
   callerLabel,
   directionLabel,
   durationLabel,
+  outcomeBadge,
   outcomeLabel,
   statusBadge,
   statusLabel,
@@ -48,7 +53,7 @@ import {
  * The capture carries "AI call records and summaries are fictional", which was true of it and
  * is not true here: these rows are real calls. Its REVIEW column ("Needs review", "Reviewed")
  * has no field behind it, and a column that said the same thing on every row would be
- * decoration. The drawer carries the disabled "Mark as reviewed" control instead, which is
+ * decoration. The call detail carries the disabled "Mark as reviewed" control instead, which is
  * where somebody would look for it.
  */
 
@@ -131,15 +136,15 @@ export const CallsPage = () => {
 
       {canAnalyse && <VoiceMetrics overview={overview.data} />}
 
-      <div className="mb-3 flex flex-col gap-0.5">
-        <h2 className="m-0 font-bold text-default text-lg">Call log</h2>
-        <p className="m-0 text-muted text-xs">
-          Every call the agent handled, with its transcript and recording.
-        </p>
-      </div>
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-0.5">
+          <h2 className="m-0 font-bold text-default text-lg tracking-[-0.3px]">Call log</h2>
+          <p className="m-0 text-muted text-sm">
+            Every call the agent handled, with its transcript and recording.
+          </p>
+        </div>
 
-      <Card padded={false} className="mb-4 p-4">
-        <Toolbar>
+        <div className="flex flex-wrap items-center gap-2.5">
           <SearchInput
             label="Search calls"
             placeholder="Search caller number"
@@ -148,13 +153,14 @@ export const CallsPage = () => {
           />
           <DateInput
             label="Date"
+            hideLabel
             value={day}
             onChange={(value) => {
               setDay(value);
               setCursors([undefined]);
             }}
           />
-          <FilterSelect
+          <PillSelect
             label="Call type"
             value={direction}
             onChange={(value) => {
@@ -163,7 +169,7 @@ export const CallsPage = () => {
             }}
             options={DIRECTION_OPTIONS}
           />
-          <FilterSelect
+          <PillSelect
             label="Outcome"
             value={status}
             onChange={(value) => {
@@ -174,7 +180,7 @@ export const CallsPage = () => {
           />
           {day !== '' && (
             <Button
-              kind="secondary"
+              kind="ghost"
               onClick={() => {
                 setDay('');
                 setCursors([undefined]);
@@ -183,8 +189,8 @@ export const CallsPage = () => {
               Clear date
             </Button>
           )}
-        </Toolbar>
-      </Card>
+        </div>
+      </div>
 
       {(isLoading || clinicLoading) && <Spinner />}
 
@@ -245,6 +251,13 @@ export const CallsPage = () => {
           >
             {data.items.map((call) => {
               const at = call.startedAt ?? call.createdAt;
+              const missed = call.status !== 'COMPLETED';
+              const DirectionIcon =
+                call.status === 'MISSED'
+                  ? PhoneMissed
+                  : call.direction === 'INBOUND'
+                    ? PhoneIncoming
+                    : PhoneOutgoing;
 
               return (
                 <Row key={call.id}>
@@ -253,28 +266,70 @@ export const CallsPage = () => {
                       <strong className="font-semibold text-default">
                         {formatDate(at, timeZone)}
                       </strong>
-                      <small className="text-muted">{formatTime(at, timeZone)}</small>
+                      <small className="text-muted text-xs tabular-nums">
+                        {formatTime(at, timeZone)}
+                      </small>
                     </span>
                   </Cell>
-                  <Cell>{callerLabel(call)}</Cell>
-                  <Cell>{directionLabel(call.direction)}</Cell>
                   <Cell>
-                    <span className="flex flex-wrap items-center gap-2">
+                    <span className="flex items-center gap-3">
+                      {call.patient === null ? (
+                        <span
+                          aria-hidden="true"
+                          className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-muted text-muted"
+                        >
+                          <Phone size={15} />
+                        </span>
+                      ) : (
+                        <Avatar name={call.patient.fullName} />
+                      )}
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="truncate font-semibold text-default">
+                          {callerLabel(call)}
+                        </span>
+                        {call.patient !== null && call.fromE164 !== null && (
+                          <small className="text-muted text-xs tabular-nums">
+                            {formatPhone(call.fromE164)}
+                          </small>
+                        )}
+                      </span>
+                    </span>
+                  </Cell>
+                  <Cell>
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-2',
+                        call.status === 'MISSED' ? 'text-warning' : 'text-muted',
+                      )}
+                    >
+                      <DirectionIcon size={15} aria-hidden="true" />
+                      <span className="text-default">{directionLabel(call.direction)}</span>
+                    </span>
+                  </Cell>
+                  <Cell>
+                    {/*
+                     * One badge, the thing to act on: how the call ended when it did not end
+                     * normally, otherwise what came of it.
+                     */}
+                    {missed ? (
                       <Badge kind={statusBadge(call.status)}>{statusLabel(call.status)}</Badge>
-                      <small className="text-muted">{outcomeLabel(call.outcome)}</small>
-                    </span>
+                    ) : (
+                      <Badge kind={outcomeBadge(call.outcome)}>{outcomeLabel(call.outcome)}</Badge>
+                    )}
                   </Cell>
-                  <Cell>{durationLabel(call.durationSeconds)}</Cell>
                   <Cell>
-                    <button
-                      type="button"
-                      className="font-semibold text-accent text-xs hover:underline"
+                    <span className="tabular-nums">{durationLabel(call.durationSeconds)}</span>
+                  </Cell>
+                  <Cell>
+                    <Button
+                      kind="ghost"
+                      size="sm"
                       onClick={() => {
                         setSelected(call);
                       }}
                     >
                       Open details
-                    </button>
+                    </Button>
                   </Cell>
                 </Row>
               );

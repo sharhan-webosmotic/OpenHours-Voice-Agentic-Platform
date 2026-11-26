@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/common/passwords.js';
@@ -7,6 +7,7 @@ import { jsonBody, problemBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
 import { bookableStart, markHoursCollected, nextBookableStart } from './support/clinic-schedule.js';
+import { recordVisit } from './support/visit-requests.js';
 
 /**
  * The patient and appointment endpoints, driven through the whole middleware chain.
@@ -22,6 +23,12 @@ import { bookableStart, markHoursCollected, nextBookableStart } from './support/
  */
 
 const PASSWORD = 'correct-horse-battery-staple';
+// No S3 server in this suite: storage is stubbed, and the real client has its own test.
+vi.mock(import('../src/storage/object-storage.js'), async (importOriginal) => {
+  const { storageStub } = await import('./support/storage-stub.js');
+  return { ...(await importOriginal()), createObjectStorage: () => storageStub };
+});
+
 const app = createApp({ readiness: () => Promise.resolve() });
 
 let clinic: OrganisationGraph;
@@ -343,7 +350,7 @@ describe('the appointment status machine', () => {
     return (created.body as Booking).appointmentId;
   };
 
-  it('allows SCHEDULED to CONFIRMED and then CONFIRMED to COMPLETED', async () => {
+  it('allows SCHEDULED to CONFIRMED, and completes only as a visit with its prescription', async () => {
     const token = await tokenFor(ownerEmail);
     const id = await bookOne(token);
 
@@ -353,11 +360,17 @@ describe('the appointment status machine', () => {
       .send({ status: 'CONFIRMED' });
     expect(confirm.status).toBe(204);
 
-    const complete = await request(app)
+    // D-024: the plain status route would be the way round the prescription.
+    const direct = await request(app)
       .post(`/api/v1/appointments/${id}/status`)
       .set('Authorization', `Bearer ${token}`)
       .send({ status: 'COMPLETED' });
-    expect(complete.status).toBe(204);
+    expect(direct.status).toBe(400);
+    expect(problemBody(direct).detail).toBe(
+      'A visit is marked done with its prescription. Use Mark as visited.',
+    );
+
+    await recordVisit(app, token, id);
   }, 120_000);
 
   it('refuses every move out of a terminal status', async () => {
@@ -366,11 +379,15 @@ describe('the appointment status machine', () => {
     for (const terminal of ['COMPLETED', 'CANCELLED', 'NO_SHOW'] as const) {
       const id = await bookOne(token);
 
-      const reach = await request(app)
-        .post(`/api/v1/appointments/${id}/status`)
-        .set('Authorization', `Bearer ${token}`)
-        .send({ status: terminal });
-      expect(reach.status).toBe(204);
+      if (terminal === 'COMPLETED') {
+        await recordVisit(app, token, id);
+      } else {
+        const reach = await request(app)
+          .post(`/api/v1/appointments/${id}/status`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ status: terminal });
+        expect(reach.status).toBe(204);
+      }
 
       for (const next of ['SCHEDULED', 'CONFIRMED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const) {
         const response = await request(app)
@@ -379,10 +396,11 @@ describe('the appointment status machine', () => {
           .send({ status: next });
 
         // 409, never 204 and never 500: the appointment's history is a record, not a draft.
+        // COMPLETED is refused earlier, as a route that never completes anything (D-024).
         expect({ terminal, next, status: response.status }).toEqual({
           terminal,
           next,
-          status: 409,
+          status: next === 'COMPLETED' ? 400 : 409,
         });
       }
     }

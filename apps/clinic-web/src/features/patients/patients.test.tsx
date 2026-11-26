@@ -44,7 +44,8 @@ describe('the patient list', () => {
     expect(within(row).getByText('AI Booking')).toBeInTheDocument();
     // A date of birth is a calendar day, never shifted through a zone.
     expect(within(row).getByText(/^14 Jun 1988 · \d+ yrs$/)).toBeInTheDocument();
-    // Sex is shown in words on the profile only, never as a mark on every row.
+    // On a row, sex is a labelled glyph, never the word: the word is on the profile.
+    expect(within(row).getByRole('img', { name: 'Female' })).toBeInTheDocument();
     expect(within(row).queryByText(/Female/)).not.toBeInTheDocument();
     expect(within(row).getByText('test.patient.one@example.test')).toBeInTheDocument();
   });
@@ -223,6 +224,40 @@ describe('adding a patient', () => {
       const sent = stub.calls.requests.find((request) => request.method === 'POST');
       expect(sent?.body).toMatchObject({ sex: 'MALE', email: 'two@example.test' });
     });
+  });
+
+  it('sends a contact number in E.164', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      'POST /api/v1/patients': { status: 201, body: { patientId: PATIENT_ID } },
+    });
+
+    renderWith(<PatientsPage />, stub);
+
+    await userEvent.click(await screen.findByRole('button', { name: /Add Patient/ }));
+    await userEvent.type(screen.getByLabelText('Full name'), 'Test Patient Two');
+    await userEvent.type(screen.getByLabelText('Phone number'), '98765 43210');
+    await userEvent.type(screen.getByLabelText('Contact number'), '91234 56789');
+    await userEvent.click(screen.getByRole('button', { name: 'Save patient' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'POST');
+      expect(sent?.body).toMatchObject({ phone: '+919876543210', contactPhone: '+919123456789' });
+    });
+  });
+
+  it('refuses a contact number nobody could ring before sending anything', async () => {
+    const stub = signedIn();
+    renderWith(<PatientsPage />, stub);
+
+    await userEvent.click(await screen.findByRole('button', { name: /Add Patient/ }));
+    await userEvent.type(screen.getByLabelText('Full name'), 'Test Patient Two');
+    await userEvent.type(screen.getByLabelText('Phone number'), '98765 43210');
+    await userEvent.type(screen.getByLabelText('Contact number'), '12345');
+    await userEvent.click(screen.getByRole('button', { name: 'Save patient' }));
+
+    expect(await screen.findByText(/must be a usable phone number/)).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
   it('refuses an email that is not one before sending anything', async () => {

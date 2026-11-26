@@ -103,6 +103,7 @@ export const MATCHES_NO_DOCTOR = '00000000-0000-0000-0000-000000000000';
 export const MASKED_PATIENT_FIELDS = [
   'fullName',
   'phone',
+  'contactPhone',
   'dateOfBirth',
   'sex',
   'email',

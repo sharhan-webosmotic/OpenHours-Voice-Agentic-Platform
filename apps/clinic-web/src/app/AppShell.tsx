@@ -118,56 +118,68 @@ export const AppShell = ({
 
   return (
     /**
-     * THE SHELL IS THE DASHBOARD DESIGN'S, measurement for measurement.
-     *
-     * From `ClinicFlow Interactive Prototype/src/DashboardDesign.tsx`: a 220px sidebar, a
-     * 72px header, and the page on `#f3f5fd`. The export is a fixed 1920px artboard, so the
-     * widths that are fixed there (the 440px search, the 220px sidebar) are fixed here and
-     * everything between them flexes, which is what makes it survive a laptop.
+     * THE 2026-11-25 REDESIGN. A white sidebar with the navigation in two groups and the
+     * selected item filled in the accent, as the buttons are; then the page, whose header carries the page's own title
+     * on the left (where the old breadcrumb sat above the content) and the actions on the
+     * right, with the selected item in the accent, as the buttons are. The header sits on the page colour rather than on a white bar, so the cards
+     * below read as the surfaces and the chrome recedes.
      */
-    <div className="grid min-h-screen grid-cols-[220px_minmax(0,1fr)] bg-background">
-      <aside className="sticky top-0 flex h-screen flex-col border-r border-border-chrome bg-surface px-4 pb-5">
-        {/*
-         * The same 72px as the top bar, so the wordmark and the search box sit on one line
-         * across the two columns, which is how the reference draws them.
-         */}
-        <div className="mb-4 flex h-[72px] shrink-0 items-center px-2.5">
-          <Logo subtitle={subtitle} />
-        </div>
+    <div className="grid min-h-screen grid-cols-[252px_minmax(0,1fr)] bg-background">
+      {/*
+       * The column stretches with the page (so its white and its edge run the full height
+       * of a long page) and the panel inside it sticks to the window.
+       */}
+      <div className="border-r border-border-chrome bg-surface">
+        <aside className="sticky top-0 flex h-screen flex-col px-4 pb-4">
+          <div className="flex h-[76px] shrink-0 items-center px-2">
+            <Logo subtitle={subtitle} />
+          </div>
 
-        {/* `aria-label` because there are two navigation landmarks on some pages. */}
-        <nav aria-label="Main" className="flex flex-col gap-1">
-          {menu.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) =>
-                cn(
-                  'flex h-10 items-center gap-3 rounded-md px-3 text-[0.9375rem] transition-colors',
-                  isActive
-                    ? 'bg-accent-surface font-semibold text-accent'
-                    : 'font-medium text-muted hover:bg-background hover:text-default',
-                )
-              }
-            >
-              <Icon name={item.icon} />
-              <span>{item.label}</span>
-            </NavLink>
-          ))}
-        </nav>
-      </aside>
-
-      <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-[72px] items-center gap-4 border-b border-border-chrome bg-surface/95 px-[22px] backdrop-blur">
-          <GlobalSearch />
+          {/* `aria-label` because there are two navigation landmarks on some pages. */}
+          <nav aria-label="Main" className="flex flex-col gap-5 pt-2">
+            {groupsOf(menu).map((group) => (
+              <div key={group.label} className="flex flex-col gap-1">
+                <span className="px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
+                  {group.label}
+                </span>
+                {group.items.map((item) => (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
+                        isActive
+                          ? 'bg-accent font-semibold text-inverse shadow-accent'
+                          : 'font-medium text-muted hover:bg-surface-muted hover:text-default',
+                      )
+                    }
+                  >
+                    <Icon name={item.icon} />
+                    <span>{item.label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            ))}
+          </nav>
 
           <div className="flex-1" />
 
           <TodayStamp />
+        </aside>
+      </div>
+
+      <div className="flex min-w-0 flex-col">
+        <header className="sticky top-0 z-30 flex h-[76px] items-center gap-3 bg-background/85 px-8 backdrop-blur-md">
+          <PageTitle items={visible} />
+
+          <div className="flex-1" />
+
+          <GlobalSearch />
 
           <Link
             to="/appointments?book=1"
-            className="flex h-10 items-center gap-2 rounded-control bg-accent px-[15px] font-semibold text-sm text-inverse shadow-accent transition-opacity hover:opacity-95"
+            className="flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
           >
             <Plus size={18} aria-hidden="true" />
             New Appointment
@@ -176,14 +188,32 @@ export const AppShell = ({
           <PersonMenu role={role} personName={personName} onSignOut={onSignOut} />
         </header>
 
-        <main className="min-w-0 flex-1 px-[22px] py-5">
-          <PageTitle items={visible} />
+        <main className="min-w-0 flex-1 px-8 pt-2 pb-10">
           <Outlet />
         </main>
       </div>
     </div>
   );
 };
+
+/**
+ * The menu in two groups: the day's work, then how the clinic is set up. By path, so the
+ * permission matrix still decides what appears and this only decides where.
+ */
+const SETUP_PATHS: ReadonlySet<string> = new Set([
+  '/services',
+  '/staff',
+  '/settings',
+  '/reminders',
+]);
+
+const groupsOf = (
+  menu: readonly NavItem[],
+): readonly { readonly label: string; readonly items: readonly NavItem[] }[] =>
+  [
+    { label: 'Workspace', items: menu.filter((item) => !SETUP_PATHS.has(item.path)) },
+    { label: 'Clinic', items: menu.filter((item) => SETUP_PATHS.has(item.path)) },
+  ].filter((group) => group.items.length > 0);
 
 /**
  * Today's date, as the header states it.
@@ -196,18 +226,30 @@ export const AppShell = ({
  */
 const TodayStamp = () => {
   const today = new Date();
+  const part = (options: Intl.DateTimeFormatOptions): string =>
+    new Intl.DateTimeFormat('en-IN', options).format(today);
 
   return (
-    <div className="hidden flex-col leading-tight xl:flex">
-      <span className="text-muted text-xs">Today</span>
-      <time dateTime={today.toISOString().slice(0, 10)} className="font-bold text-default text-sm">
-        {new Intl.DateTimeFormat('en-IN', {
-          weekday: 'long',
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-        }).format(today)}
-      </time>
+    <div className="flex items-center gap-3 rounded-2xl bg-surface-muted p-3">
+      <span className="flex size-11 shrink-0 flex-col items-center justify-center rounded-xl bg-surface shadow-control">
+        <span className="font-bold text-[0.625rem] text-accent uppercase leading-none">
+          {part({ month: 'short' })}
+        </span>
+        <span className="font-bold text-default text-md leading-tight">
+          {part({ day: 'numeric' })}
+        </span>
+      </span>
+      <span className="flex flex-col leading-tight">
+        <span className="text-muted text-xs">
+          Today, {part({ month: 'long', year: 'numeric' })}
+        </span>
+        <time
+          dateTime={today.toISOString().slice(0, 10)}
+          className="font-semibold text-default text-sm"
+        >
+          {part({ weekday: 'long' })}
+        </time>
+      </span>
     </div>
   );
 };
@@ -233,11 +275,7 @@ const PersonMenu = ({
   const label = roleLabel(role);
 
   return (
-    <div className="relative flex h-12 items-center gap-2.5 border-border-chrome border-l pl-1 pr-2">
-      <span className="grid size-[37px] shrink-0 place-items-center rounded-lg bg-accent-contrast font-bold text-accent text-sm">
-        {initialsOf(personName ?? label)}
-      </span>
-
+    <div className="relative">
       <button
         type="button"
         aria-haspopup="dialog"
@@ -246,11 +284,14 @@ const PersonMenu = ({
         onClick={() => {
           setOpen((previous) => !previous);
         }}
-        className="flex items-center gap-2 text-left"
+        className="flex h-11 shrink-0 items-center gap-2.5 rounded-full border border-border-chrome bg-surface py-1 pr-3 pl-1 text-left shadow-control hover:border-border-strong"
       >
-        <span className="hidden flex-col leading-tight lg:flex">
-          <span className="font-black text-default text-sm">{personName ?? label}</span>
-          <span className="font-semibold text-muted text-xs">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-contrast font-bold text-accent text-xs">
+          {initialsOf(personName ?? label)}
+        </span>
+        <span className="hidden flex-col whitespace-nowrap leading-tight 2xl:flex">
+          <span className="font-semibold text-default text-sm">{personName ?? label}</span>
+          <span className="text-muted text-xs">
             {personName === undefined ? 'Signed in' : label}
           </span>
         </span>
@@ -275,7 +316,7 @@ const PersonMenu = ({
           <div
             role="dialog"
             aria-label="Account"
-            className="absolute top-[56px] right-0 z-50 w-[340px] overflow-hidden rounded-xl border border-border-chrome bg-surface shadow-popover"
+            className="absolute top-[54px] right-0 z-50 w-[320px] overflow-hidden rounded-2xl border border-border-chrome bg-surface shadow-popover"
           >
             <div className="flex items-center justify-between border-border-chrome border-b px-4 py-3">
               <strong className="font-semibold text-[0.9375rem] text-default">
@@ -294,7 +335,7 @@ const PersonMenu = ({
             </div>
 
             <div className="flex flex-col items-center gap-1 px-5 pt-5 pb-5 text-center">
-              <span className="mb-2 grid size-[58px] place-items-center rounded-lg bg-accent-contrast font-bold text-accent text-lg">
+              <span className="mb-2 grid size-[58px] place-items-center rounded-full bg-accent-contrast font-bold text-accent text-lg">
                 {initialsOf(personName ?? label)}
               </span>
               <span className="font-medium text-[0.9375rem] text-default">
@@ -312,7 +353,7 @@ const PersonMenu = ({
                   disabled
                   aria-disabled="true"
                   title="A profile screen is not available yet."
-                  className="h-[38px] w-full cursor-not-allowed rounded-control border border-border-chrome bg-surface font-semibold text-muted text-sm"
+                  className="h-10 w-full cursor-not-allowed rounded-full border border-border-chrome bg-surface font-semibold text-muted text-sm"
                 >
                   View profile
                 </button>
@@ -323,7 +364,7 @@ const PersonMenu = ({
                     setSigningOut(true);
                     onSignOut();
                   }}
-                  className="h-[38px] w-full rounded-control border border-danger/20 bg-danger-surface font-semibold text-danger text-sm hover:border-danger/40 disabled:opacity-60"
+                  className="h-10 w-full rounded-full border border-danger/20 bg-danger-surface font-semibold text-danger text-sm hover:border-danger/40 disabled:opacity-60"
                 >
                   {signingOut ? 'Signing out…' : 'Logout'}
                 </button>
@@ -361,7 +402,7 @@ const initialsOf = (name: string): string => {
  * the field and its state instead of skipping it.
  */
 const GlobalSearch = () => (
-  <div className="relative hidden w-[440px] min-w-0 max-w-full md:block">
+  <div className="relative hidden w-[360px] min-w-0 max-w-full xl:block">
     <label htmlFor="global-search" className="sr-only">
       Search patients, appointments or calls
     </label>
@@ -378,7 +419,7 @@ const GlobalSearch = () => (
       aria-describedby="global-search-soon"
       title="Searching everything at once is coming soon."
       placeholder="Search patients, appointments or calls…"
-      className="h-[42px] w-full cursor-not-allowed rounded-lg border border-border-chrome bg-surface-sunken pr-12 pl-[42px] text-[0.9375rem] text-default placeholder:text-subtle"
+      className="h-10 w-full cursor-not-allowed rounded-full border border-border-chrome bg-surface pr-12 pl-[42px] text-sm text-default shadow-control placeholder:text-subtle"
     />
     {/*
      * The reference's ⌘K chip, drawn as it is drawn. It is decoration on a disabled field,
@@ -387,7 +428,7 @@ const GlobalSearch = () => (
      */}
     <span
       aria-hidden="true"
-      className="-translate-y-1/2 absolute top-1/2 right-2.5 grid h-6 min-w-[27px] place-items-center rounded-sm border border-border-chrome px-1 text-subtle text-xs"
+      className="-translate-y-1/2 absolute top-1/2 right-2.5 grid h-6 min-w-[27px] place-items-center rounded-full bg-surface-muted px-1.5 text-subtle text-xs"
     >
       ⌘K
     </span>
@@ -419,25 +460,38 @@ const PageTitle = ({ items }: { readonly items: readonly NavItem[] }) => {
     .sort((a, b) => b.path.length - a.path.length)[0];
 
   /**
-   * NO TITLE ON THE OVERVIEW. The design opens that page on its greeting card, with no
-   * breadcrumb and no heading above it; the page carries its own `h1`, visually hidden, so
-   * it still has a landmark heading named after it.
+   * NO HEADING ON THE OVERVIEW. That page opens on its own greeting card and carries its own
+   * `h1`, visually hidden; a second one here would give the page two.
    */
   if (active === undefined || active.path === '/overview') {
-    return null;
+    return (
+      <p className="m-0 flex flex-col leading-tight">
+        <span className="font-bold text-default text-xl tracking-[-0.4px]">Overview</span>
+        <span className="text-muted text-xs">Everything happening at the clinic today</span>
+      </p>
+    );
   }
 
   return (
-    <div className="mb-5 flex flex-col gap-1">
-      <p className="m-0 text-muted text-xs">
-        <Link to="/overview" className="text-accent hover:underline">
-          Overview
-        </Link>{' '}
-        / {active.label}
-      </p>
-      <h1 className="m-0 font-bold text-default text-xl">{active.label}</h1>
+    <div className="flex min-w-0 flex-col leading-tight">
+      <h1 className="m-0 truncate font-bold text-default text-xl tracking-[-0.4px]">
+        {active.label}
+      </h1>
+      <span className="truncate text-muted text-xs">{SUBTITLES[active.path] ?? 'ClinicAI'}</span>
     </div>
   );
+};
+
+/** The line under each page's title: what the page is for, in a few words. */
+const SUBTITLES: Readonly<Record<string, string>> = {
+  '/appointments': 'Book, move and close visits',
+  '/patients': 'Everyone registered with the clinic',
+  '/calls': 'Every call the AI receptionist answered',
+  '/services': 'What the clinic offers, how long it takes and what it costs',
+  '/staff': 'The doctors and the team',
+  '/settings': 'Hours, doctors and how the clinic runs',
+  '/reminders': 'Messages sent before a visit',
+  '/reports': 'How the clinic is doing',
 };
 
 /** A page heading for a screen that needs its own, inside the shell's. */

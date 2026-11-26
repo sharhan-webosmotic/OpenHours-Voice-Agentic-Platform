@@ -71,6 +71,7 @@ export type PatientView = {
   readonly dateOfBirth: string | null;
   readonly sex: PatientSex | null;
   readonly email: string | null;
+  readonly contactPhone: string | null;
   readonly notes: string | null;
   readonly lastAppointmentAt: string | null;
   readonly nextAppointmentAt: string | null;
@@ -213,6 +214,7 @@ export const list = async (
           dateOfBirth: toDay(row.dateOfBirth),
           sex: row.sex,
           email: row.email,
+          contactPhone: row.contactPhone,
           lastAppointmentAt: boundsByPatient.get(row.id)?.lastAppointmentAt?.toISOString() ?? null,
           nextAppointmentAt: boundsByPatient.get(row.id)?.nextAppointmentAt?.toISOString() ?? null,
           nextAppointment: nextView(boundsByPatient.get(row.id)?.next ?? null),
@@ -290,6 +292,7 @@ export const get = async (
       dateOfBirth: toDay(patient.dateOfBirth),
       sex: patient.sex,
       email: patient.email,
+      contactPhone: patient.contactPhone,
       notes: patient.notes,
       lastAppointmentAt: bounds[0]?.lastAppointmentAt?.toISOString() ?? null,
       nextAppointmentAt: bounds[0]?.nextAppointmentAt?.toISOString() ?? null,
@@ -355,6 +358,7 @@ export const createWithin = async (
     dateOfBirth: input.dateOfBirth === null ? null : new Date(`${input.dateOfBirth}T00:00:00.000Z`),
     sex: input.sex ?? null,
     email: input.email ?? null,
+    contactPhone: input.contactPhone ?? null,
     notes: input.notes,
   });
 
@@ -367,6 +371,7 @@ export const createWithin = async (
       hasDateOfBirth: input.dateOfBirth !== null,
       hasSex: input.sex != null,
       hasEmail: input.email != null,
+      hasContactPhone: input.contactPhone != null,
     },
   });
 
@@ -407,6 +412,7 @@ export const update = async (
           }),
       ...(input.sex === undefined ? {} : { sex: input.sex }),
       ...(input.email === undefined ? {} : { email: input.email }),
+      ...(input.contactPhone === undefined ? {} : { contactPhone: input.contactPhone }),
       ...(input.notes === undefined ? {} : { notes: input.notes }),
     });
 

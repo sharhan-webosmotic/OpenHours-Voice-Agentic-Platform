@@ -1,10 +1,18 @@
 import {
+  clinicDayOf,
   formatMinuteOfDay,
   normalisePhone,
+  WEEKDAYS,
+  zonedParts,
   zonedTimeToUtc,
   type AppointmentSource,
+  type ClinicDay,
 } from '@clinicai/shared';
+import { SlotUnavailableError } from '../common/errors.js';
+import { logger } from '../common/logger.js';
 import { requirePermission } from '../common/permissions.js';
+import { isSameSpokenName } from './name-match.js';
+import { resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
 import { organisationInScope } from '../common/organisation-scope.js';
 import { withOrganisationScope } from '../db/principal-scope.js';
 import type { TenantDb } from '../db/tenant-client.js';
@@ -85,9 +93,42 @@ const callerPhone = (spoken: string): string | null => {
   return result.ok ? result.e164 : null;
 };
 
-/** The caller's own line, in E.164, or null when the provider sent none or nothing usable. */
-const callerLine = (callerNumber: string | undefined): string | null =>
-  callerNumber === undefined ? null : callerPhone(callerNumber);
+/**
+ * The caller's own line, in E.164, or null when the provider sent none or nothing usable.
+ *
+ * AN UNUSABLE LINE IS LOGGED BY ITS SHAPE (2026-11-25). A real inbound call was refused a
+ * booking as if it had no line while its webhook carried a valid number, and nothing on our
+ * side could say what Sarvam had put in the field. The shape (length, digit count, a leading
+ * plus, whether there are letters) is enough to tell a placeholder from a malformed number,
+ * and it is not the number: no digit is ever logged (rule 4).
+ */
+const callerLine = (callerNumber: string | undefined): string | null => {
+  if (callerNumber === undefined) {
+    return null;
+  }
+
+  const line = callerPhone(callerNumber);
+
+  if (line === null) {
+    logger.warn(
+      {
+        callerNumberShape: {
+          length: callerNumber.length,
+          digits: callerNumber.replace(/\D/g, '').length,
+          leadingPlus: callerNumber.trim().startsWith('+'),
+          letters: /[a-z]/i.test(callerNumber),
+        },
+      },
+      'voice tool got a caller number it could not read',
+    );
+  }
+
+  return line;
+};
+
+/** Asked before a second record is made on a line that already has patients. */
+const NEW_OR_REGISTERED =
+  'Is this appointment for someone new, or for a patient already registered on this number? If already registered, please tell me their full name as the clinic has it.';
 
 /** What a caller hears when this call cannot safely act on a booking. */
 const CALL_BACK =
@@ -103,38 +144,83 @@ type Resolved<T> =
  * Mehta" while "a" should not find everybody. A name that matches more than one row is a
  * question, never the first row.
  */
+/** Lower case, letters and digits only, one space between words: "Follow-up" and "follow up" agree. */
+const comparable = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
 const byName = <T extends { readonly id: string }>(
   rows: readonly T[],
   spoken: string,
   nameOf: (row: T) => string,
 ): readonly T[] => {
-  const wanted = spoken.trim().toLowerCase();
-  const exact = rows.filter((row) => nameOf(row).toLowerCase() === wanted);
+  const wanted = comparable(spoken);
 
-  return exact.length > 0
-    ? exact
-    : rows.filter((row) => nameOf(row).toLowerCase().includes(wanted));
+  if (wanted === '') {
+    return [];
+  }
+
+  const exact = rows.filter((row) => comparable(nameOf(row)) === wanted);
+
+  return exact.length > 0 ? exact : rows.filter((row) => comparable(nameOf(row)).includes(wanted));
+};
+
+/** "A, B or C", for a question that names the choices. */
+const listed = (names: readonly string[]): string =>
+  names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1] ?? ''}`;
+
+/**
+ * The questions to ask when a doctor or a service cannot be settled.
+ *
+ * THE CHOICES ARE NAMED. The first real calls (2026-11-23) all failed here: the clinic lists
+ * several services, the agent named none, and "What would you like to come in for?" gave the
+ * model nothing to work with, so it invented times instead. A question that lists the real
+ * options can be asked of the caller as it stands.
+ */
+type Asked = {
+  readonly none: (all: readonly string[]) => string;
+  readonly many: (matches: readonly string[]) => string;
+};
+
+const DOCTOR_ASK: Asked = {
+  none: (all) =>
+    `I could not find that doctor. Which doctor would you like to see: ${listed(all)}?`,
+  many: (matches) => `Which doctor would you like to see: ${listed(matches)}?`,
+};
+
+const SERVICE_ASK: Asked = {
+  none: (all) => `I could not find that treatment. Which is the visit for: ${listed(all)}?`,
+  many: (matches) => `Which is the visit for: ${listed(matches)}?`,
 };
 
 const resolveTarget = <T extends { readonly id: string }>(
   rows: readonly T[],
   nameOf: (row: T) => string,
   input: { readonly id?: string | undefined; readonly name?: string | undefined },
-  asked: { readonly none: string; readonly many: string },
+  asked: Asked,
 ): Resolved<T> => {
+  const all = rows.map(nameOf);
+
   if (input.id !== undefined) {
     const found = rows.find((row) => row.id === input.id);
-    return found === undefined ? { ok: false, ask: asked.none } : { ok: true, value: found };
+    return found === undefined ? { ok: false, ask: asked.none(all) } : { ok: true, value: found };
   }
 
-  if (input.name !== undefined) {
+  if (input.name !== undefined && input.name.trim() !== '') {
     const matches = byName(rows, input.name, nameOf);
 
     if (matches.length === 1 && matches[0] !== undefined) {
       return { ok: true, value: matches[0] };
     }
 
-    return { ok: false, ask: matches.length === 0 ? asked.none : asked.many };
+    return {
+      ok: false,
+      ask: matches.length === 0 ? asked.none(all) : asked.many(matches.map(nameOf)),
+    };
   }
 
   /**
@@ -147,7 +233,7 @@ const resolveTarget = <T extends { readonly id: string }>(
     return { ok: true, value: rows[0] };
   }
 
-  return { ok: false, ask: rows.length === 0 ? asked.none : asked.many };
+  return { ok: false, ask: rows.length === 0 ? asked.none(all) : asked.many(all) };
 };
 
 const minuteOfDay = (time: string): number => {
@@ -155,20 +241,78 @@ const minuteOfDay = (time: string): number => {
   return hours * 60 + minutes;
 };
 
-/** `09:00 to 13:00 and 14:00 to 18:00`, from however many segments a day has. */
-const spokenHours = (
-  segments: readonly { readonly opensAtMinute: number; readonly closesAtMinute: number }[],
-): string =>
-  segments
-    .map(
-      (segment) =>
-        `${formatMinuteOfDay(segment.opensAtMinute)} to ${formatMinuteOfDay(segment.closesAtMinute)}`,
-    )
+/** `9:00 AM to 1:00 PM and 2:00 PM to 6:00 PM`, from however many segments a day has. */
+type HoursSegment = { readonly opensAtMinute: number; readonly closesAtMinute: number };
+
+/**
+ * One day's hours, with every break named as CLOSED.
+ *
+ * "11:00 to 13:00 and 17:00 to 20:00" alone was read on a real call (2026-11-23) as open at
+ * 14:00. The gap is now said in words, so the model has nothing to infer.
+ */
+const spokenHours = (segments: readonly HoursSegment[]): string => {
+  const at = (minute: number): string => spokenTime(formatMinuteOfDay(minute));
+  const ordered = [...segments].sort((a, b) => a.opensAtMinute - b.opensAtMinute);
+  const open = ordered
+    .map((segment) => `${at(segment.opensAtMinute)} to ${at(segment.closesAtMinute)}`)
     .join(' and ');
+  const breaks = ordered
+    .slice(1)
+    .map(
+      (segment, index) =>
+        `${at(ordered[index]?.closesAtMinute ?? 0)} to ${at(segment.opensAtMinute)}`,
+    );
+
+  return breaks.length === 0 ? `open ${open}` : `open ${open}, closed ${breaks.join(' and ')}`;
+};
+
+const titleCase = (weekday: string): string =>
+  `${weekday.charAt(0)}${weekday.slice(1).toLowerCase()}`;
+
+/**
+ * A fee as it is said: "₹700", or "₹1,250.50". Stored in paise and divided only here.
+ *
+ * `null` is a price nobody has set, which is not the same as free, so it is said as such.
+ */
+const spokenFee = (priceMinor: number | null): string =>
+  priceMinor === null
+    ? 'fee not listed'
+    : new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: 'INR',
+        maximumFractionDigits: priceMinor % 100 === 0 ? 0 : 2,
+      }).format(priceMinor / 100);
+
+/**
+ * "Cardiac consultation (first visit), 15 minutes, ₹700; Heart check-up, 45 minutes, ₹3,000."
+ *
+ * WHY THE FEES ARE IN THE SENTENCE. Sarvam hands the model only the response fields its tool
+ * is configured to pass, and the pilot passes `message`. The fees used to live only in
+ * `data.services`, in paise, so the agent could not quote one, and a raw `70000` read aloud
+ * is ₹70,000. Everything the agent may say about a service is now in words, already in rupees.
+ */
+const spokenServices = (
+  services: readonly {
+    readonly name: string;
+    readonly durationMinutes: number;
+    readonly priceMinor: number | null;
+  }[],
+): string =>
+  services
+    .map(
+      (service) =>
+        `${service.name}, ${String(service.durationMinutes)} minutes, ${spokenFee(service.priceMinor)}`,
+    )
+    .join('; ');
+
+/** The clinic-local clock, "16:53", so the agent knows which of today's times have gone. */
+const clinicClock = (now: Date, timeZone: string): string =>
+  formatMinuteOfDay(zonedParts(now, timeZone).minuteOfDay);
 
 export const clinicInfo = async (
   identity: VoiceAgentIdentity,
   body: ClinicInfoBody,
+  now: Date = new Date(),
 ): Promise<ToolEnvelope<unknown>> => {
   const principal = voicePrincipal(identity);
   requirePermission('clinic_settings', 'read', principal);
@@ -206,9 +350,31 @@ export const clinicInfo = async (
       ? 'I do not have the clinic’s timings to hand. I can have somebody call you back with them.'
       : clinic.hours.length === 0
         ? 'The clinic has no opening times listed at the moment.'
-        : [...byWeekday.entries()]
-            .map(([weekday, segments]) => `${weekday.toLowerCase()}: ${spokenHours(segments)}`)
-            .join('; ');
+        : WEEKDAYS.map((weekday) => {
+            const segments = byWeekday.get(weekday);
+            return `${titleCase(weekday)}: ${
+              segments === undefined ? 'closed' : spokenHours(segments)
+            }`;
+          }).join('; ') + '.';
+
+    const servicesMessage =
+      clinic.services.length === 0
+        ? 'I do not have a list of services to hand.'
+        : `The clinic offers: ${spokenServices(clinic.services)}.`;
+
+    /**
+     * Everything a caller may ask that is not the hours: the services and fees, the address,
+     * and every question the clinic answered. The FAQs are said as the clinic wrote them; they
+     * are clinic information, never patient data.
+     */
+    const generalMessage = [
+      `This is ${clinic.name}.`,
+      clinic.services.length === 0 ? '' : servicesMessage,
+      address === '' ? '' : `The clinic is at ${address}.`,
+      ...clinic.faqs.map((faq) => `${faq.question.trim()} ${faq.answer.trim()}`),
+    ]
+      .filter((part) => part !== '')
+      .join(' ');
 
     const message =
       body.topic === 'address'
@@ -218,58 +384,197 @@ export const clinicInfo = async (
         : body.topic === 'hours'
           ? hoursMessage
           : body.topic === 'services'
-            ? clinic.services.length === 0
-              ? 'I do not have a list of services to hand.'
-              : `The clinic offers ${clinic.services.map((service) => service.name).join(', ')}.`
-            : `This is ${clinic.name}.`;
+            ? servicesMessage
+            : generalMessage;
 
-    return success(message, {
-      name: clinic.name,
-      timeZone: clinic.timezone,
-      address: address === '' ? null : address,
-      hoursCollected: clinic.hoursCollected,
-      hours: clinic.hours,
-      services: clinic.services,
-      faqs: clinic.faqs,
-    });
+    // The agent has no calendar or clock of its own: this is how it knows "today" and "now".
+    const today = clinicDayOf(now, clinic.timezone);
+    const clock = clinicClock(now, clinic.timezone);
+
+    return success(
+      `${message} Today is ${spokenDay(today)} and the time now is ${spokenTime(clock)}.`,
+      {
+        name: clinic.name,
+        timeZone: clinic.timezone,
+        today: { date: today, day: spokenDay(today), now: clock },
+        address: address === '' ? null : address,
+        hoursCollected: clinic.hoursCollected,
+        hours: clinic.hours,
+        services: clinic.services,
+        faqs: clinic.faqs,
+      },
+    );
   });
 };
 
 type PatientMatch =
   | { readonly kind: 'one'; readonly id: string }
-  | { readonly kind: 'none' }
+  /** `lineHasPatients`: the line has records, and the name matched none of them. */
+  | { readonly kind: 'none'; readonly lineHasPatients: boolean }
   | { readonly kind: 'several' };
 
+type LinePatient = { readonly id: string; readonly fullName: string };
+
+const firstWord = (name: string): string => comparable(name).split(' ')[0] ?? '';
+
 /**
- * Which patient this caller is.
+ * Which of one line's records the spoken name is.
  *
  * `several` is not an edge case: a family shares a number, and `patients.phone` is
  * deliberately not unique for that reason. The caller is asked for a name, and the name
  * narrows the same list rather than starting a new search.
+ *
+ * A FIRST NAME ALONE DOES NOT PICK ONE OF SEVERAL (2026-11-25). "Rohit" matched the record
+ * stored as exactly "Rohit" and hid the two stored as "Rohit <surname>" on the same line, which
+ * held the caller's bookings. When only a first name is said and more than one record on the
+ * line starts with it, the answer is `several`, never a guess.
  */
-const matchPatient = async (
-  db: TenantDb,
-  organisationId: string,
-  phone: string,
+const narrowPatients = (
+  rows: readonly LinePatient[],
   fullName: string | undefined,
-): Promise<PatientMatch> => {
-  const rows = await patientRepository.findByExactPhone(db, organisationId, phone);
+): PatientMatch => {
+  if (fullName !== undefined) {
+    const spoken = comparable(fullName).split(' ');
+    const sharing = rows.filter((row) => firstWord(row.fullName) === spoken[0]);
 
-  const narrowed = fullName === undefined ? rows : byName(rows, fullName, (row) => row.fullName);
+    if (spoken.length === 1 && sharing.length > 1) {
+      return { kind: 'several' };
+    }
+  }
+
+  const named = fullName === undefined ? rows : byName(rows, fullName, (row) => row.fullName);
+  // A surname the recogniser spelt another way is the same person, on this line only.
+  const narrowed =
+    fullName === undefined || named.length > 0
+      ? named
+      : rows.filter((row) => isSameSpokenName(fullName, row.fullName));
 
   if (narrowed.length === 1 && narrowed[0] !== undefined) {
     return { kind: 'one', id: narrowed[0].id };
   }
 
-  return narrowed.length === 0 ? { kind: 'none' } : { kind: 'several' };
+  return narrowed.length === 0
+    ? { kind: 'none', lineHasPatients: rows.length > 0 }
+    : { kind: 'several' };
 };
+
+/** Which patient this caller is, on their own line. */
+const matchPatient = async (
+  db: TenantDb,
+  organisationId: string,
+  phone: string,
+  fullName: string | undefined,
+): Promise<PatientMatch> =>
+  narrowPatients(await patientRepository.findByExactPhone(db, organisationId, phone), fullName);
+
+/**
+ * The upcoming appointments that still hold a slot.
+ *
+ * Bounded: a line with more than this many upcoming visits is asked which day, the same as
+ * one with two, so the bound changes no answer.
+ */
+const UPCOMING_LIMIT = 10;
+
+type Upcoming = {
+  readonly appointmentId: string;
+  readonly date: ClinicDay;
+  readonly day: string;
+  readonly time: string;
+  readonly spoken: string;
+};
+
+/** One upcoming booking on the line, with what is needed to act on it. Never sent as is. */
+type LineBooking = Upcoming & {
+  readonly patientId: string;
+  readonly doctorId: string;
+  readonly serviceId: string | null;
+};
+
+/**
+ * Every upcoming booking of every patient on one line, soonest first, in one query.
+ *
+ * WHY THE WHOLE LINE (D-025). A name is what speech recognition gets wrong ("Sahil Sochitra"
+ * for Sojitra) and a family's records share one number, so a booking is found by the number
+ * and picked by its DAY AND TIME, which a caller says and a recogniser hears reliably.
+ */
+const lineBookings = async (
+  db: TenantDb,
+  organisationId: string,
+  patientIds: readonly string[],
+  now: Date,
+): Promise<readonly LineBooking[]> => {
+  if (patientIds.length === 0) {
+    return [];
+  }
+
+  const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
+  const rows = await appointmentRepository.list(db, {
+    organisationId,
+    patientIds,
+    from: now,
+    status: ['SCHEDULED', 'CONFIRMED'],
+    take: UPCOMING_LIMIT,
+  });
+
+  return rows.map((row) => {
+    const date = clinicDayOf(row.startAt, timeZone);
+    const time = clinicClock(row.startAt, timeZone);
+    return {
+      appointmentId: row.id,
+      date,
+      day: spokenDay(date),
+      time,
+      spoken: spokenTime(time),
+      patientId: row.patientId,
+      doctorId: row.doctorId,
+      serviceId: row.serviceId,
+    };
+  });
+};
+
+/** What the agent is handed: the day and the time, never whose booking it is. */
+const asUpcoming = (rows: readonly LineBooking[]): readonly Upcoming[] =>
+  rows.map(({ appointmentId, date, day, time, spoken }) => ({
+    appointmentId,
+    date,
+    day,
+    time,
+    spoken,
+  }));
+
+/** "on Thursday 26 November at 11:00 AM and on Friday 27 November at 5:30 PM". */
+const spokenWhen = (rows: readonly Upcoming[]): string => {
+  const each = rows.map((row) => `on ${row.day} at ${row.spoken}`);
+  return each.length <= 1
+    ? (each[0] ?? '')
+    : `${each.slice(0, -1).join(', ')} and ${each.at(-1) ?? ''}`;
+};
+
+/** The caller's own bookings read back, or that there are none. */
+const spokenUpcoming = (upcoming: readonly Upcoming[]): string => {
+  if (upcoming.length === 0) {
+    return 'I cannot see an upcoming appointment on this number.';
+  }
+
+  return upcoming.length === 1
+    ? `I can see an appointment ${spokenWhen(upcoming)}.`
+    : `I can see appointments ${spokenWhen(upcoming)}.`;
+};
+
+/** The line's bookings read back when the name did not settle whose they are (D-025). */
+const spokenLineBookings = (bookings: readonly Upcoming[]): string =>
+  bookings.length === 1
+    ? `I can see an appointment on this number ${spokenWhen(bookings)}. Is that the one you are calling about?`
+    : `I can see appointments on this number ${spokenWhen(bookings)}. Which one are you calling about?`;
 
 export const lookupPatient = async (
   identity: VoiceAgentIdentity,
   body: LookupPatientBody,
+  now: Date = new Date(),
 ): Promise<ToolEnvelope<unknown>> => {
   const principal = voicePrincipal(identity);
   requirePermission('patients', 'read', principal);
+  requirePermission('appointments', 'read', principal);
   const organisationId = organisationInScope(principal, undefined);
 
   const line = callerLine(body.callerNumber);
@@ -280,7 +585,15 @@ export const lookupPatient = async (
   }
 
   return withOrganisationScope(principal, organisationId, 'voice.lookup-patient', async (db) => {
-    const match = await matchPatient(db, organisationId, line, body.fullName);
+    const rows = await patientRepository.findByExactPhone(db, organisationId, line);
+    const match = narrowPatients(rows, body.fullName);
+    const bookings = await lineBookings(
+      db,
+      organisationId,
+      rows.map((row) => row.id),
+      now,
+    );
+    const theirs = match.kind === 'one' ? bookings.filter((b) => b.patientId === match.id) : [];
 
     /**
      * Audited as a read of patient data, because that is what it is: somebody rang and the
@@ -289,12 +602,35 @@ export const lookupPatient = async (
     await recordRead(db, 'patient', match.kind === 'one' ? match.id : undefined, {
       via: 'voice',
       outcome: match.kind,
+      upcomingAppointments: theirs.length,
+      lineAppointments: bookings.length,
     });
 
+    if (theirs.length > 0) {
+      // Found, and the stored name is neither said nor handed to the agent to say.
+      return success(`Thank you. ${spokenUpcoming(theirs)}`, {
+        found: true,
+        needsName: false,
+        upcoming: asUpcoming(theirs),
+      });
+    }
+
+    if (bookings.length > 0) {
+      /**
+       * The name settled nothing, or settled a record with nothing booked, while the line has
+       * bookings (D-025). Their days and times are read back, NEVER the names: a family
+       * shares the phone, and whoever holds it is usually calling about one of them.
+       */
+      return success(`Thank you. ${spokenLineBookings(bookings)}`, {
+        found: match.kind === 'one',
+        needsName: false,
+        onThisNumber: true,
+        upcoming: asUpcoming(bookings),
+      });
+    }
+
     if (match.kind === 'several') {
-      // Deliberately does NOT list the names. Several records on one number is usually a
-      // family, and reading their names out to whoever is holding the phone is a
-      // disclosure the clinic never agreed to.
+      // Deliberately does NOT list the names, for the same reason.
       return success('Could I take the full name of the patient, please?', {
         found: false,
         needsName: true,
@@ -308,14 +644,82 @@ export const lookupPatient = async (
         : success('Thank you.', { found: false, needsName: false });
     }
 
-    // Found, and the stored name is neither said nor handed to the agent to say.
-    return success('Thank you, I can help you with that.', { found: true, needsName: false });
+    return success(`Thank you. ${spokenUpcoming([])}`, {
+      found: true,
+      needsName: false,
+      upcoming: [],
+    });
   });
 };
+
+/**
+ * The day the agent sent, resolved, or a logged refusal naming what could not be read.
+ *
+ * THE VALUE IS LOGGED, and that is deliberate: it is a day the agent wrote, never a name, a
+ * number or a date of birth, and without it the first failed calls (2026-11-23) could only be
+ * diagnosed as "the date was refused". It is capped by the schema at 40 characters.
+ */
+const UNREADABLE_DAY =
+  'Which day would you like? You can say today, tomorrow, a day of the week, or a date.';
+
+const readDay = (value: string, today: ClinicDay): ClinicDay | undefined => {
+  const day = resolveSpokenDay(value, today);
+
+  if (day === undefined) {
+    logger.warn({ unreadableDay: value, today }, 'voice tool could not read the day');
+  }
+
+  return day;
+};
+
+type OfferedSlot = { readonly startAt: string; readonly endAt: string; readonly label: string };
+
+/**
+ * The day's free slots as spoken stretches: "between 11:00 AM and 12:45 PM", or "at 5:00 PM".
+ *
+ * NOT THE FIRST THREE SLOTS. The first real call (2026-11-23) heard three times and "and
+ * more", and the agent told the caller nothing else was free. Every stretch is named, so the
+ * whole day is in the sentence. A stretch breaks where one slot does not reach the next
+ * (a break, or a booked slot), and it names the last START time, which is what can be booked.
+ */
+const freeStretches = (slots: readonly OfferedSlot[]): readonly string[] => {
+  const stretches: { first: OfferedSlot; last: OfferedSlot }[] = [];
+
+  for (const slot of slots) {
+    const current = stretches.at(-1);
+
+    if (current !== undefined && Date.parse(slot.startAt) <= Date.parse(current.last.endAt)) {
+      current.last = slot;
+    } else {
+      stretches.push({ first: slot, last: slot });
+    }
+  }
+
+  return stretches.map(({ first, last }) =>
+    first === last
+      ? `at ${spokenTime(first.label)}`
+      : `between ${spokenTime(first.label)} and ${spokenTime(last.label)}`,
+  );
+};
+
+/**
+ * The slots as the agent is handed them: the clinic-local label it sends back to `book`, and
+ * the same time as it should be said. Nothing else.
+ *
+ * NO UTC INSTANTS AND NO IDS. The engine's slots carry `startAt` and `endAt` in UTC, and on
+ * 2026-11-24 the agent read `11:30Z` and `14:00Z` beside the 17:00 and 19:30 labels and
+ * offered the caller "11 AM and 2 PM", a time in the clinic's break. A field the agent must
+ * not use is a field it will eventually use, so it is not sent.
+ */
+const agentSlots = (
+  slots: readonly OfferedSlot[],
+): readonly { readonly label: string; readonly spoken: string }[] =>
+  slots.map((slot) => ({ label: slot.label, spoken: spokenTime(slot.label) }));
 
 export const checkAvailability = async (
   identity: VoiceAgentIdentity,
   body: CheckAvailabilityBody,
+  now: Date = new Date(),
 ): Promise<ToolEnvelope<unknown>> => {
   const principal = voicePrincipal(identity);
   requirePermission('appointments', 'read', principal);
@@ -327,43 +731,91 @@ export const checkAvailability = async (
     'voice.resolve-targets',
     async (db) => {
       const targets = await repository.resolvableTargets(db, organisationId);
+      const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
 
       return {
+        day: readDay(body.date, clinicDayOf(now, timeZone)),
+        today: clinicDayOf(now, timeZone),
+        clock: clinicClock(now, timeZone),
         doctor: resolveTarget(
           targets.doctors,
           (row) => row.fullName,
           { id: body.doctorId, name: body.doctorName },
-          {
-            none: 'I could not find that doctor. Which doctor would you like to see?',
-            many: 'Which doctor would you like to see?',
-          },
+          DOCTOR_ASK,
         ),
         service: resolveTarget(
           targets.services,
           (row) => row.name,
           { id: body.serviceId, name: body.serviceName },
-          {
-            none: 'I could not find that treatment. What would you like to come in for?',
-            many: 'What would you like to come in for?',
-          },
+          SERVICE_ASK,
         ),
       };
     },
   );
 
-  if (!chosen.doctor.ok) {
-    return refusal(chosen.doctor.ask);
+  const unresolved = !chosen.doctor.ok
+    ? { about: 'doctor' as const, ask: chosen.doctor.ask }
+    : !chosen.service.ok
+      ? { about: 'service' as const, ask: chosen.service.ask }
+      : chosen.day === undefined
+        ? { about: 'day' as const, ask: UNREADABLE_DAY }
+        : undefined;
+
+  if (
+    unresolved !== undefined ||
+    !chosen.doctor.ok ||
+    !chosen.service.ok ||
+    chosen.day === undefined
+  ) {
+    const ask = unresolved?.ask ?? UNREADABLE_DAY;
+
+    // Names of treatments and spellings of days, never a caller's details.
+    logger.info(
+      {
+        unresolved: unresolved?.about ?? 'day',
+        requestedDay: body.date,
+        requestedService: body.serviceName ?? body.serviceId ?? null,
+        today: chosen.today,
+        clock: chosen.clock,
+      },
+      'voice availability could not be checked',
+    );
+
+    // The agent has no calendar: even a refusal tells it what day it is.
+    return refusal(
+      `${ask} (Today is ${spokenDay(chosen.today)}, and the time now is ${spokenTime(chosen.clock)}.)`,
+    );
   }
 
-  if (!chosen.service.ok) {
-    return refusal(chosen.service.ask);
-  }
+  const result = await appointments.availability(
+    principal,
+    undefined,
+    {
+      doctorId: chosen.doctor.value.id,
+      serviceId: chosen.service.value.id,
+      date: chosen.day,
+    },
+    now,
+  );
+  const on = spokenDay(chosen.day);
+  const isToday = chosen.day === chosen.today;
+  const when = isToday ? `Today, ${on}, at ${spokenTime(chosen.clock)},` : `On ${on}`;
 
-  const result = await appointments.availability(principal, undefined, {
-    doctorId: chosen.doctor.value.id,
-    serviceId: chosen.service.value.id,
-    date: body.date,
-  });
+  // Dates and counts only: what was asked and what was found, so a call can be diagnosed.
+  logger.info(
+    {
+      requestedDay: body.date,
+      requestedService: body.serviceName ?? body.serviceId ?? null,
+      resolvedDay: chosen.day,
+      today: chosen.today,
+      clock: chosen.clock,
+      reason: result.reason,
+      slotCount: result.slots.length,
+      firstSlot: result.slots[0]?.label ?? null,
+      lastSlot: result.slots.at(-1)?.label ?? null,
+    },
+    'voice availability answered',
+  );
 
   if (result.slots.length === 0) {
     /**
@@ -385,22 +837,51 @@ export const checkAvailability = async (
                 ? 'That is further ahead than the clinic books. Could we look at something sooner?'
                 : 'There is nothing free that day. Would another day suit you?';
 
-    return success(message, { date: body.date, slots: [], reason: result.reason });
+    const emptyToday =
+      isToday && result.reason === 'FULLY_BOOKED'
+        ? `Nothing is free for the rest of today, ${on}. Would another day suit you?`
+        : undefined;
+
+    return success(emptyToday ?? `${on}: ${message}`, {
+      date: chosen.day,
+      day: on,
+      today: chosen.today,
+      now: chosen.clock,
+      slots: [],
+      reason: result.reason,
+    });
   }
 
-  const spoken = result.slots.slice(0, 3).map((slot) => slot.label);
-
   return success(
-    `There is ${spoken.join(', ')}${result.slots.length > spoken.length ? ' and more' : ''} on that day. Which would you like?`,
+    `${when} there are free times ${freeStretches(result.slots).join(', and ')}. Offer only these. Which time would you like?`,
     {
       date: result.date,
-      timeZone: result.timeZone,
-      doctorId: chosen.doctor.value.id,
-      serviceId: chosen.service.value.id,
-      slots: result.slots,
+      day: on,
+      today: chosen.today,
+      now: chosen.clock,
+      slots: agentSlots(result.slots),
       reason: null,
     },
   );
+};
+
+/**
+ * A refused time, answered with the times that ARE free that day.
+ *
+ * A bare "that time is not available" left the agent to invent the next offer, and on
+ * 2026-11-24 it then told the caller the move had been made. The refusal now carries the
+ * day's real free times, so the next thing the agent says can come from the clinic's diary.
+ */
+const stillFree = async (
+  identity: VoiceAgentIdentity,
+  error: SlotUnavailableError,
+  target: CheckAvailabilityBody,
+  now: Date,
+): Promise<ToolEnvelope<never>> => {
+  const refused = error.detail ?? 'That time is not available.';
+  const offered = await checkAvailability(identity, target, now);
+
+  return refusal(offered.ok ? `${refused} ${offered.message}` : refused);
 };
 
 /**
@@ -427,26 +908,36 @@ export const book = async (
   identity: VoiceAgentIdentity,
   body: BookBody,
   header: string | undefined,
+  now: Date = new Date(),
 ): Promise<ToolEnvelope<unknown>> => {
   const principal = voicePrincipal(identity);
   requirePermission('appointments', 'write', principal);
   const organisationId = organisationInScope(principal, undefined);
 
   const line = callerLine(body.callerNumber);
+  const spoken = body.phone === undefined ? undefined : callerPhone(body.phone);
+
+  if (spoken === null) {
+    return refusal('I could not make out that number. Could you say it again, digit by digit?');
+  }
+
   /**
-   * The number a NEW patient's record is made with: their own line when we can see it,
-   * otherwise one they spoke, so a withheld line does not cost them the appointment. The
-   * spoken one is never searched, so it cannot reach anybody else's record.
+   * The number a NEW patient's record is FOUND by: their own line when we can see it,
+   * otherwise one they spoke, so a withheld line does not cost them the appointment.
    */
-  const contact = line ?? (body.phone === undefined ? null : callerPhone(body.phone));
+  const contact = line ?? spoken ?? null;
 
   if (contact === null) {
-    return refusal(
-      body.phone === undefined
-        ? 'Could I take a number the clinic can reach you on?'
-        : 'I could not make out that number. Could you say it again, digit by digit?',
-    );
+    return refusal('Could I take a number the clinic can reach you on?');
   }
+
+  /**
+   * A different number the caller gave, kept as the record's CONTACT number: the clinic can
+   * ring the patient on it, and it is never searched, so it cannot reach anybody else's
+   * record. A son booking for his father finds the booking from his own line, and the clinic
+   * reaches the father on his.
+   */
+  const contactPhone = line !== null && spoken !== undefined && spoken !== line ? spoken : null;
 
   const key = idempotencyKey(body, header);
 
@@ -464,6 +955,17 @@ export const book = async (
     organisationId,
     'voice.book',
     async (db) => {
+      const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
+      const spokenStart = (startAt: string | Date): string =>
+        spokenDay(clinicDayOf(new Date(startAt), timeZone));
+
+      // Read before anything is created, so an unreadable day leaves no patient record behind.
+      const day = readDay(body.date, clinicDayOf(now, timeZone));
+
+      if (day === undefined) {
+        return { ok: false as const, ask: UNREADABLE_DAY };
+      }
+
       /**
        * A replay is answered before anything is created. Without this a retried booking from a
        * line we cannot see would make a new record and only then discover the booking exists.
@@ -474,6 +976,7 @@ export const book = async (
         if (replay !== null) {
           return {
             ok: true as const,
+            on: spokenStart(replay.startAt),
             booking: {
               appointmentId: replay.id,
               startAt: replay.startAt.toISOString(),
@@ -489,19 +992,13 @@ export const book = async (
         targets.doctors,
         (row) => row.fullName,
         { id: body.doctorId, name: body.doctorName },
-        {
-          none: 'I could not find that doctor. Which doctor would you like to see?',
-          many: 'Which doctor would you like to see?',
-        },
+        DOCTOR_ASK,
       );
       const service = resolveTarget(
         targets.services,
         (row) => row.name,
         { id: body.serviceId, name: body.serviceName },
-        {
-          none: 'I could not find that treatment. What would you like to come in for?',
-          many: 'What would you like to come in for?',
-        },
+        SERVICE_ASK,
       );
 
       if (!doctor.ok) {
@@ -514,7 +1011,7 @@ export const book = async (
 
       const patient =
         line === null
-          ? ({ kind: 'none' } as const)
+          ? ({ kind: 'none', lineHasPatients: false } as const)
           : await matchPatient(db, organisationId, line, body.fullName);
 
       if (patient.kind === 'several') {
@@ -523,6 +1020,16 @@ export const book = async (
 
       if (patient.kind === 'none' && body.fullName === undefined) {
         return { ok: false as const, ask: 'Could I take the patient’s full name, please?' };
+      }
+
+      /**
+       * ASKED, NOT ASSUMED. The line has patients and the name matched none of them: a family
+       * member, or the same person whose name was heard differently. Creating a record on a
+       * guess made one caller three patients (2026-11-24). The stored names are not said:
+       * whoever holds the phone may not be any of them.
+       */
+      if (patient.kind === 'none' && patient.lineHasPatients && body.newPatient !== true) {
+        return { ok: false as const, ask: NEW_OR_REGISTERED };
       }
 
       /**
@@ -537,13 +1044,13 @@ export const book = async (
               await patients.createWithin(db, principal, organisationId, {
                 fullName: body.fullName ?? '',
                 phone: contact,
+                contactPhone,
                 dateOfBirth: null,
                 notes: null,
               })
             ).patientId;
 
-      const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
-      const startAt = zonedTimeToUtc(body.date, minuteOfDay(body.time), timeZone);
+      const startAt = zonedTimeToUtc(day, minuteOfDay(body.time), timeZone);
 
       const booking = await appointments.bookWithin(
         db,
@@ -558,18 +1065,37 @@ export const book = async (
         { source: SOURCE, idempotencyKey: key },
       );
 
-      return { ok: true as const, booking };
+      return { ok: true as const, on: spokenDay(day), booking };
     },
-  );
+  ).catch((error: unknown) => {
+    if (error instanceof SlotUnavailableError) {
+      return { ok: false as const, slotUnavailable: error };
+    }
+
+    throw error;
+  });
 
   if (!outcome.ok) {
-    return refusal(outcome.ask);
+    return 'slotUnavailable' in outcome
+      ? stillFree(
+          identity,
+          outcome.slotUnavailable,
+          {
+            date: body.date,
+            doctorId: body.doctorId,
+            doctorName: body.doctorName,
+            serviceId: body.serviceId,
+            serviceName: body.serviceName,
+          },
+          now,
+        )
+      : refusal(outcome.ask);
   }
 
-  const { booking } = outcome;
+  const { booking, on } = outcome;
 
   return success(
-    `That is booked for ${body.time} on ${body.date}. ${
+    `The appointment is booked for ${on} at ${spokenTime(body.time)}. ${
       booking.replayed ? 'That was already booked, so nothing has changed.' : ''
     }`.trim(),
     {
@@ -577,27 +1103,30 @@ export const book = async (
       startAt: booking.startAt,
       endAt: booking.endAt,
       replayed: booking.replayed,
+      day: on,
     },
   );
 };
 
-/**
- * The caller's own upcoming appointments that still hold a slot.
- *
- * Bounded: a patient with more than this many upcoming visits is asked which day, the same as
- * one with two, so the bound changes no answer.
- */
-const UPCOMING_LIMIT = 10;
-
 type Located =
-  | { readonly ok: true; readonly appointmentId: string }
+  | {
+      readonly ok: true;
+      readonly appointmentId: string;
+      readonly doctorId: string;
+      readonly serviceId: string | null;
+    }
   | { readonly ok: false; readonly ask: string };
 
 /**
- * Which appointment a reschedule or cancel acts on: one belonging to the CALLER'S OWN LINE.
+ * Which appointment a reschedule or cancel acts on: one booked on the CALLER'S OWN LINE.
  *
- * No line, a line with no record, or an `appointmentId` that is not one of that line's
- * upcoming appointments are all the same answer, a call back. Saying which would tell a
+ * PICKED BY ITS DAY, NOT BY A NAME (D-025). The agent cannot see ids, so it names the booking
+ * the way the caller does: `currentDate`, and `currentTime` when two fall on one day. The
+ * name only breaks a tie the day leaves. Nothing is acted on unless exactly one booking is
+ * left; otherwise the caller is asked, with the line's days and times read back.
+ *
+ * No line, or a line with nothing booked, or an `appointmentId` that is not one of that line's
+ * upcoming appointments, are all the same answer, a call back. Saying which would tell a
  * caller something about a record they have not shown they own.
  */
 const locateAppointment = async (
@@ -606,6 +1135,8 @@ const locateAppointment = async (
     readonly callerNumber?: string | undefined;
     readonly appointmentId?: string | undefined;
     readonly fullName?: string | undefined;
+    readonly currentDate?: string | undefined;
+    readonly currentTime?: string | undefined;
   },
   now: Date,
 ): Promise<Located> => {
@@ -623,40 +1154,67 @@ const locateAppointment = async (
     organisationId,
     'voice.locate-appointment',
     async (db): Promise<Located> => {
-      const patient = await matchPatient(db, organisationId, line, body.fullName);
+      const rows = await patientRepository.findByExactPhone(db, organisationId, line);
+      const bookings = await lineBookings(
+        db,
+        organisationId,
+        rows.map((row) => row.id),
+        now,
+      );
 
-      if (patient.kind === 'several') {
-        return { ok: false, ask: 'Could I take the full name of the patient, please?' };
-      }
-
-      if (patient.kind === 'none') {
+      if (bookings.length === 0) {
         return { ok: false, ask: CALL_BACK };
       }
 
-      const upcoming = await appointmentRepository.list(db, {
-        organisationId,
-        patientId: patient.id,
-        from: now,
-        status: ['SCHEDULED', 'CONFIRMED'],
-        take: UPCOMING_LIMIT,
+      const found = (row: LineBooking): Located => ({
+        ok: true,
+        appointmentId: row.appointmentId,
+        doctorId: row.doctorId,
+        serviceId: row.serviceId,
       });
 
       if (body.appointmentId !== undefined) {
-        return upcoming.some((row) => row.id === body.appointmentId)
-          ? { ok: true, appointmentId: body.appointmentId }
-          : { ok: false, ask: CALL_BACK };
+        const chosen = bookings.find((row) => row.appointmentId === body.appointmentId);
+        return chosen === undefined ? { ok: false, ask: CALL_BACK } : found(chosen);
       }
 
-      if (upcoming.length === 1 && upcoming[0] !== undefined) {
-        return { ok: true, appointmentId: upcoming[0].id };
-      }
+      let pool = bookings;
 
-      return upcoming.length === 0
-        ? { ok: false, ask: CALL_BACK }
-        : {
+      if (body.currentDate !== undefined) {
+        const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
+        const day = readDay(body.currentDate, clinicDayOf(now, timeZone));
+        const onDay = day === undefined ? [] : pool.filter((row) => row.date === day);
+
+        if (onDay.length === 0) {
+          const said = day === undefined ? 'on that day' : `on ${spokenDay(day)}`;
+          return {
             ok: false,
-            ask: 'There is more than one appointment booked. Which day were you calling about?',
+            ask: `I cannot see an appointment on this number ${said}. ${spokenLineBookings(bookings)}`,
           };
+        }
+
+        pool = onDay;
+      }
+
+      if (body.currentTime !== undefined && pool.length > 1) {
+        const atTime = pool.filter((row) => row.time === body.currentTime);
+        pool = atTime.length > 0 ? atTime : pool;
+      }
+
+      if (pool.length > 1 && body.fullName !== undefined) {
+        const match = narrowPatients(rows, body.fullName);
+        const named = match.kind === 'one' ? pool.filter((row) => row.patientId === match.id) : [];
+        pool = named.length > 0 ? named : pool;
+      }
+
+      if (pool.length === 1 && pool[0] !== undefined) {
+        return found(pool[0]);
+      }
+
+      return {
+        ok: false,
+        ask: `There is more than one appointment on this number, ${spokenWhen(pool)}. Which one should I change?`,
+      };
     },
   );
 };
@@ -683,18 +1241,39 @@ export const reschedule = async (
     (db) => appointmentRepository.organisationTimeZone(db, organisationId),
   );
 
-  const startAt = zonedTimeToUtc(body.date, minuteOfDay(body.time), timeZone);
+  const day = readDay(body.date, clinicDayOf(now, timeZone));
 
-  const result = await appointments.reschedule(
-    principal,
-    undefined,
-    located.appointmentId,
-    { startAt: startAt.toISOString(), reason: 'Moved by the voice agent' },
-    now,
-    { actorSource: SOURCE },
-  );
+  if (day === undefined) {
+    return refusal(UNREADABLE_DAY);
+  }
 
-  return success(`That is moved to ${body.time} on ${body.date}.`, {
+  const startAt = zonedTimeToUtc(day, minuteOfDay(body.time), timeZone);
+
+  let result: Awaited<ReturnType<typeof appointments.reschedule>>;
+
+  try {
+    result = await appointments.reschedule(
+      principal,
+      undefined,
+      located.appointmentId,
+      { startAt: startAt.toISOString(), reason: 'Moved by the voice agent' },
+      now,
+      { actorSource: SOURCE },
+    );
+  } catch (error) {
+    if (error instanceof SlotUnavailableError && located.serviceId !== null) {
+      return stillFree(
+        identity,
+        error,
+        { date: body.date, doctorId: located.doctorId, serviceId: located.serviceId },
+        now,
+      );
+    }
+
+    throw error;
+  }
+
+  return success(`The appointment is moved to ${spokenDay(day)} at ${spokenTime(body.time)}.`, {
     appointmentId: result.appointmentId,
     startAt: result.startAt,
     endAt: result.endAt,

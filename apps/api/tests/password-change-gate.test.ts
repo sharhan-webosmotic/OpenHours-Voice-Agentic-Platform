@@ -293,6 +293,22 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
       registered: `${appointments}/:appointmentId/status`,
       path: () => `${appointments}/${appointmentId()}/status`,
     },
+    // Closing a visit (D-024): a temporary password records no prescription and reads none.
+    {
+      method: 'post',
+      registered: `${appointments}/:appointmentId/prescription`,
+      path: () => `${appointments}/${appointmentId()}/prescription`,
+    },
+    {
+      method: 'post',
+      registered: `${appointments}/:appointmentId/visit`,
+      path: () => `${appointments}/${appointmentId()}/visit`,
+    },
+    {
+      method: 'get',
+      registered: '/api/v1/prescriptions/:prescriptionId/file-url',
+      path: () => `/api/v1/prescriptions/${appointmentId()}/file-url`,
+    },
     {
       method: 'get',
       registered: '/api/v1/analytics/overview',

@@ -77,6 +77,25 @@ describe('parsing the inbound call-finished webhook', () => {
     expect(event.transcript).toEqual([]);
   });
 
+  it('reads the echoed objects sent as null, as the first real call sent metadata', () => {
+    const event = sarvamProvider.parseWebhook({
+      ...inboundCallFinished,
+      metadata: null,
+      final_agent_variables: null,
+      output_agent_variables: null,
+    });
+
+    expect(event.externalCallId).toBe('20261102/int_fixture_0001');
+  });
+
+  it('names the expected type of a refused field, and never its value', () => {
+    const attempt = () =>
+      sarvamProvider.parseWebhook({ ...inboundCallFinished, metadata: 'clinic +919876500001' });
+
+    expect(attempt).toThrow('metadata (expected record)');
+    expect(attempt).not.toThrow(/919876500001/);
+  });
+
   it('refuses a payload with no interaction id, naming no field values', () => {
     const attempt = () => sarvamProvider.parseWebhook({ user_phone_number: '+919876500001' });
 

@@ -12,7 +12,12 @@ import {
   type CreateAppointmentInput,
   type RescheduleAppointmentInput,
 } from '@clinicai/shared';
-import { ConflictError, NotFoundError, ValidationError } from '../../common/errors.js';
+import {
+  ConflictError,
+  NotFoundError,
+  SlotUnavailableError,
+  ValidationError,
+} from '../../common/errors.js';
 import { organisationInScope } from '../../common/organisation-scope.js';
 import {
   MATCHES_NO_DOCTOR,
@@ -88,6 +93,18 @@ export type AppointmentView = {
   readonly rescheduledFromId: string | null;
   /** PHI. Null for a platform role's masked read, as the patient's name is. */
   readonly notes: string | null;
+  /** The prescription the visit was closed with (D-024). Null until then, and when masked. */
+  readonly prescription: {
+    readonly id: string;
+    readonly issuedAt: string | null;
+    readonly contentType: string | null;
+  } | null;
+  /** The visit's open follow-up. Its note is PHI, so the whole of it is null when masked. */
+  readonly followUp: {
+    readonly id: string;
+    readonly dueAt: string;
+    readonly notes: string | null;
+  } | null;
   readonly createdAt: string;
 };
 
@@ -104,6 +121,22 @@ const toView = (row: repository.AppointmentListRow): AppointmentView => ({
   cancellationReason: row.cancellationReason,
   rescheduledFromId: row.rescheduledFromId,
   notes: row.notes,
+  prescription:
+    row.prescriptions[0] === undefined
+      ? null
+      : {
+          id: row.prescriptions[0].id,
+          issuedAt: row.prescriptions[0].issuedAt?.toISOString() ?? null,
+          contentType: row.prescriptions[0].fileContentType,
+        },
+  followUp:
+    row.followUps[0] === undefined
+      ? null
+      : {
+          id: row.followUps[0].id,
+          dueAt: row.followUps[0].dueAt.toISOString(),
+          notes: row.followUps[0].notes,
+        },
   createdAt: row.createdAt.toISOString(),
 });
 
@@ -123,9 +156,12 @@ const maskView = (view: AppointmentView): AppointmentView => ({
    * can see the shape of a clinic's day without seeing who is in it.
    */
   notes: null,
+  // Clinical records: a platform role has no grant to prescriptions or follow-ups at all.
+  prescription: null,
+  followUp: null,
 });
 
-const doctorScope = async (
+export const doctorScope = async (
   db: TenantDb,
   organisationId: string,
   principal: Principal,
@@ -311,7 +347,7 @@ const assertSlotIsOfferable = async (
      * hours" is useful and "validation failed" is not. None of these messages contains
      * anything about a patient, which is what lets them be spoken and logged.
      */
-    throw new ConflictError(
+    throw new SlotUnavailableError(
       `slot ${input.startAt.toISOString()} is not offerable for doctor ${input.doctorId}`,
       SLOT_REFUSALS[result.reason ?? 'FULLY_BOOKED'],
     );
@@ -452,7 +488,7 @@ export const bookWithin = async (
        * working: the alternative, a check that was somehow trusted, is a clinic with two
        * patients in one chair.
        */
-      throw new ConflictError(
+      throw new SlotUnavailableError(
         `slot ${startAt.toISOString()} was taken concurrently for doctor ${input.doctorId}`,
         'That time was just taken by another booking. Please choose another.',
       );
@@ -594,7 +630,7 @@ const rescheduleWithin = async (
     };
   } catch (error) {
     if (repository.isSlotTakenError(error)) {
-      throw new ConflictError(
+      throw new SlotUnavailableError(
         `slot ${startAt.toISOString()} was taken concurrently during a reschedule`,
         'That time was just taken by another booking. Please choose another.',
       );
@@ -661,7 +697,7 @@ const cancelWithin = async (
   });
 };
 
-const changeStatusWithin = async (
+export const changeStatusWithin = async (
   db: TenantDb,
   principal: Principal,
   organisationId: string,
@@ -1047,6 +1083,18 @@ export const changeStatus = async (
 ): Promise<void> => {
   requirePermission('appointments', 'write', principal);
   const organisationId = organisationInScope(principal, requestedOrganisationId);
+
+  /**
+   * D-024: a visit is closed WITH its prescription, through "Mark as visited". Accepting
+   * COMPLETED here would be the way round it, so it is refused with where to go instead.
+   */
+  if (to === 'COMPLETED') {
+    throw new ValidationError(
+      `appointment ${appointmentId} completed without the visit endpoint`,
+      'A visit is marked done with its prescription. Use Mark as visited.',
+      [{ field: 'body.status', message: 'use the visit endpoint to complete a visit' }],
+    );
+  }
 
   await withOrganisationScope(principal, organisationId, 'appointments.status', (db) =>
     changeStatusWithin(db, principal, organisationId, appointmentId, to, now ?? new Date()),

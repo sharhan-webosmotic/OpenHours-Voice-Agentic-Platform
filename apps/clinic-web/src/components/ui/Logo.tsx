@@ -1,18 +1,43 @@
 import { cn } from './cn';
 
 /**
- * The ClinicAI mark and wordmark, as the dashboard design draws them.
+ * The ClinicAI mark and wordmark (the 2026-11-25 redesign).
  *
- * ─── THE MEASUREMENTS ARE THE EXPORT'S ─────────────────────────────────────────
+ * THE MARK is a heart with a pulse running through it: the clinic, and the voice that answers
+ * its telephone. It sits on the application's brand gradient (`--ca-gradient-brand`), which
+ * each application defines for itself, so the console's mark is its own colours with no second
+ * asset and no `app` prop. The glyph is white and drawn with strokes only, so it holds at the
+ * 36px the sidebar uses and at a favicon's 16px.
  *
- * A 34px tile at the control radius, filled with the accent and lifted by a shadow tinted with
- * the accent rather than with black, then the wordmark at 19px bold with -0.5px tracking.
- * From `ClinicFlow Interactive Prototype/src/DashboardDesign.tsx`, node `1:6`.
- *
- * The mark draws from `currentColor` and the wrapper sets `text-accent`, so the logo takes
- * the accent of whichever application renders it with no per-app asset and no `app` prop.
- * That is the whole of "only the accent colour and the logo differ".
+ * THE WORDMARK sets "AI" in the accent, which is the one place the product's name carries the
+ * application colour.
  */
+export const LogoMark = ({ className }: { readonly className?: string | undefined }) => (
+  <span
+    className={cn(
+      'grid size-9 shrink-0 place-items-center rounded-[11px] bg-[image:var(--ca-gradient-brand)] shadow-accent-strong',
+      className,
+    )}
+  >
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">
+      <path
+        d="M12 20s-7.5-4.6-7.5-10.1A4.15 4.15 0 0 1 12 7.6a4.15 4.15 0 0 1 7.5 2.3C19.5 15.4 12 20 12 20Z"
+        stroke="#fff"
+        strokeOpacity="0.55"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3.5 12.5h4l1.6-3.2 2.6 6.2 2.1-4.5 1.2 1.5h5.5"
+        stroke="#fff"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </span>
+);
+
 export const Logo = ({
   subtitle,
   className,
@@ -20,21 +45,17 @@ export const Logo = ({
   readonly subtitle?: string | undefined;
   readonly className?: string | undefined;
 }) => (
-  <span className={cn('inline-flex items-center gap-[11px] text-accent', className)}>
-    <span className="grid size-[34px] shrink-0 place-items-center rounded-control bg-accent shadow-accent-strong">
-      <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20" fill="none">
-        <path
-          d="M10 16.25s-5.833-3.542-5.833-7.708a3.333 3.333 0 0 1 5.833-2.2 3.333 3.333 0 0 1 5.833 2.2c0 4.166-5.833 7.708-5.833 7.708Z"
-          stroke="#fff"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
-    <span className="font-bold text-[1.1875rem] text-default tracking-[-0.5px]">
-      ClinicAI
-      {subtitle !== undefined && <span className="font-medium text-muted"> {subtitle}</span>}
+  <span className={cn('inline-flex items-center gap-2.5', className)}>
+    <LogoMark />
+    <span className="flex items-baseline gap-1.5">
+      <span className="font-bold text-[1.1875rem] text-default tracking-[-0.6px]">
+        Clinic<span className="text-accent">AI</span>
+      </span>
+      {subtitle !== undefined && (
+        <span className="rounded-full bg-accent-surface px-2 py-0.5 font-semibold text-[0.6875rem] text-accent">
+          {subtitle}
+        </span>
+      )}
     </span>
   </span>
 );

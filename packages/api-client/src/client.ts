@@ -135,8 +135,15 @@ export const createApiClient = ({
     },
   ): Promise<Response> => {
     const headers = new Headers(init.headers);
+    /**
+     * A file goes as itself, typed by its own `type`: the prescription upload (D-024) is the
+     * file's bytes, not JSON, so no multipart encoding and no parser for it on the server.
+     */
+    const file = typeof Blob !== 'undefined' && init.body instanceof Blob ? init.body : undefined;
 
-    if (init.body !== undefined) {
+    if (file !== undefined) {
+      headers.set('Content-Type', file.type);
+    } else if (init.body !== undefined) {
       headers.set('Content-Type', 'application/json');
     }
     if (init.csrf === true) {
@@ -152,7 +159,11 @@ export const createApiClient = ({
       // The refresh cookie is httpOnly and scoped to /api/v1/auth, so only the browser can
       // attach it, and only this flag lets it.
       credentials: 'include',
-      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(file !== undefined
+        ? { body: file }
+        : init.body === undefined
+          ? {}
+          : { body: JSON.stringify(init.body) }),
     });
   };
 

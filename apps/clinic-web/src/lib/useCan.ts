@@ -1,5 +1,6 @@
-import { isPermitted, type Action, type Resource } from '@clinicai/shared';
+import type { Action, Resource } from '@clinicai/shared';
 import { useRole } from '../app/AuthProvider';
+import { permits } from '../app/navigation';
 
 /**
  * Whether the signed-in role may do this, according to the shared matrix.
@@ -11,8 +12,11 @@ import { useRole } from '../app/AuthProvider';
  *
  * Denies while booting or signed out, which is the safe direction: a control that flashes
  * into view before the role is known is a control someone will click.
+ *
+ * Goes through `permits` rather than `isPermitted` directly, so a platform role restored
+ * from the admin console's session reaches no page here. See app/navigation.ts.
  */
 export const useCan = (resource: Resource, action: Action): boolean => {
   const role = useRole();
-  return role !== undefined && isPermitted(role, resource, action);
+  return role !== undefined && permits(role, resource, action);
 };

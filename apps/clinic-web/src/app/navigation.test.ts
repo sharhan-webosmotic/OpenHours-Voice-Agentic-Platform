@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { PERMISSIONS, USER_ROLES, isPermitted, type Role } from '@clinicai/shared';
+import {
+  PERMISSIONS,
+  USER_ROLES,
+  isPermitted,
+  roleBelongsInAudience,
+  type Role,
+} from '@clinicai/shared';
 import { CLINIC_NAV, landingPath, visibleNavigation } from './navigation';
 
 /**
@@ -33,7 +39,8 @@ describe('visibleNavigation agrees with the matrix for every role', () => {
     const visible = visibleNavigation(CLINIC_NAV, role);
 
     for (const item of CLINIC_NAV) {
-      const permitted = isPermitted(role, item.resource, item.action);
+      const permitted =
+        roleBelongsInAudience(role, 'clinic') && isPermitted(role, item.resource, item.action);
       expect(
         visible.includes(item),
         `${label(role)} ${permitted ? 'should' : 'should not'} see ${item.label}`,
@@ -102,26 +109,24 @@ describe('landingPath', () => {
   });
 
   /**
-   * I expected a platform role to reach nothing in the clinic dashboard. It is not so, and
-   * the matrix is right: SUPER_ADMIN and INTERNAL_ADMIN hold deliberate reads on clinic
-   * resources, `masked` on patients and appointments and `usage` on analytics, because
-   * that is how platform support sees that a clinic is working without seeing who its
-   * patients are. So the menu does not keep them out of the clinic dashboard.
+   * A platform role reaches nothing in the clinic dashboard, although the matrix grants it
+   * reads here. SUPER_ADMIN and INTERNAL_ADMIN hold deliberate `masked` and `usage` reads on
+   * clinic resources, but only for a clinic they name on each request (D-017), and this
+   * dashboard names none.
    *
-   * What keeps them out is the audience refusal at login, which is why that exists. The
-   * `undefined` branch of `landingPath` is therefore unreachable for the six roles as the
-   * matrix stands today, and it is kept because a future role with no clinic grants would
-   * otherwise land on a redirect loop rather than an explanation.
+   * The audience refusal at login was once assumed to be what kept them out. It is not
+   * enough: both applications share the API's refresh cookie, so a session started in the
+   * admin console is restored here on a cold load without ever meeting that refusal, and
+   * the menu then offered pages whose every data call failed.
    */
-  it('does reach the clinic dashboard for a platform role, by design', () => {
-    expect(landingPath(CLINIC_NAV, 'SUPER_ADMIN')).toBe('/overview');
-    expect(landingPath(CLINIC_NAV, 'INTERNAL_ADMIN')).toBe('/overview');
+  it('reaches nothing for a platform role, whose session may arrive without sign-in', () => {
+    expect(landingPath(CLINIC_NAV, 'SUPER_ADMIN')).toBeUndefined();
+    expect(landingPath(CLINIC_NAV, 'INTERNAL_ADMIN')).toBeUndefined();
   });
 
   it('returns nothing when a role reaches none of the items', () => {
-    // Driven with a nav of one item nobody but SUPER_ADMIN may read, because no current
-    // role is shut out of the real clinic nav. This covers the branch the comment above
-    // says is unreachable for now.
+    // A clinic role shut out by the matrix alone, as opposed to the platform roles above,
+    // which are shut out by the audience. Driven with a one-item nav a DOCTOR may not read.
     const platformOnly = CLINIC_NAV.filter((item) => item.resource === 'clinic_settings');
 
     expect(landingPath(platformOnly, 'DOCTOR')).toBeUndefined();

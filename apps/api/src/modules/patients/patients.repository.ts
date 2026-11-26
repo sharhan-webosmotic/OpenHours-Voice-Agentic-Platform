@@ -26,6 +26,7 @@ export type PatientRow = {
   readonly dateOfBirth: Date | null;
   readonly sex: PatientSex | null;
   readonly email: string | null;
+  readonly contactPhone: string | null;
   readonly notes: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -38,6 +39,7 @@ const PATIENT_SELECT = {
   dateOfBirth: true,
   sex: true,
   email: true,
+  contactPhone: true,
   notes: true,
   createdAt: true,
   updatedAt: true,
@@ -166,6 +168,7 @@ export type CreateInput = {
   readonly dateOfBirth: Date | null;
   readonly sex: PatientSex | null;
   readonly email: string | null;
+  readonly contactPhone: string | null;
   readonly notes: string | null;
 };
 
@@ -191,6 +194,7 @@ export const create = async (
       dateOfBirth: input.dateOfBirth,
       sex: input.sex,
       email: input.email,
+      contactPhone: input.contactPhone,
       notes: input.notes,
     },
     select: { id: true },
@@ -205,6 +209,7 @@ export type UpdateInput = {
   readonly dateOfBirth?: Date | null;
   readonly sex?: PatientSex | null;
   readonly email?: string | null;
+  readonly contactPhone?: string | null;
   readonly notes?: string | null;
 };
 

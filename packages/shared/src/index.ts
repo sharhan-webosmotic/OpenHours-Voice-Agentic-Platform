@@ -61,6 +61,16 @@ export {
 } from './patient.js';
 
 export {
+  PRESCRIPTION_FILE_MAX_BYTES,
+  PRESCRIPTION_FILE_TYPES,
+  completeVisitSchema,
+  followUpInputSchema,
+  type CompleteVisitInput,
+  type FollowUpInput,
+  type PrescriptionFileType,
+} from './visit.js';
+
+export {
   AGENDA_RANGES,
   APPOINTMENT_SOURCES,
   APPOINTMENT_STATUSES,

@@ -32,6 +32,11 @@ export const DASHBOARD_PATHS = {
   reschedule: (appointmentId: string) => `/api/v1/appointments/${appointmentId}/reschedule`,
   cancel: (appointmentId: string) => `/api/v1/appointments/${appointmentId}/cancel`,
   status: (appointmentId: string) => `/api/v1/appointments/${appointmentId}/status`,
+  prescriptionUpload: (appointmentId: string) =>
+    `/api/v1/appointments/${appointmentId}/prescription`,
+  visit: (appointmentId: string) => `/api/v1/appointments/${appointmentId}/visit`,
+  prescriptionFileUrl: (prescriptionId: string) =>
+    `/api/v1/prescriptions/${prescriptionId}/file-url`,
   calls: '/api/v1/calls',
   call: (callId: string) => `/api/v1/calls/${callId}`,
   callRecordingUrl: (callId: string) => `/api/v1/calls/${callId}/recording-url`,
@@ -48,6 +53,8 @@ export type PatientSummary = {
   /** Null when not recorded, and for a platform role's masked read. */
   readonly sex: PatientSex | null;
   readonly email: string | null;
+  /** A second number to reach the patient on. Never how a patient is found. */
+  readonly contactPhone: string | null;
   readonly lastAppointmentAt: string | null;
   readonly nextAppointmentAt: string | null;
   /** The visit `nextAppointmentAt` names, with what it is and its state. */
@@ -118,8 +125,24 @@ export type AppointmentView = {
   readonly rescheduledFromId: string | null;
   /** PHI: the receptionist's note. Null for a platform role's masked read. */
   readonly notes: string | null;
+  /** The prescription the visit was closed with (D-024). Null until then, and when masked. */
+  readonly prescription: {
+    readonly id: string;
+    readonly issuedAt: string | null;
+    readonly contentType: string | null;
+  } | null;
+  /** The visit's open follow-up. Its note is PHI, so the whole of it is null when masked. */
+  readonly followUp: {
+    readonly id: string;
+    readonly dueAt: string;
+    readonly notes: string | null;
+  } | null;
   readonly createdAt: string;
 };
+
+export type PrescriptionUploadResult = { readonly prescriptionId: string };
+
+export type PrescriptionFileUrl = { readonly url: string; readonly expiresInSeconds: number };
 
 export type AppointmentListPage = {
   readonly items: readonly AppointmentView[];

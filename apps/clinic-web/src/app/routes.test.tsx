@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { screen } from '@testing-library/react';
-import { isPermitted, USER_ROLES, type Role } from '@clinicai/shared';
+import { isPermitted, roleBelongsInAudience, USER_ROLES, type Role } from '@clinicai/shared';
 import { renderWith, stubClient, user } from '../test-support/harness';
 import { CLINIC_NAV, landingPath } from './navigation';
 import { AppRoutes } from './routes';
@@ -56,7 +56,7 @@ describe('every page, for every role', () => {
   it.each(cases)('$role at $item.path', async ({ role, item }) => {
     renderWith(<AppRoutes />, signedIn(role), [item.path]);
 
-    if (isPermitted(role, item.resource, item.action)) {
+    if (roleBelongsInAudience(role, 'clinic') && isPermitted(role, item.resource, item.action)) {
       expect(await screen.findByRole('heading', { name: item.label })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'No access' })).not.toBeInTheDocument();
       return;
@@ -86,6 +86,24 @@ describe('the sidebar', () => {
 
     expect(await screen.findByText('Clinic manager')).toBeInTheDocument();
   });
+});
+
+describe('a platform session restored from the admin console', () => {
+  // Both applications share the API's refresh cookie, so this session never met the
+  // dashboard's sign-in check. Each page used to render and then fail every data call
+  // with "Name the clinic this request is about".
+  it.each(['SUPER_ADMIN', 'INTERNAL_ADMIN'] as const)(
+    'shows %s the explanation on a page whose matrix cell it holds',
+    async (role) => {
+      expect(isPermitted(role, 'appointments', 'read')).toBe(true);
+
+      renderWith(<AppRoutes />, signedIn(role), ['/appointments']);
+
+      expect(await screen.findByRole('heading', { name: 'No access' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Appointments' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Appointments' })).not.toBeInTheDocument();
+    },
+  );
 });
 
 describe('a session that is still being restored', () => {

@@ -140,30 +140,38 @@ export const ServiceForm = ({
           {...register('name', { required: 'is required' })}
         />
 
-        <Field
-          label="Duration in minutes"
-          hint="How long the appointment takes. It is what the slot grid is built from."
-          type="number"
-          min={5}
-          max={480}
-          step={5}
-          error={errors.durationMinutes?.message}
-          {...register('durationMinutes', { valueAsNumber: true })}
-        />
+        {/* The two figures side by side: they are read together, as "30 minutes, ₹700". */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field
+            label="Duration in minutes"
+            hint="How long the appointment takes. It is what the slot grid is built from."
+            type="number"
+            min={5}
+            max={480}
+            step={5}
+            error={errors.durationMinutes?.message}
+            {...register('durationMinutes', { valueAsNumber: true })}
+          />
 
-        <Field
-          label="Price in rupees"
-          hint="Optional. Leave it empty if the clinic has not set a price."
-          type="number"
-          min={0}
-          step={1}
-          error={errors.priceRupees?.message}
-          {...register('priceRupees')}
-        />
+          <Field
+            label="Price in rupees"
+            hint="Optional. Leave it empty if the clinic has not set a price."
+            type="number"
+            min={0}
+            step={1}
+            error={errors.priceRupees?.message}
+            {...register('priceRupees')}
+          />
+        </div>
 
-        <label className="flex items-center gap-2 text-default text-xs">
-          <input type="checkbox" {...register('active')} />
-          Bookable
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-surface-muted px-4 py-3">
+          <input type="checkbox" className="mt-0.5 size-4 accent-accent" {...register('active')} />
+          <span className="flex flex-col gap-0.5">
+            <span className="font-semibold text-default text-sm">Bookable</span>
+            <span className="text-muted text-xs">
+              Offered by the AI receptionist and at the front desk.
+            </span>
+          </span>
         </label>
       </form>
     </Overlay>

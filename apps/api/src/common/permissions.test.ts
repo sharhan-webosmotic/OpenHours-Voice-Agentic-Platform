@@ -110,7 +110,7 @@ describe('requirePermission', () => {
     expect(() =>
       requirePermission('recordings', 'read', principal('SUPER_ADMIN', undefined)),
     ).toThrow(ForbiddenError);
-    expect(() => requirePermission('prescriptions', 'read', principal('STAFF'))).toThrow(
+    expect(() => requirePermission('prescriptions', 'read', principal('VOICE_AGENT'))).toThrow(
       ForbiddenError,
     );
     expect(() => requirePermission('appointments', 'delete', principal('DOCTOR'))).toThrow(

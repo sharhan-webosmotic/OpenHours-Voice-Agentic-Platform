@@ -78,6 +78,10 @@ export const appointmentSchema = z.object({
   rescheduledFromId: z.uuid().nullable(),
   /** PHI. Null for a platform role's masked read. */
   notes: z.string().nullable(),
+  prescription: z
+    .object({ id: z.uuid(), issuedAt: z.string().nullable(), contentType: z.string().nullable() })
+    .nullable(),
+  followUp: z.object({ id: z.uuid(), dueAt: z.string(), notes: z.string().nullable() }).nullable(),
   createdAt: z.string(),
 });
 

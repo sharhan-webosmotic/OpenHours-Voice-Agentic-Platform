@@ -82,6 +82,54 @@
    */
   --ca-slate-150: #e9edf5;
 
+  /**
+   * THE 2026-11-25 REDESIGN'S THREE ADDITIONS, and all three are invented: the prototype has
+   * no filled dark control and no in-between surface. The navy is a step under the text navy,
+   * so a filled navy pill reads as the same ink as the type; the muted surface sits between
+   * the page and a card, for a quiet panel inside a card.
+   */
+  --ca-navy-950: #0f1a38;
+  --ca-slate-075: #f6f7fc;
+  --ca-slate-200: #d5dbe8;
+  /** The female glyph's tint, beside the accent blue for male. AA on white (5.1:1). */
+  --ca-rose-600: #c0396b;
+
+  /**
+   * THE 2026-11-25 THEME: cool greys, midnight-navy ink, and ocean blue as the clinic's brand.
+   *
+   * The prototype's bright blue with its blue-to-violet sweep read as the default look of a
+   * generated dashboard. The clinic chose this instead from a reference: a deep midnight navy
+   * that runs into ocean blue, with frosted panels on it. The greys are neutral rather than
+   * blue-tinted, so the only blue on a screen is the blue that means something; the ink is the
+   * midnight of the brand surface, so a selected item and the hero read as one family.
+   */
+  --ca-gray-050: #f2f4f7; /* the page */
+  --ca-gray-075: #f8f9fb; /* a quiet panel inside a card */
+  --ca-gray-100: #e4e7ec; /* card borders */
+  --ca-gray-150: #eaecf0; /* the chrome: sidebar and header edges */
+  --ca-gray-200: #d0d5dd; /* a border that must be seen */
+  --ca-gray-400: #8a94a6; /* tertiary text */
+  --ca-gray-600: #475467; /* secondary text */
+  --ca-midnight-900: #0b1a2c; /* text, and the ink fill */
+  --ca-midnight-950: #06101c;
+
+  /** Ocean: the accent, its washes, and the stops of the brand surface. */
+  --ca-ocean-025: #f0f7fc;
+  --ca-ocean-050: #e3f0f9;
+  --ca-ocean-100: #cfe4f4;
+  --ca-ocean-500: #0b78bd;
+  --ca-ocean-600: #0a649f;
+  --ca-ocean-700: #08507f;
+  --ca-midnight-800: #0a2540;
+
+  /** Status, re-tuned for the new neutrals. Each stays AA on white and on its own wash. */
+  --ca-leaf-600: #3b8636;
+  --ca-leaf-050: #e9f3e4;
+  --ca-amber-600: #a8650f;
+  --ca-amber-050: #f9efdf;
+  --ca-brick-600: #bf3d36;
+  --ca-brick-050: #faeceb;
+
   --ca-green-500: #20b486;
   --ca-green-050: #e7f8f2;
   --ca-orange-500: #bd7218;
@@ -92,14 +140,33 @@
   /* ---- Semantic: everything a component may read. ---- */
 
   /* Surfaces. */
-  --ca-color-background: var(--ca-slate-050);
+  --ca-color-background: var(--ca-gray-050);
   --ca-color-surface: var(--ca-white);
-  --ca-color-border: var(--ca-slate-100);
+  /** A quiet panel inside a card: a metric tile, a transcript turn, a read-only field. */
+  --ca-color-surface-muted: var(--ca-gray-075);
+  --ca-color-border: var(--ca-gray-100);
+  /** A border that must be seen: a track, an unselected toggle, a dashed drop area. */
+  --ca-color-border-strong: var(--ca-gray-200);
+
+  /**
+   * The ink surface: a FILLED navy for the selected navigation item and the selected segment,
+   * as the redesign's reference fills its active tab in black. Navy rather than the accent so
+   * "selected" and "primary action" never look like the same thing.
+   */
+  --ca-color-ink: var(--ca-midnight-900);
+  --ca-color-ink-strong: var(--ca-midnight-950);
+
+  /**
+   * The two sex glyphs' tints. A second cue only: the glyphs differ in shape and carry a
+   * label, so neither colour carries the meaning alone.
+   */
+  --ca-color-male: var(--ca-color-accent);
+  --ca-color-female: var(--ca-rose-600);
 
   /* Text, three levels. Nothing in the design needs a fourth. */
-  --ca-color-text: var(--ca-navy-900);
-  --ca-color-text-muted: var(--ca-slate-600);
-  --ca-color-text-subtle: var(--ca-slate-400);
+  --ca-color-text: var(--ca-midnight-900);
+  --ca-color-text-muted: var(--ca-gray-600);
+  --ca-color-text-subtle: var(--ca-gray-400);
   /* For text sitting on a filled accent or status surface. */
   --ca-color-text-inverse: var(--ca-white);
 
@@ -130,19 +197,19 @@
    * the page rather than floating over it. The old backdrop asked for `bg-navy/40`, a colour
    * that was never defined, so every modal in the product has opened over an untinted page.
    */
-  --ca-color-scrim: rgba(23, 38, 75, 0.42);
+  --ca-color-scrim: color-mix(in srgb, var(--ca-midnight-900) 45%, transparent);
 
   /** The chrome: sidebar, header, and the sunken field inside them. */
-  --ca-color-border-chrome: var(--ca-slate-150);
-  --ca-color-surface-sunken: var(--ca-white-025);
+  --ca-color-border-chrome: var(--ca-gray-150);
+  --ca-color-surface-sunken: var(--ca-gray-075);
 
   /* Status, each a foreground and the wash it sits on. */
-  --ca-color-success: var(--ca-green-500);
-  --ca-color-success-surface: var(--ca-green-050);
-  --ca-color-warning: var(--ca-orange-500);
-  --ca-color-warning-surface: var(--ca-orange-050);
-  --ca-color-danger: var(--ca-red-500);
-  --ca-color-danger-surface: var(--ca-red-050);
+  --ca-color-success: var(--ca-leaf-600);
+  --ca-color-success-surface: var(--ca-leaf-050);
+  --ca-color-warning: var(--ca-amber-600);
+  --ca-color-warning-surface: var(--ca-amber-050);
+  --ca-color-danger: var(--ca-brick-600);
+  --ca-color-danger-surface: var(--ca-brick-050);
 
   /* ---- Type. Seven steps, snapped from the prototype's fifteen. ---- */
   --ca-text-xs: 0.75rem; /* 12px, the body size: 76 of the prototype's declarations. */
@@ -202,15 +269,20 @@
    * every control and 18px on every card, and a component reading `--ca-radius-card` says
    * why it chose one.
    */
-  --ca-radius-control: 0.375rem; /* 6px: buttons, icon buttons, the logo tile. */
-  --ca-radius-card: 0.625rem; /* 10px: every panel on the dashboard. */
+  /**
+   * RAISED AGAIN ON 2026-11-25 for the redesign: 10px fields and 16px cards, from 6 and 10.
+   * The earlier cut to 4 to 10px was a request to stop the prototype's bubbly 22px corners,
+   * and these stay well under that. Buttons and badges are pills, by class, not by token.
+   */
+  --ca-radius-control: 0.625rem; /* 10px: fields, icon buttons, the logo tile. */
+  --ca-radius-card: 1rem; /* 16px: every panel on the dashboard. */
 
   /**
    * Elevation. Tightened with the radius: the prototype's 30px card blur and accent glow
    * made panels float. A crisp one-pixel edge plus a short soft fall-off reads as a
    * surface that sits on the page, which is what a card is.
    */
-  --ca-shadow-card: 0 1px 2px rgba(23, 38, 75, 0.04), 0 2px 8px rgba(23, 38, 75, 0.04);
+  --ca-shadow-card: 0 1px 2px rgba(11, 26, 44, 0.03), 0 4px 16px rgba(11, 26, 44, 0.035);
 
   /**
    * The lift under an accent control, which the design applies to the primary button and the
@@ -219,10 +291,10 @@
    */
   --ca-shadow-accent: 0 1px 2px rgba(36, 87, 207, 0.24);
   --ca-shadow-accent-strong: 0 1px 3px rgba(36, 87, 207, 0.3);
-  --ca-shadow-popover: 0 4px 16px rgba(23, 38, 75, 0.1), 0 1px 3px rgba(23, 38, 75, 0.06);
-  --ca-shadow-modal: 0 24px 70px rgba(20, 34, 68, 0.2);
+  --ca-shadow-popover: 0 4px 16px rgba(11, 26, 44, 0.1), 0 1px 3px rgba(11, 26, 44, 0.06);
+  --ca-shadow-modal: 0 24px 70px rgba(11, 26, 44, 0.22);
   /** The one-pixel lift under a button, so it reads as pressable without glowing. */
-  --ca-shadow-control: 0 1px 2px rgba(23, 38, 75, 0.08);
+  --ca-shadow-control: 0 1px 2px rgba(11, 26, 44, 0.08);
 
   /* ---- Focus. One ring, every interactive element, no exceptions. ---- */
   --ca-focus-ring-width: 3px;

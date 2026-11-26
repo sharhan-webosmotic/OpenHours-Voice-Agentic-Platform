@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { getRegisteredRoutes, type RouteDescriptor } from '../src/common/route-registry.js';
@@ -14,6 +14,7 @@ import {
 } from './support/db.js';
 import { inboundCallFinished } from '../src/voice/providers/__fixtures__/inbound-call-finished.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
+import { recordVisit, uploadPrescription } from './support/visit-requests.js';
 import {
   markHoursCollected,
   nextBookableLocal,
@@ -36,6 +37,12 @@ import {
  */
 
 const PASSWORD = 'correct-horse-battery-staple';
+// No S3 server in this suite: storage is stubbed, and the real client has its own test.
+vi.mock(import('../src/storage/object-storage.js'), async (importOriginal) => {
+  const { storageStub } = await import('./support/storage-stub.js');
+  return { ...(await importOriginal()), createObjectStorage: () => storageStub };
+});
+
 const app = createApp({ readiness: () => Promise.resolve() });
 
 let org: OrganisationGraph;
@@ -349,6 +356,49 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
         .post(`/api/v1/appointments/${id}/status`)
         .set('Authorization', `Bearer ${token}`)
         .send({ status: 'CONFIRMED' });
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'POST /api/v1/appointments/:appointmentId/prescription',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const id = await bookForAudit(token);
+      const response = await uploadPrescription(app, token, id);
+      /**
+       * Then the visit is closed, so it leaves no extra UPCOMING appointment for the fixture
+       * patient: the voice reschedule and cancel recipes act on that patient's one upcoming
+       * appointment, and a second makes them ask "which day" and write nothing.
+       */
+      await request(app)
+        .post(`/api/v1/appointments/${id}/visit`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(jsonBody<{ prescriptionId: string }>(response));
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'POST /api/v1/appointments/:appointmentId/visit',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const id = await bookForAudit(token);
+      const uploaded = await uploadPrescription(app, token, id);
+      const { prescriptionId } = jsonBody<{ prescriptionId: string }>(uploaded);
+      const response = await request(app)
+        .post(`/api/v1/appointments/${id}/visit`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ prescriptionId });
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'GET /api/v1/prescriptions/:prescriptionId/file-url',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const prescriptionId = await recordVisit(app, token, await bookForAudit(token));
+      const response = await request(app)
+        .get(`/api/v1/prescriptions/${prescriptionId}/file-url`)
+        .set('Authorization', `Bearer ${token}`);
       return { status: response.status, actorUserId: ownerUserId };
     },
   ],

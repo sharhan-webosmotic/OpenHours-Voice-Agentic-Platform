@@ -96,15 +96,34 @@ const inboundWebhookSchema = z.object({
   start_datetime: bounded(LIMITS.datetime).optional(),
   end_datetime: bounded(LIMITS.datetime).optional(),
   interaction_transcript: z.array(transcriptTurnSchema).max(LIMITS.turns).optional(),
-  /** Echoed back from `webhook_config.metadata`. OUR data, returning unauthenticated. */
-  metadata: z.record(z.string(), z.unknown()).optional(),
-  final_agent_variables: z.record(z.string(), z.unknown()).optional(),
-  output_agent_variables: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * Echoed back from `webhook_config.metadata`. OUR data, returning unauthenticated.
+   *
+   * NULLISH, NOT OPTIONAL: the first real call (2026-11-23) was refused at `metadata`
+   * because a deployment with no webhook metadata sends the key as null rather than leaving
+   * it out. Refusing that dropped the whole call record, and null carries no claim to check.
+   * The two variable maps are the same kind of echoed object and get the same tolerance.
+   */
+  metadata: z.record(z.string(), z.unknown()).nullish(),
+  final_agent_variables: z.record(z.string(), z.unknown()).nullish(),
+  output_agent_variables: z.record(z.string(), z.unknown()).nullish(),
   /** Present on an outbound attempt's completion webhook (contract section 4). */
   attempt_id: bounded(LIMITS.identifier).optional(),
   status: bounded(LIMITS.identifier).optional(),
   failure_reason: bounded(LIMITS.identifier).optional(),
 });
+
+/**
+ * What kind of mismatch an issue is, without the value that caused it.
+ *
+ * A refused body is neither stored nor logged, so this is all a refusal leaves behind. The
+ * field name alone could not say whether Sarvam sent null, a string or an array where we
+ * expected an object, and finding out cost a second real call. The issue CODE and the
+ * EXPECTED type are schema facts. The zod message is deliberately not used: for some codes
+ * it is built from the input.
+ */
+const issueKind = (issue: z.core.$ZodIssue): string =>
+  issue.code === 'invalid_type' ? `expected ${issue.expected}` : issue.code;
 
 /** An instant Sarvam sent as a string, or null. Never a wrong date: unparseable is null. */
 const instant = (value: string | undefined): Date | null => {
@@ -202,7 +221,7 @@ const parseWebhook = (raw: unknown): CallEvent => {
      */
     throw new ProviderContractError(
       `sarvam webhook failed validation at: ${result.error.issues
-        .map((issue) => issue.path.join('.') || '(root)')
+        .map((issue) => `${issue.path.join('.') || '(root)'} (${issueKind(issue)})`)
         .join(', ')}`,
     );
   }

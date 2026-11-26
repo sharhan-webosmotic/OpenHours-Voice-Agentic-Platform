@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isClinicDay } from '@clinicai/shared';
+import { isSpokenDay } from './spoken-day.js';
 
 /**
  * What the voice agent sends, and what it gets back.
@@ -21,16 +21,97 @@ import { isClinicDay } from '@clinicai/shared';
  * the clinic's configured zone.
  */
 
-const clinicDay = z
-  .string()
-  .trim()
-  .refine(isClinicDay, { message: 'must be a date as YYYY-MM-DD' });
+/**
+ * A `YYYY-MM-DD`, or the word the caller used ("today", "tomorrow", "monday"), which the
+ * service resolves against the clinic's calendar. See `spoken-day.ts` for why.
+ */
+const clinicDay = z.string().trim().refine(isSpokenDay, {
+  message: 'must be a date as YYYY-MM-DD, or today, tomorrow or a weekday',
+});
 
-/** `HH:MM` on a 24-hour clock, which is what the prompt instructs the agent to send. */
+const TWELVE_HOUR = /^(\d{1,2})(?::([0-5]\d))?\s*([ap])\.?\s*m\.?$/i;
+const TWENTY_FOUR_HOUR = /^(\d{1,2}):([0-5]\d)(?::00)?$/;
+
+const twoDigits = (value: number): string => String(value).padStart(2, '0');
+
+/**
+ * A spelling of a clock time, as `HH:MM` on a 24-hour clock, or undefined.
+ *
+ * WHY MORE THAN ONE SPELLING. The prompt and the tool description both ask for `HH:MM`,
+ * which is the `label` `check-availability` returns, and the first real booking
+ * (2026-11-23) still arrived in another spelling and was refused, so the caller was told
+ * the booking failed. A language model reformats times. Every spelling accepted here names
+ * exactly one minute of the day: `9:30`, `09:30:00`, `4:30 PM`, `4 pm`. A bare `4:30` is
+ * read on the 24-hour clock the agent was told to use, and a time outside the clinic's
+ * slots is refused by the availability check rather than booked.
+ */
+export const normaliseClinicTime = (value: string): string | undefined => {
+  const twelve = TWELVE_HOUR.exec(value);
+
+  if (twelve !== null) {
+    const hour = Number(twelve[1]);
+
+    if (hour < 1 || hour > 12) {
+      return undefined;
+    }
+
+    const afternoon = twelve[3]?.toLowerCase() === 'p';
+    return `${twoDigits((hour % 12) + (afternoon ? 12 : 0))}:${twelve[2] ?? '00'}`;
+  }
+
+  const twentyFour = TWENTY_FOUR_HOUR.exec(value);
+
+  if (twentyFour === null || Number(twentyFour[1]) > 23) {
+    return undefined;
+  }
+
+  return `${twoDigits(Number(twentyFour[1]))}:${twentyFour[2] ?? '00'}`;
+};
+
+/** `HH:MM` on a 24-hour clock once parsed, from any spelling `normaliseClinicTime` reads. */
 const clinicTime = z
   .string()
   .trim()
-  .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'must be a time as HH:MM');
+  .transform((value, context) => {
+    const normalised = normaliseClinicTime(value);
+
+    if (normalised === undefined) {
+      context.addIssue({ code: 'custom', message: 'must be a time as HH:MM' });
+      return z.NEVER;
+    }
+
+    return normalised;
+  });
+
+/**
+ * An optional field the agent may leave empty, as absent.
+ *
+ * Sarvam sends `null` for a call-context variable it has no value for (the caller's line
+ * outside a real call, and probably a withheld number), and a model fills an unused field with
+ * `""`. Refusing either refused the whole request with "The request is invalid.", which the
+ * agent cannot act on (2026-11-24). Absent is what both mean, so absent is what they become.
+ */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(
+    (value) =>
+      value === null || (typeof value === 'string' && value.trim() === '') ? undefined : value,
+    schema.optional(),
+  );
+
+/**
+ * An appointment the agent names, or absent when what it sent cannot be one.
+ *
+ * WHY NOT REFUSED. The model never sees an appointment id (the tool reply hands it only the
+ * message), yet Sarvam's tool form offered the field, so the model filled it with the
+ * placeholder `current_appointment_id` and the whole move was refused (2026-11-25). Without
+ * an id the caller's line, name and day find the appointment, which is the path v6 asks for,
+ * so a value that is not a uuid means the same as none. A real uuid is still checked against
+ * the caller's own line in the service.
+ */
+const appointmentReference = z.preprocess(
+  (value) => (z.uuid().safeParse(value).success ? value : undefined),
+  z.uuid().optional(),
+);
 
 /**
  * Loose on the way in, normalised in the service.
@@ -55,7 +136,7 @@ const spokenName = z.string().trim().min(1).max(200);
  * OPTIONAL because a withheld or unrecognisable line must not cost a patient their booking.
  * Without it the caller is treated as new, and nothing is looked up, moved or cancelled.
  */
-const callerNumber = z.string().trim().min(4).max(32).optional();
+const callerNumber = optional(z.string().trim().min(4).max(32));
 
 /**
  * The provider's own identifiers for the call and this tool invocation.
@@ -67,17 +148,27 @@ const callerNumber = z.string().trim().min(4).max(32).optional();
  * which is why the question matters and is written down rather than assumed away.
  */
 const callIdentifiers = {
-  callId: z.string().trim().min(1).max(200).optional(),
-  toolCallId: z.string().trim().min(1).max(200).optional(),
+  callId: optional(z.string().trim().min(1).max(200)),
+  toolCallId: optional(z.string().trim().min(1).max(200)),
 };
 
 /** Which doctor and which service, by id or by what the patient called them. */
 const targets = {
-  doctorId: z.uuid().optional(),
-  doctorName: spokenName.optional(),
-  serviceId: z.uuid().optional(),
-  serviceName: spokenName.optional(),
+  doctorId: optional(z.uuid()),
+  doctorName: optional(spokenName),
+  serviceId: optional(z.uuid()),
+  serviceName: optional(spokenName),
 };
+
+/**
+ * The caller's yes to "is this appointment for someone new?". A tool field filled by a model
+ * may arrive as a boolean or as the word, so both are read; anything else is not a yes.
+ */
+const newPatient = optional(
+  z
+    .union([z.boolean(), z.string().trim().toLowerCase()])
+    .transform((value) => value === true || value === 'true' || value === 'yes'),
+);
 
 export const CLINIC_INFO_TOPICS = ['hours', 'address', 'services', 'general'] as const;
 
@@ -92,7 +183,7 @@ export const clinicInfoBodySchema = z.object({
 export const lookupPatientBodySchema = z.object({
   callerNumber,
   /** Narrows a line that several records share, which a family's number usually is. */
-  fullName: spokenName.optional(),
+  fullName: optional(spokenName),
 });
 
 export const checkAvailabilityBodySchema = z.object({
@@ -106,9 +197,15 @@ export const bookBodySchema = z.object({
    * A contact number the caller SPOKE, used for one thing only: the record of a new patient
    * calling from a line we cannot see. It is never searched, so it cannot find anybody.
    */
-  phone: spokenPhone.optional(),
+  phone: optional(spokenPhone),
   /** Required only when the caller has no record yet, which the service decides. */
-  fullName: spokenName.optional(),
+  fullName: optional(spokenName),
+  /**
+   * The caller said this booking is for somebody NEW. Needed only when their line already
+   * has patients and the name matches none of them: without it the booking asks first, so a
+   * misheard name does not become a second record for the same person.
+   */
+  newPatient,
   date: clinicDay,
   time: clinicTime,
   ...targets,
@@ -116,14 +213,30 @@ export const bookBodySchema = z.object({
 });
 
 /**
+ * Which booking on the line is meant, as the caller says it (D-025): its day, and its time when
+ * two fall on one day. The agent never sees an id, so this is how it points at one.
+ */
+const currentBooking = {
+  // Read in the service: a day it cannot read is asked about again, never a refused request.
+  currentDate: optional(z.string().trim().max(40)),
+  // A time it cannot read is ignored, and the day alone, or the question, decides.
+  currentTime: z.preprocess(
+    (value) => (typeof value === 'string' ? normaliseClinicTime(value.trim()) : undefined),
+    z.string().optional(),
+  ),
+};
+
+/**
  * Moving and cancelling act only on appointments belonging to the caller's own line. An
  * `appointmentId` picks between that line's appointments and is refused if it is not one.
  */
 export const rescheduleBodySchema = z.object({
   callerNumber,
-  appointmentId: z.uuid().optional(),
-  /** Narrows a line several patients share, as on the lookup. */
-  fullName: spokenName.optional(),
+  appointmentId: appointmentReference,
+  /** Breaks a tie the day leaves on a line several patients share. */
+  fullName: optional(spokenName),
+  ...currentBooking,
+  /** The NEW day and time. */
   date: clinicDay,
   time: clinicTime,
   ...callIdentifiers,
@@ -131,14 +244,15 @@ export const rescheduleBodySchema = z.object({
 
 export const cancelBodySchema = z.object({
   callerNumber,
-  appointmentId: z.uuid().optional(),
-  fullName: spokenName.optional(),
+  appointmentId: appointmentReference,
+  fullName: optional(spokenName),
+  ...currentBooking,
   /**
    * Bounded free text, and not patient data by intention (as on the dashboard's cancel).
    * "The patient asked to cancel" is a reason. No schema can stop a model writing a
    * symptom here, so the control is that it is never logged.
    */
-  reason: z.string().trim().max(500).optional(),
+  reason: optional(z.string().trim().max(500)),
   ...callIdentifiers,
 });
 

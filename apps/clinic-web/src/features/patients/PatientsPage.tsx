@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
+import { Plus } from 'lucide-react';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Spinner } from '../../components/ui/Spinner';
 import { Table } from '../../components/ui/Table';
@@ -19,11 +19,9 @@ import { DIRECTORY_COLUMNS, DirectoryHeader, PatientRow } from './directory';
  *
  * ─── DEVIATIONS FROM THE CAPTURE, RECORDED IN THE FEATURE DOC ──────────────────
  *
- * 1. THE CONTACT COLUMN SHOWS A PHONE NUMBER AND NO EMAIL, and the patient cell shows
- *    initials where the reference shows a sex symbol. The prototype shows both. `patients`
- *    has neither an email nor a sex column, and inventing either in the interface would mean
- *    a blank under every row or a field that silently goes nowhere. Adding them is an
- *    additive migration awaiting sign-off.
+ * 1. SEX IS A GLYPH ON THE ROW, NEVER A WORD (the 2026-11-25 redesign). Separate male and
+ *    female marks, which differ in shape and are labelled for assistive technology, so the
+ *    list can be scanned without repeating "Female" down a column. The word is on the profile.
  * 3. THE COLUMN READS "LAST APPOINTMENT", not the reference's "Last visit". The value counts
  *    a cancelled or missed booking too, and calling that a visit would tell a receptionist a
  *    patient attended when they did not.
@@ -78,28 +76,28 @@ export const PatientsPage = () => {
 
   return (
     <>
-      <DirectoryHeader />
-
-      <Card
-        padded={false}
-        className="mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-      >
-        <SearchInput
-          label="Search patients"
-          placeholder="Search name or contact"
-          value={search}
-          onChange={setSearch}
-        />
-        {canWrite && (
-          <Button
-            onClick={() => {
-              setAdding(true);
-            }}
-          >
-            ＋ Add Patient
-          </Button>
-        )}
-      </Card>
+      <DirectoryHeader
+        tools={
+          <>
+            <SearchInput
+              label="Search patients"
+              placeholder="Search name or phone number"
+              value={search}
+              onChange={setSearch}
+            />
+            {canWrite && (
+              <Button
+                onClick={() => {
+                  setAdding(true);
+                }}
+              >
+                <Plus size={16} aria-hidden="true" />
+                Add Patient
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {isLoading && <Spinner />}
 
@@ -135,7 +133,8 @@ export const PatientsPage = () => {
                     setAdding(true);
                   }}
                 >
-                  ＋ Add Patient
+                  <Plus size={16} aria-hidden="true" />
+                  Add Patient
                 </Button>
               ) : undefined
             ) : (

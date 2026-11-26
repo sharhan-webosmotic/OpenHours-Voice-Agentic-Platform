@@ -271,6 +271,28 @@ describe('refresh on a 401', () => {
   });
 });
 
+describe('a file body', () => {
+  it('goes as the file itself, typed by its own type, not as JSON', async () => {
+    let sent: { readonly body: unknown; readonly type: string | null } | undefined;
+    const fetchImpl = ((_input: string, init?: RequestInit) => {
+      sent = { body: init?.body, type: new Headers(init?.headers).get('Content-Type') };
+      return Promise.resolve(json({ prescriptionId: 'p-1' }));
+    }) as unknown as typeof fetch;
+    const client = createApiClient({
+      baseUrl: 'https://api.test',
+      audience: 'clinic',
+      onSessionLost,
+      fetchImpl,
+    });
+    const file = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' });
+
+    await client.request('/api/v1/appointments/a-1/prescription', 'POST', file);
+
+    expect(sent?.type).toBe('image/jpeg');
+    expect(sent?.body).toBe(file);
+  });
+});
+
 describe('when the session cannot be recovered', () => {
   it('drops the token and tells the application once', async () => {
     const { fetchImpl } = harness({

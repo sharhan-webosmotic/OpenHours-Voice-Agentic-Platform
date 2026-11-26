@@ -14,6 +14,7 @@ import { registerRoute } from '../common/route-registry.js';
 import { validate, validatedData } from '../common/validate.js';
 import { requireVoiceAgent, voiceAgent } from './tool-auth.middleware.js';
 import * as schemas from './tools.schemas.js';
+import type { ToolEnvelope } from './tools.schemas.js';
 import * as service from './tools.service.js';
 
 /**
@@ -87,9 +88,71 @@ export type VoiceToolLimits = {
  * before the secret has been resolved; the clinic limit runs immediately after, because its
  * key does not exist until then.
  */
+/**
+ * The SHAPE of what a tool received: each key, with its value's type and length.
+ *
+ * WHY (2026-11-25). Real calls were refused a booking as if they had no caller line, while
+ * the call's own webhook carried a valid number and the request body was long enough to hold
+ * one. Validation drops keys it does not know, so a field arriving under another name would
+ * vanish without a trace. Key names and lengths say which, and no value is logged: the values
+ * are a caller's name and number (rule 4).
+ */
+const logBodyShape: RequestHandler = (req, _res, next) => {
+  const body: unknown = req.body;
+
+  if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
+    // Strings, not an object: the log redactor blanks keys like `phone` wherever they appear,
+    // which here would hide the very shape this exists to show.
+    const shape = Object.entries(body as Record<string, unknown>).map(
+      ([key, value]) =>
+        `${key}: ${
+          value === null
+            ? 'null'
+            : typeof value === 'string'
+              ? `string(${String(value.length)})`
+              : typeof value
+        }`,
+    );
+    logger.info({ tool: req.path, bodyShape: shape }, 'voice tool body shape');
+  }
+
+  next();
+};
+
+/**
+ * Body keys with the spaces around them removed, before validation reads them.
+ *
+ * WHY (2026-11-25). A key typed into Sarvam's tool form as " callerNumber", with a leading
+ * space, arrived under that name; validation drops unknown keys, so every booking on that
+ * tool was refused as if the caller had no line. The keys are ours, written by hand in a
+ * dashboard, and a space around one is never meaningful. An exact key wins over a trimmed
+ * duplicate, so a correct field is never overwritten by a stray one.
+ */
+const trimBodyKeys: RequestHandler = (req, _res, next) => {
+  const body: unknown = req.body;
+
+  if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
+    const entries = Object.entries(body as Record<string, unknown>);
+    const trimmed: Record<string, unknown> = {};
+
+    for (const [key, value] of entries) {
+      const name = key.trim();
+      if (name === key || !(name in trimmed)) {
+        trimmed[name] = value;
+      }
+    }
+
+    req.body = trimmed;
+  }
+
+  next();
+};
+
 const toolChain = (limits: VoiceToolLimits): readonly RequestHandler[] => [
   perAddress(limits.callsPerMinutePerAddress ?? appConfig.VOICE_TOOL_CALLS_PER_MINUTE_PER_ADDRESS),
   requireVoiceAgent,
+  logBodyShape,
+  trimBodyKeys,
   perClinic(limits.callsPerMinutePerClinic ?? appConfig.VOICE_TOOL_CALLS_PER_MINUTE_PER_CLINIC),
 ];
 
@@ -203,6 +266,90 @@ registerRoute({
  * deliberately carries nothing, so it becomes a neutral sentence and the real cause is
  * logged: an internal message read out to a patient would be both useless and a leak.
  */
+/**
+ * What a refused write must say it did NOT do, keyed by the tool's path.
+ *
+ * The first real booking (2026-11-23) came back `{ ok: false }` and the agent still told the
+ * caller it was booked. The flag is the contract, but a language model reads sentences, so
+ * every refusal from a tool that changes the diary also states the outcome in words.
+ */
+const UNCHANGED: Readonly<Record<string, string>> = {
+  '/book': 'Nothing has been booked yet.',
+  '/reschedule': 'The appointment has not been moved yet.',
+  '/cancel': 'Nothing has been cancelled yet.',
+};
+
+/** A refusal's sentence, with the unchanged-outcome sentence when the tool writes. */
+const withOutcome = (path: string, message: string): string => {
+  const unchanged = UNCHANGED[path];
+  // The outcome FIRST: the model acts on the opening words, and once read "booked" over a
+  // question that ended with "nothing has been booked".
+  return unchanged === undefined ? message : `${unchanged} ${message}`;
+};
+
+/** Sends a tool's envelope, stating the unchanged outcome on a refused write. */
+const sendEnvelope = (req: Request, res: Response, envelope: ToolEnvelope<unknown>): void => {
+  res
+    .status(200)
+    .json(
+      envelope.ok ? envelope : { ...envelope, message: withOutcome(req.path, envelope.message) },
+    );
+};
+
+/**
+ * What to ask the caller when a field failed validation, in place of "The request is
+ * invalid.", which the agent can neither say usefully nor act on. Field names only: the
+ * value that failed is never repeated.
+ */
+const ASK_AGAIN: Readonly<Record<string, string>> = {
+  'body.time': 'I did not catch the time. Which of the times I offered would you like?',
+  'body.date': 'Which day would you like? You can say today, tomorrow or a day of the week.',
+};
+
+/**
+ * The refused `date` and `time` values, and ONLY those, capped at 40 characters.
+ *
+ * They are a day and a clock time the agent wrote, never a name, a number or a date of birth,
+ * and the first refused bookings (2026-11-23) could not be diagnosed without them. Every
+ * other field stays out of the log.
+ */
+const SCHEDULE_FIELDS = ['date', 'time'] as const;
+
+const rejectedScheduleValues = (
+  error: AppError,
+  req: Request,
+): Record<string, string> | undefined => {
+  if (!(error instanceof ValidationError)) {
+    return undefined;
+  }
+
+  const body: unknown = req.body;
+  const values: Record<string, string> = {};
+
+  for (const field of SCHEDULE_FIELDS) {
+    const refused = error.errors.some((issue) => issue.field === `body.${field}`);
+    const value =
+      typeof body === 'object' && body !== null
+        ? (body as Record<string, unknown>)[field]
+        : undefined;
+
+    if (refused) {
+      values[field] = typeof value === 'string' ? value.slice(0, 40) : typeof value;
+    }
+  }
+
+  return Object.keys(values).length === 0 ? undefined : values;
+};
+
+const spokenRejection = (error: AppError): string => {
+  const asked =
+    error instanceof ValidationError
+      ? error.errors.map((issue) => ASK_AGAIN[issue.field]).find((ask) => ask !== undefined)
+      : undefined;
+
+  return asked ?? error.detail ?? 'I am not able to do that right now.';
+};
+
 const toSpokenError = (error: unknown, req: Request, res: Response, next: NextFunction): void => {
   if (res.headersSent) {
     next(error);
@@ -221,10 +368,13 @@ const toSpokenError = (error: unknown, req: Request, res: Response, next: NextFu
   }
 
   if (error instanceof AppError && error.status < 500) {
-    (req.log ?? logger).warn({ err: error, status: error.status }, 'voice tool call rejected');
+    (req.log ?? logger).warn(
+      { err: error, status: error.status, rejected: rejectedScheduleValues(error, req) },
+      'voice tool call rejected',
+    );
     res.status(200).json({
       ok: false,
-      message: error.detail ?? 'I am not able to do that right now.',
+      message: withOutcome(req.path, spokenRejection(error)),
       data: null,
     });
     return;
@@ -234,7 +384,10 @@ const toSpokenError = (error: unknown, req: Request, res: Response, next: NextFu
   (req.log ?? logger).error({ err: error }, 'voice tool call failed');
   res.status(200).json({
     ok: false,
-    message: 'I am not able to do that right now. I can have somebody call you back.',
+    message: withOutcome(
+      req.path,
+      'I am not able to do that right now. I can have somebody call you back.',
+    ),
     data: null,
   });
 };
@@ -314,7 +467,7 @@ export const voiceToolsRouter = (limits: VoiceToolLimits = {}): Router => {
     validate({ body: schemas.bookBodySchema }),
     async (req: Request, res: Response) => {
       const { body } = validatedData<unknown, unknown, schemas.BookBody>(req);
-      res.status(200).json(await service.book(voiceAgent(req), body, idempotencyKey(req)));
+      sendEnvelope(req, res, await service.book(voiceAgent(req), body, idempotencyKey(req)));
     },
   );
 
@@ -324,7 +477,7 @@ export const voiceToolsRouter = (limits: VoiceToolLimits = {}): Router => {
     validate({ body: schemas.rescheduleBodySchema }),
     async (req: Request, res: Response) => {
       const { body } = validatedData<unknown, unknown, schemas.RescheduleBody>(req);
-      res.status(200).json(await service.reschedule(voiceAgent(req), body));
+      sendEnvelope(req, res, await service.reschedule(voiceAgent(req), body));
     },
   );
 
@@ -334,7 +487,7 @@ export const voiceToolsRouter = (limits: VoiceToolLimits = {}): Router => {
     validate({ body: schemas.cancelBodySchema }),
     async (req: Request, res: Response) => {
       const { body } = validatedData<unknown, unknown, schemas.CancelBody>(req);
-      res.status(200).json(await service.cancel(voiceAgent(req), body));
+      sendEnvelope(req, res, await service.cancel(voiceAgent(req), body));
     },
   );
 

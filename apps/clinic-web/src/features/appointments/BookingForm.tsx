@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AvailabilityReason } from '@clinicai/api-client';
 import { APPOINTMENT_NOTES_MAX } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -261,149 +261,188 @@ export const BookingForm = ({
         {clinicLoading && <Spinner />}
 
         {!clinicLoading && !reviewing && (
-          <div className="flex flex-col gap-5">
-            <div className="flex flex-col gap-2">
-              <PatientPicker
-                selected={patientId === '' || patient === undefined ? undefined : patient}
-                onChange={setPatientId}
-              />
-              <button
-                type="button"
-                className="self-start font-semibold text-accent text-xs hover:underline"
-                onClick={() => {
-                  setAddingPatient(true);
-                }}
+          /*
+           * TWO COLUMNS (the 2026-11-25 redesign): the choices in numbered steps on the left,
+           * and what has been chosen so far on the right, so the receptionist reads the whole
+           * booking back to the caller without scrolling.
+           */
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_280px]">
+            {/*
+             * THE STEPS IN READING ORDER, one column (2026-11-26): patient, visit, time, notes.
+             * The date sits with the doctor and service, so the times below have the full width
+             * and a whole day of them takes two rows rather than four. That is what lets the
+             * sheet fit a laptop screen without breaking the order.
+             */}
+            <div className="flex min-w-0 flex-col gap-4">
+              <Step
+                number={1}
+                title="Patient"
+                action={
+                  <button
+                    type="button"
+                    className="font-semibold text-accent text-xs hover:underline"
+                    onClick={() => {
+                      setAddingPatient(true);
+                    }}
+                  >
+                    ＋ Add a new patient
+                  </button>
+                }
               >
-                ＋ Add a new patient
-              </button>
+                <PatientPicker
+                  selected={patientId === '' || patient === undefined ? undefined : patient}
+                  onChange={setPatientId}
+                />
+              </Step>
+
+              <Step number={2} title="Visit">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)]">
+                  {doctors.length === 0 ? (
+                    <Alert kind="warning">
+                      This clinic has no active doctor, so nothing can be booked yet.
+                    </Alert>
+                  ) : (
+                    <SelectField
+                      label="Doctor"
+                      value={doctorId}
+                      placeholder={doctors.length === 1 ? undefined : 'Choose a doctor'}
+                      onChange={(event) => {
+                        setDoctorId(event.target.value);
+                        resetTime();
+                      }}
+                      options={doctors.map((candidate) => ({
+                        value: candidate.id,
+                        // "Dr. Sudhir · Cardiology Specialist", as the reference writes a doctor.
+                        label:
+                          candidate.specialty === null
+                            ? candidate.fullName
+                            : `${candidate.fullName} · ${candidate.specialty}`,
+                      }))}
+                    />
+                  )}
+
+                  {services.length === 0 ? (
+                    <Alert kind="warning">
+                      This clinic has no active services, so there is nothing to book. Add one under
+                      Services first.
+                    </Alert>
+                  ) : (
+                    <SelectField
+                      label="Select service"
+                      value={serviceId}
+                      placeholder={services.length === 1 ? undefined : 'Choose a service'}
+                      onChange={(event) => {
+                        setServiceId(event.target.value);
+                        resetTime();
+                      }}
+                      options={services.map((candidate) => ({
+                        value: candidate.id,
+                        label: candidate.name,
+                      }))}
+                    />
+                  )}
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-semibold text-default text-xs">Appointment date</span>
+                    <input
+                      type="date"
+                      value={date}
+                      onChange={(event) => {
+                        setDate(event.target.value);
+                        resetTime();
+                      }}
+                      className="h-10 rounded-control border border-border bg-surface px-3.5 text-default text-sm"
+                    />
+                  </label>
+                </div>
+              </Step>
+
+              <Step number={3} title="Time">
+                <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
+                  <legend className="sr-only">Available time slots</legend>
+
+                  {(doctorId === '' || serviceId === '') && (
+                    <p className="m-0 text-muted text-xs">
+                      Choose a doctor and a service to see the free times.
+                    </p>
+                  )}
+
+                  {availability.isFetching && availability.data === undefined && <Spinner />}
+
+                  {availability.data !== undefined && availability.data.slots.length === 0 && (
+                    <p className="m-0 text-muted text-xs">
+                      {availability.data.reason === null
+                        ? 'No times are free that day.'
+                        : NO_SLOTS[availability.data.reason]}
+                    </p>
+                  )}
+
+                  {availability.data !== undefined && availability.data.slots.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {availability.data.slots.map((candidate) => (
+                        <button
+                          key={candidate.startAt}
+                          type="button"
+                          aria-pressed={startAt === candidate.startAt}
+                          onClick={() => {
+                            setStartAt(candidate.startAt);
+                            setProblem(undefined);
+                          }}
+                          className={cn(
+                            'h-9 min-w-[74px] rounded-full border px-3.5 font-semibold text-[0.8125rem] tabular-nums transition-colors',
+                            startAt === candidate.startAt
+                              ? 'border-accent bg-accent text-inverse shadow-accent'
+                              : 'border-border-chrome bg-surface text-default hover:border-accent hover:text-accent',
+                          )}
+                        >
+                          {candidate.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {doctor !== undefined && (
+                    <p className="m-0 text-muted text-xs">
+                      Calculated from {possessive(doctor.fullName)} hours for this weekday, break
+                      times, service duration, and existing bookings.
+                    </p>
+                  )}
+                </fieldset>
+              </Step>
+
+              <Step number={4} title="Notes">
+                <TextAreaField
+                  label="Notes (optional)"
+                  placeholder="Add helpful appointment notes"
+                  rows={2}
+                  maxLength={APPOINTMENT_NOTES_MAX}
+                  value={notes}
+                  onChange={(event) => {
+                    setNotes(event.target.value);
+                  }}
+                />
+              </Step>
             </div>
 
-            {doctors.length === 0 ? (
-              <Alert kind="warning">
-                This clinic has no active doctor, so nothing can be booked yet.
-              </Alert>
-            ) : (
-              <SelectField
-                label="Doctor"
-                value={doctorId}
-                placeholder={doctors.length === 1 ? undefined : 'Choose a doctor'}
-                onChange={(event) => {
-                  setDoctorId(event.target.value);
-                  resetTime();
-                }}
-                options={doctors.map((candidate) => ({
-                  value: candidate.id,
-                  // "Dr. Sudhir · Cardiology Specialist", as the reference writes a doctor.
-                  label:
-                    candidate.specialty === null
-                      ? candidate.fullName
-                      : `${candidate.fullName} · ${candidate.specialty}`,
-                }))}
-              />
-            )}
-
-            {services.length === 0 ? (
-              <Alert kind="warning">
-                This clinic has no active services, so there is nothing to book. Add one under
-                Services first.
-              </Alert>
-            ) : (
-              <SelectField
-                label="Select service"
-                value={serviceId}
-                placeholder={services.length === 1 ? undefined : 'Choose a service'}
-                onChange={(event) => {
-                  setServiceId(event.target.value);
-                  resetTime();
-                }}
-                options={services.map((candidate) => ({
-                  value: candidate.id,
-                  label: candidate.name,
-                }))}
-              />
-            )}
-
-            <label className="flex flex-col gap-1.5">
-              <span className="font-semibold text-default text-sm">Appointment date</span>
-              <input
-                type="date"
-                value={date}
-                onChange={(event) => {
-                  setDate(event.target.value);
-                  resetTime();
-                }}
-                className="h-[42px] rounded-control border border-border bg-surface px-3.5 text-default text-sm"
-              />
-            </label>
-
-            <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
-              <legend className="mb-2.5 font-semibold text-default text-sm">
-                Available time slots
-              </legend>
-
-              {(doctorId === '' || serviceId === '') && (
-                <p className="m-0 text-muted text-xs">
-                  Choose a doctor and a service to see the free times.
-                </p>
-              )}
-
-              {availability.isFetching && availability.data === undefined && <Spinner />}
-
-              {availability.data !== undefined && availability.data.slots.length === 0 && (
-                <p className="m-0 text-muted text-xs">
-                  {availability.data.reason === null
-                    ? 'No times are free that day.'
-                    : NO_SLOTS[availability.data.reason]}
-                </p>
-              )}
-
-              {availability.data !== undefined && availability.data.slots.length > 0 && (
-                <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
-                  {availability.data.slots.map((candidate) => (
-                    <button
-                      key={candidate.startAt}
-                      type="button"
-                      aria-pressed={startAt === candidate.startAt}
-                      onClick={() => {
-                        setStartAt(candidate.startAt);
-                        setProblem(undefined);
-                      }}
-                      className={cn(
-                        'h-10 rounded-control border font-bold text-[0.8125rem] transition-colors',
-                        startAt === candidate.startAt
-                          ? 'border-accent bg-accent text-inverse shadow-accent'
-                          : 'border-border bg-[#f6f8fc] text-accent hover:border-accent',
-                      )}
-                    >
-                      {candidate.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {doctor !== undefined && (
-                <p className="m-0 text-muted text-xs">
-                  Calculated from {possessive(doctor.fullName)} hours for this weekday, break times,
-                  service duration, and existing bookings.
-                </p>
-              )}
-            </fieldset>
-
-            <TextAreaField
-              label="Notes (optional)"
-              placeholder="Add helpful appointment notes"
-              rows={4}
-              maxLength={APPOINTMENT_NOTES_MAX}
-              value={notes}
-              onChange={(event) => {
-                setNotes(event.target.value);
-              }}
+            <Summary
+              rows={[
+                ['Patient', patient?.fullName ?? undefined],
+                ['Doctor', doctor?.fullName],
+                ['Service', service?.name],
+                ['Date', date === '' ? undefined : formatDate(`${date}T06:00:00.000Z`, 'UTC')],
+                ['Time', slot?.label],
+                [
+                  'Duration',
+                  service === undefined ? undefined : formatDuration(service.durationMinutes),
+                ],
+                ['Price', service === undefined ? undefined : formatMoney(service.priceMinor)],
+              ]}
             />
           </div>
         )}
 
         {reviewing && (
-          <dl className="m-0 flex flex-col gap-3 rounded-xl bg-accent-surface p-5">
+          <dl className="m-0 flex flex-col rounded-2xl border border-border-chrome px-5">
             {[
               ['Patient', patient?.fullName ?? '—'],
               ['Doctor', doctor?.fullName ?? '—'],
@@ -414,11 +453,14 @@ export const BookingForm = ({
               ['Price', service === undefined ? '—' : formatMoney(service.priceMinor)],
               ['Notes', notes.trim() === '' ? 'None' : notes.trim()],
             ].map(([label, value]) => (
-              <div key={label} className="flex items-baseline justify-between gap-4">
-                <dt className="font-semibold text-muted text-xs uppercase tracking-wide">
-                  {label}
-                </dt>
-                <dd className="m-0 font-semibold text-default text-sm">{value}</dd>
+              <div
+                key={label}
+                className="flex items-baseline justify-between gap-4 border-border-chrome border-b py-3 last:border-b-0"
+              >
+                <dt className="text-muted text-sm">{label}</dt>
+                <dd className="m-0 whitespace-pre-line break-words text-right font-semibold text-default text-sm">
+                  {value}
+                </dd>
               </div>
             ))}
           </dl>
@@ -446,3 +488,68 @@ export const BookingForm = ({
     </>
   );
 };
+
+/** One numbered group of the booking form: the number in a disc, then its title. */
+const Step = ({
+  number,
+  title,
+  action,
+  children,
+}: {
+  readonly number: number;
+  readonly title: string;
+  /** A small link at the right of the step's heading, such as "Add a new patient". */
+  readonly action?: ReactNode | undefined;
+  readonly children: ReactNode;
+}) => (
+  <section className="flex flex-col gap-3" aria-label={title}>
+    <span className="flex items-center gap-2.5">
+      <span
+        aria-hidden="true"
+        className="grid size-6 place-items-center rounded-full bg-ink font-bold text-[0.6875rem] text-inverse"
+      >
+        {number}
+      </span>
+      <span className="font-semibold text-default text-sm">{title}</span>
+      {action !== undefined && <span className="ml-auto">{action}</span>}
+    </span>
+    <div className="flex flex-col gap-4 pl-[34px]">{children}</div>
+  </section>
+);
+
+/**
+ * What has been chosen so far, beside the choices. A choice not made yet reads as a dash in the
+ * subtle colour, so the gaps are as visible as the answers.
+ */
+const Summary = ({
+  rows,
+}: {
+  readonly rows: readonly (readonly [string, string | undefined])[];
+}) => (
+  <aside
+    aria-label="Booking summary"
+    className="flex h-fit flex-col rounded-2xl bg-surface-muted p-4 md:sticky md:top-0"
+  >
+    <span className="mb-2 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
+      Summary
+    </span>
+    <dl className="m-0 flex flex-col">
+      {rows.map(([label, value]) => (
+        <div
+          key={label}
+          className="flex items-baseline justify-between gap-3 border-border border-b py-2.5 last:border-b-0"
+        >
+          <dt className="shrink-0 text-muted text-xs">{label}</dt>
+          <dd
+            className={cn(
+              'm-0 min-w-0 break-words text-right text-xs',
+              value === undefined ? 'text-subtle' : 'font-semibold text-default',
+            )}
+          >
+            {value ?? '—'}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  </aside>
+);

@@ -59,15 +59,22 @@ const tintFor = (status: AppointmentStatus, source: AppointmentView['source']): 
         ? 'bg-warning-surface'
         : kind === 'danger'
           ? 'bg-danger-surface'
-          : 'bg-background';
+          : 'bg-surface-muted';
 };
 
-const DOT: Record<string, string> = {
-  info: '#356ae6',
-  success: '#20b486',
-  warning: '#f3a64a',
-  danger: '#ef5350',
-  neutral: '#b7c0d1',
+/** The status dot, from the theme's status colours: no raw colour in a component. */
+const dotFor = (status: AppointmentStatus, source: AppointmentView['source']): string => {
+  const kind = statusBadge(status, source);
+
+  return kind === 'success'
+    ? 'bg-success'
+    : kind === 'info'
+      ? 'bg-accent'
+      : kind === 'warning'
+        ? 'bg-warning'
+        : kind === 'danger'
+          ? 'bg-danger'
+          : 'bg-subtle';
 };
 
 const groupByDay = (
@@ -122,7 +129,7 @@ const FreeDay = ({
 
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center">
-      <span className="grid size-14 place-items-center rounded-xl bg-accent-surface text-accent">
+      <span className="grid size-14 place-items-center rounded-2xl bg-accent-surface text-accent">
         <CalendarPlus size={26} aria-hidden="true" />
       </span>
       <strong className="mt-4 font-semibold text-default text-md">
@@ -133,7 +140,7 @@ const FreeDay = ({
           ? 'This day has passed, and no appointment was booked on it.'
           : 'This day is free. Book a patient in, or the AI receptionist will fill it as calls come in.'}
       </p>
-      <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-surface-sunken px-3 py-1.5 text-muted text-xs">
+      <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-surface-muted px-3 py-1.5 font-medium text-muted text-xs">
         <Clock size={13} aria-hidden="true" />
         {openingFor(day, hours)}
       </span>
@@ -143,7 +150,7 @@ const FreeDay = ({
           onClick={() => {
             onBook(day);
           }}
-          className="mt-5 flex h-10 items-center gap-1.5 rounded-control bg-accent px-4 font-semibold text-inverse text-sm shadow-accent hover:opacity-95"
+          className="mt-5 flex h-10 items-center gap-1.5 rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent hover:bg-accent-strong"
         >
           <Plus size={16} aria-hidden="true" />
           Book an appointment
@@ -196,7 +203,7 @@ export const MonthView = ({
   const appointments = day.data?.appointments ?? [];
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_460px]">
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
       <Card padded={false} className="overflow-hidden p-0">
         {month.isError && (
           <div className="p-4">
@@ -213,7 +220,7 @@ export const MonthView = ({
                 <th
                   key={heading}
                   scope="col"
-                  className="h-[46px] border-border-chrome border-b bg-surface-sunken font-semibold text-muted text-xs uppercase"
+                  className="h-11 border-border-chrome border-b bg-surface font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
                 >
                   {heading}
                 </th>
@@ -231,7 +238,7 @@ export const MonthView = ({
                   return (
                     <td
                       key={date}
-                      className="h-[96px] border-border-chrome border-r border-b p-0 align-top last:border-r-0"
+                      className="h-[100px] border-border-chrome border-r border-b p-0 align-top last:border-r-0"
                     >
                       <button
                         type="button"
@@ -241,35 +248,50 @@ export const MonthView = ({
                           onSelectDay(date);
                         }}
                         className={cn(
-                          'flex h-[96px] w-full flex-col gap-1.5 p-3 text-left',
+                          'flex h-[100px] w-full flex-col gap-2 p-2.5 text-left transition-colors',
                           selected
-                            ? 'bg-accent-surface/50 outline-2 outline-accent -outline-offset-2'
+                            ? 'bg-accent-surface/60'
                             : inMonth
-                              ? 'bg-surface hover:bg-background'
-                              : 'bg-[#fbfcfe]',
+                              ? 'bg-surface hover:bg-surface-muted'
+                              : 'bg-surface-muted/60',
                         )}
                       >
+                        {/*
+                         * The day number in a disc: filled in ink when selected, ringed in the
+                         * accent when it is today, so the two never look alike.
+                         */}
                         <span
                           className={cn(
-                            'text-xs',
-                            inMonth ? 'text-default' : 'text-[#bbc2d0]',
-                            date === today && 'font-bold text-accent',
+                            'grid size-7 place-items-center rounded-full font-semibold text-xs tabular-nums',
+                            selected
+                              ? 'bg-ink text-inverse'
+                              : date === today
+                                ? 'text-accent ring-2 ring-accent'
+                                : inMonth
+                                  ? 'text-default'
+                                  : 'text-subtle',
                           )}
                         >
                           {Number(date.slice(-2))}
                         </span>
-                        <span aria-hidden="true" className="flex flex-wrap gap-1">
-                          {dots.slice(0, 6).map((appointment) => (
-                            <span
-                              key={appointment.id}
-                              className="size-1.5 rounded-full"
-                              style={{
-                                backgroundColor:
-                                  DOT[statusBadge(appointment.status, appointment.source)],
-                              }}
-                            />
-                          ))}
-                        </span>
+                        {dots.length > 0 && (
+                          <span aria-hidden="true" className="flex items-center gap-1 pl-1">
+                            {dots.slice(0, 4).map((appointment) => (
+                              <span
+                                key={appointment.id}
+                                className={cn(
+                                  'size-1.5 rounded-full',
+                                  dotFor(appointment.status, appointment.source),
+                                )}
+                              />
+                            ))}
+                            {dots.length > 4 && (
+                              <span className="font-semibold text-[0.625rem] text-muted">
+                                +{dots.length - 4}
+                              </span>
+                            )}
+                          </span>
+                        )}
                       </button>
                     </td>
                   );
@@ -283,10 +305,10 @@ export const MonthView = ({
       <Card padded={false} className="p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <span className="font-bold text-accent text-xs uppercase tracking-[1px]">
+            <span className="font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
               Selected day
             </span>
-            <h2 className="m-0 mt-1 font-bold text-[1.25rem] text-default tracking-[-0.3px]">
+            <h2 className="m-0 mt-1 font-bold text-lg text-default tracking-[-0.3px]">
               {dayLabel(anchor, { weekday: 'long', month: 'long', day: 'numeric' })}
             </h2>
           </div>
@@ -294,29 +316,29 @@ export const MonthView = ({
               panel, and the header's New Appointment is on every screen. */}
         </div>
 
-        <div className="mt-5">
+        <div className="mt-4">
           {day.isFetching && day.data === undefined && <Spinner />}
           {day.data !== undefined && appointments.length === 0 && (
             <FreeDay day={anchor} today={today} hours={hours} onBook={onBook} />
           )}
-          <ul className="m-0 flex list-none flex-col p-0">
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {appointments.map((appointment) => (
-              <li key={appointment.id} className="border-border-chrome border-b">
+              <li key={appointment.id}>
                 <button
                   type="button"
                   onClick={() => {
                     onOpen(appointment);
                   }}
-                  className="flex w-full items-center gap-4 px-2.5 py-4 text-left hover:bg-background"
+                  className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors hover:bg-surface-muted"
                 >
-                  <span className="w-12 shrink-0 text-muted text-[0.8125rem]">
+                  <span className="w-[54px] shrink-0 rounded-lg bg-surface-muted py-1.5 text-center font-semibold text-default text-xs tabular-nums">
                     {formatTime24(appointment.startAt, timeZone)}
                   </span>
-                  <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="truncate text-default text-[0.8125rem]">
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="truncate font-semibold text-default text-sm">
                       {appointment.patient.fullName ?? 'Name hidden'}
                     </span>
-                    <span className="truncate text-[0.6875rem] text-muted">
+                    <span className="truncate text-muted text-xs">
                       {appointment.service?.name ?? 'No service'}
                     </span>
                   </span>
@@ -358,21 +380,35 @@ export const WeekView = ({ anchor, today, timeZone, onOpen, onBook }: ViewProps)
         </Alert>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         {days.map((date) => {
           const items = byDay.get(date) ?? [];
           const isToday = date === today;
 
           return (
-            <Card key={date} padded={false} className="flex min-h-[380px] flex-col gap-2.5 p-2.5">
-              <div
-                className={cn(
-                  'flex items-center justify-between rounded-lg px-2 py-2',
-                  isToday ? 'bg-accent-surface' : 'bg-surface-sunken',
-                )}
-              >
-                <span className="text-muted text-xs">{dayLabel(date, { weekday: 'short' })}</span>
-                <span className={cn('text-md', isToday ? 'text-accent' : 'text-default')}>
+            <Card
+              key={date}
+              padded={false}
+              className={cn(
+                'flex min-h-[420px] flex-col gap-2 p-2',
+                isToday && 'ring-2 ring-accent/30',
+              )}
+            >
+              <div className="flex items-center justify-between px-2 pt-1.5 pb-1">
+                <span
+                  className={cn(
+                    'font-semibold text-xs uppercase tracking-[0.6px]',
+                    isToday ? 'text-accent' : 'text-subtle',
+                  )}
+                >
+                  {dayLabel(date, { weekday: 'short' })}
+                </span>
+                <span
+                  className={cn(
+                    'grid size-8 place-items-center rounded-full font-bold text-sm tabular-nums',
+                    isToday ? 'bg-accent text-inverse shadow-accent' : 'text-default',
+                  )}
+                >
                   {Number(date.slice(-2))}
                 </span>
               </div>
@@ -388,17 +424,24 @@ export const WeekView = ({ anchor, today, timeZone, onOpen, onBook }: ViewProps)
                   }}
                   aria-label={`${formatTime24(appointment.startAt, timeZone)}, ${appointment.patient.fullName ?? 'Name hidden'}, ${statusLabel(appointment.status, appointment.source)}`}
                   className={cn(
-                    'flex flex-col gap-1 rounded-xl p-2.5 text-left hover:brightness-[0.98]',
+                    'flex flex-col gap-1 rounded-xl p-2.5 text-left transition hover:brightness-[0.97]',
                     tintFor(appointment.status, appointment.source),
                   )}
                 >
-                  <span className="text-default text-xs">
+                  <span className="flex items-center gap-1.5 font-semibold text-default text-xs tabular-nums">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'size-1.5 rounded-full',
+                        dotFor(appointment.status, appointment.source),
+                      )}
+                    />
                     {formatTime24(appointment.startAt, timeZone)}
                   </span>
-                  <span className="font-medium text-default text-[0.8125rem]">
+                  <span className="truncate font-semibold text-default text-[0.8125rem]">
                     {appointment.patient.fullName ?? 'Name hidden'}
                   </span>
-                  <span className="text-[0.6875rem] text-muted">
+                  <span className="truncate text-[0.6875rem] text-muted">
                     {appointment.service?.name ?? 'No service'}
                   </span>
                 </button>
@@ -411,7 +454,7 @@ export const WeekView = ({ anchor, today, timeZone, onOpen, onBook }: ViewProps)
                     onBook(date);
                   }}
                   aria-label={`Add an appointment on ${date}`}
-                  className="flex h-9 items-center justify-center gap-1 rounded-lg border border-border border-dashed text-muted text-xs hover:border-accent hover:text-accent"
+                  className="flex h-9 items-center justify-center gap-1 rounded-xl border border-border-strong border-dashed font-medium text-muted text-xs hover:border-accent hover:text-accent"
                 >
                   <Plus size={12} aria-hidden="true" />
                   Add
@@ -474,7 +517,7 @@ export const DayView = ({
     <Card padded={false} className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-3 pb-4">
         <div className="flex flex-wrap items-baseline gap-2.5 pl-20">
-          <h2 className="m-0 font-medium text-default text-md">
+          <h2 className="m-0 font-bold text-default text-lg tracking-[-0.3px]">
             {dayLabel(anchor, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
           </h2>
           <span className="text-muted text-xs">
@@ -494,7 +537,7 @@ export const DayView = ({
             onClick={() => {
               onBook(anchor);
             }}
-            className="flex h-10 items-center gap-1.5 rounded-control bg-accent px-4 font-semibold text-inverse text-sm shadow-accent hover:opacity-95"
+            className="flex h-10 items-center gap-1.5 rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent hover:bg-accent-strong"
           >
             <Plus size={16} aria-hidden="true" />
             New Appointment
@@ -511,10 +554,12 @@ export const DayView = ({
           return (
             <li
               key={hour}
-              className="grid min-h-[88px] grid-cols-[76px_minmax(0,1fr)] border-border-chrome border-t"
+              className="grid min-h-[84px] grid-cols-[76px_minmax(0,1fr)] border-border-chrome border-t"
             >
-              <span className="pt-4 text-muted text-xs">{minute(hour * 60)}</span>
-              <div className="flex flex-col gap-2 border-border-chrome border-l py-2 pl-2">
+              <span className="pt-3 font-semibold text-subtle text-xs tabular-nums">
+                {minute(hour * 60)}
+              </span>
+              <div className="flex flex-wrap content-start gap-2 border-border-chrome border-l py-2 pl-3">
                 {inHour.map((appointment) => (
                   <button
                     key={appointment.id}
@@ -522,14 +567,27 @@ export const DayView = ({
                     onClick={() => {
                       onOpen(appointment);
                     }}
-                    className="flex w-full max-w-[360px] flex-col gap-1 rounded-md border-accent border-l-[3px] bg-accent-surface px-3 py-2.5 text-left hover:brightness-[0.98]"
+                    className={cn(
+                      'flex w-full max-w-[300px] flex-col gap-1 rounded-xl px-3.5 py-2.5 text-left transition hover:brightness-[0.97]',
+                      tintFor(appointment.status, appointment.source),
+                    )}
                   >
-                    <span className="text-default text-[0.8125rem]">
+                    <span className="flex items-center gap-1.5 font-semibold text-default text-[0.8125rem]">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'size-1.5 shrink-0 rounded-full',
+                          dotFor(appointment.status, appointment.source),
+                        )}
+                      />
                       {formatTime24(appointment.startAt, timeZone)} ·{' '}
                       {appointment.patient.fullName ?? 'Name hidden'}
                     </span>
-                    <span className="text-[0.6875rem] text-muted">
+                    <span className="flex items-center justify-between gap-2 text-[0.6875rem] text-muted">
                       {appointment.service?.name ?? 'No service'}
+                      <span className="font-semibold">
+                        {statusLabel(appointment.status, appointment.source)}
+                      </span>
                     </span>
                   </button>
                 ))}

@@ -1,15 +1,19 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import type { OverviewRange } from '@clinicai/api-client';
+import { ChevronRight, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
+import type { AppointmentView, CallView, OverviewRange } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
+import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
+import { CardHeader } from '../../components/ui/Card';
+import { cn } from '../../components/ui/cn';
 import { Spinner } from '../../components/ui/Spinner';
 import { Badge } from '../../components/ui/Table';
 import { useAuth } from '../../app/AuthProvider';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { useClinic } from '../clinic/api';
-import { useAppointmentsQuery } from '../appointments/api';
+import { useAgendaQuery, useAppointmentsQuery } from '../appointments/api';
 import { statusBadge, statusLabel } from '../appointments/status';
 import { useCallsQuery } from '../calls/api';
 import {
@@ -20,7 +24,7 @@ import {
 } from '../calls/status';
 import { useOverviewQuery } from './api';
 import { CalendarCard } from './CalendarCard';
-import { HeroCard, KpiRow, Panel } from './cards';
+import { HeroCard, KpiRow, Panel, type TodayCounts } from './cards';
 
 /**
  * The Overview, as the dashboard design lays it out and as the clinic's reference crops show.
@@ -39,6 +43,31 @@ import { HeroCard, KpiRow, Panel } from './cards';
  * list, which are the PHI-bearing reads and are audited as such.
  */
 
+/**
+ * Today's appointments as the hero counts them. Booked is everything not cancelled; "still
+ * to come" is what has not started yet, so the figure falls through the day.
+ */
+const todayCounts = (
+  appointments: readonly AppointmentView[] | undefined,
+  now: Date,
+): TodayCounts | undefined => {
+  if (appointments === undefined) {
+    return undefined;
+  }
+
+  const kept = appointments.filter((row) => row.status !== 'CANCELLED');
+  return {
+    booked: kept.length,
+    seen: kept.filter((row) => row.status === 'COMPLETED').length,
+    toCome: kept.filter(
+      (row) =>
+        (row.status === 'SCHEDULED' || row.status === 'CONFIRMED') &&
+        new Date(row.startAt).getTime() > now.getTime(),
+    ).length,
+    missed: kept.filter((row) => row.status === 'NO_SHOW').length,
+  };
+};
+
 /** The first name, as a greeting uses it: "Priya Shah" greets Priya. */
 const firstName = (fullName: string): string => fullName.trim().split(/\s+/)[0] ?? fullName;
 
@@ -52,6 +81,9 @@ export const OverviewPage = () => {
   const today = clinicLoading ? '' : clinicToday(timeZone);
 
   const overview = useOverviewQuery({ range }, { skip: clinicLoading });
+  // The same day query the calendar makes, so this costs no second request.
+  const todayAgenda = useAgendaQuery({ range: 'day', on: today }, { skip: today === '' });
+  const counts = todayCounts(todayAgenda.data?.appointments, now);
 
   if (clinicLoading || today === '') {
     return <Spinner />;
@@ -71,14 +103,15 @@ export const OverviewPage = () => {
        * far narrower than the window breakpoint implied, and viewport rules squeezed the
        * activity card into one word per line.
        */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_440px] 2xl:grid-cols-[minmax(0,1fr)_492px]">
-        <div className="@container flex min-w-0 flex-col gap-4">
-          <div className="flex flex-wrap gap-4">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_460px]">
+        <div className="@container flex min-w-0 flex-col gap-5">
+          <div>
             <HeroCard
               personName={firstName(user?.fullName ?? '')}
               timeZone={timeZone}
               agent={overview.data?.agent}
               voiceAgent={clinic?.voiceAgent}
+              today={counts}
               range={range}
               onRangeChange={setRange}
               now={now}
@@ -102,8 +135,10 @@ export const OverviewPage = () => {
           )}
 
           <KpiRow overview={overview.data} range={range} />
-          <UpcomingAppointments timeZone={timeZone} now={now} />
-          <RecentCalls timeZone={timeZone} />
+          <div className="grid gap-5 @5xl:grid-cols-2">
+            <UpcomingAppointments timeZone={timeZone} now={now} />
+            <RecentCalls timeZone={timeZone} />
+          </div>
         </div>
 
         <CalendarCard timeZone={timeZone} today={today} />
@@ -112,16 +147,80 @@ export const OverviewPage = () => {
   );
 };
 
-/** "Recent AI Calls", from the design's foot: the four newest, newest first. */
+/** "View all", as a quiet pill: the card's way into the full screen. */
+const ViewAll = ({ to, label }: { readonly to: string; readonly label: string }) => (
+  <Link
+    to={to}
+    aria-label={label}
+    className="inline-flex h-8 items-center gap-1 rounded-full bg-surface-muted pr-2.5 pl-3.5 font-semibold text-default text-xs hover:bg-border"
+  >
+    View all
+    <ChevronRight size={14} aria-hidden="true" />
+  </Link>
+);
+
+/** One row of a compact list: who, what, when, and the status, as the reference's lists. */
+const ListRow = ({
+  name,
+  detail,
+  when,
+  whenDetail,
+  badge,
+  leading,
+}: {
+  readonly name: string;
+  readonly detail: string;
+  readonly when: string;
+  readonly whenDetail?: string | undefined;
+  readonly badge: ReactNode;
+  readonly leading: ReactNode;
+}) => (
+  <li className="flex items-center gap-3.5 border-border-chrome border-t py-3 first:border-t-0 first:pt-0 last:pb-0">
+    {leading}
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <strong className="truncate font-semibold text-default text-sm">{name}</strong>
+      <span className="truncate text-muted text-xs">{detail}</span>
+    </span>
+    <span className="hidden shrink-0 flex-col items-end gap-0.5 @lg:flex">
+      <span className="font-semibold text-default text-xs tabular-nums">{when}</span>
+      {whenDetail !== undefined && <span className="text-muted text-xs">{whenDetail}</span>}
+    </span>
+    <span className="flex w-[118px] shrink-0 justify-end">{badge}</span>
+  </li>
+);
+
+/** The direction of a call as a small tile: in, out, or missed. */
+const CallGlyph = ({ call }: { readonly call: CallView }) => {
+  const Glyph =
+    call.status === 'MISSED' || call.status === 'ABANDONED'
+      ? PhoneMissed
+      : call.direction === 'OUTBOUND'
+        ? PhoneOutgoing
+        : PhoneIncoming;
+
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'grid size-9 shrink-0 place-items-center rounded-xl',
+        Glyph === PhoneMissed ? 'bg-danger-surface text-danger' : 'bg-accent-surface text-accent',
+      )}
+    >
+      <Glyph size={16} />
+    </span>
+  );
+};
+
+/** "Recent AI Calls": the four newest, newest first. */
 const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
   const { data, isLoading } = useCallsQuery({ limit: 4 });
 
   return (
-    <Panel className="p-5">
-      <TableHeading
+    <Panel className="@container p-5">
+      <CardHeader
         title="Recent AI Calls"
-        subtitle="Latest conversations handled by ClinicAI"
-        to="/calls"
+        description="Latest conversations handled by ClinicAI"
+        aside={<ViewAll to="/calls" label="View all calls" />}
       />
 
       {isLoading && <Spinner />}
@@ -133,37 +232,25 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
       )}
 
       {data !== undefined && data.items.length > 0 && (
-        <table className="w-full border-collapse text-left text-xs">
-          <caption className="sr-only">The four most recent calls</caption>
-          <thead>
-            <tr className="text-muted">
-              <th className="py-2 font-semibold">Time</th>
-              <th className="py-2 font-semibold">Caller</th>
-              <th className="py-2 font-semibold">Outcome</th>
-              <th className="py-2 font-semibold">Duration</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((call) => (
-              <tr key={call.id} className="border-border-chrome border-t">
-                <td className="py-2.5 text-muted">
-                  {formatTime(call.startedAt ?? call.createdAt, timeZone).toUpperCase()}
-                </td>
-                <td className="py-2.5 font-semibold text-default">{callerLabel(call)}</td>
-                <td className="py-2.5">
-                  <Badge kind={callBadge(call.status)}>{callStatus(call.status)}</Badge>
-                </td>
-                <td className="py-2.5 text-muted">{durationLabel(call.durationSeconds)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul aria-label="The four most recent calls" className="m-0 list-none p-0">
+          {data.items.map((call) => (
+            <ListRow
+              key={call.id}
+              leading={<CallGlyph call={call} />}
+              name={callerLabel(call)}
+              detail={`${call.direction === 'OUTBOUND' ? 'Outgoing' : 'Incoming'} · ${durationLabel(call.durationSeconds)}`}
+              when={formatTime(call.startedAt ?? call.createdAt, timeZone).toUpperCase()}
+              whenDetail={formatDate(call.startedAt ?? call.createdAt, timeZone)}
+              badge={<Badge kind={callBadge(call.status)}>{callStatus(call.status)}</Badge>}
+            />
+          ))}
+        </ul>
       )}
     </Panel>
   );
 };
 
-/** "Upcoming Appointments", from the design's foot: the next four from now. */
+/** "Upcoming Appointments": the next four from now. */
 const UpcomingAppointments = ({
   timeZone,
   now,
@@ -178,11 +265,11 @@ const UpcomingAppointments = ({
   });
 
   return (
-    <Panel className="p-5">
-      <TableHeading
+    <Panel className="@container p-5">
+      <CardHeader
         title="Upcoming Appointments"
-        subtitle="Next confirmed and pending visits"
-        to="/appointments"
+        description="Next confirmed and pending visits"
+        aside={<ViewAll to="/appointments" label="View all appointments" />}
       />
 
       {isLoading && <Spinner />}
@@ -192,57 +279,24 @@ const UpcomingAppointments = ({
       )}
 
       {data !== undefined && data.items.length > 0 && (
-        <table className="w-full border-collapse text-left text-xs">
-          <caption className="sr-only">The next four appointments</caption>
-          <thead>
-            <tr className="text-muted">
-              <th className="py-2 font-semibold">Time</th>
-              <th className="py-2 font-semibold">Patient</th>
-              <th className="py-2 font-semibold">Service</th>
-              <th className="py-2 font-semibold">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((appointment) => (
-              <tr key={appointment.id} className="border-border-chrome border-t">
-                <td className="py-2.5 text-muted">
-                  {formatDate(appointment.startAt, timeZone)},{' '}
-                  {formatTime(appointment.startAt, timeZone).toUpperCase()}
-                </td>
-                <td className="py-2.5 font-semibold text-default">
-                  {appointment.patient.fullName ?? 'Name hidden'}
-                </td>
-                <td className="py-2.5 text-muted">{appointment.service?.name ?? '—'}</td>
-                <td className="py-2.5">
-                  <Badge kind={statusBadge(appointment.status, appointment.source)}>
-                    {statusLabel(appointment.status, appointment.source)}
-                  </Badge>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul aria-label="The next four appointments" className="m-0 list-none p-0">
+          {data.items.map((appointment) => (
+            <ListRow
+              key={appointment.id}
+              leading={<Avatar name={appointment.patient.fullName} />}
+              name={appointment.patient.fullName ?? 'Name hidden'}
+              detail={`${appointment.service?.name ?? 'Visit'} · ${appointment.doctor.fullName}`}
+              when={formatTime(appointment.startAt, timeZone).toUpperCase()}
+              whenDetail={formatDate(appointment.startAt, timeZone)}
+              badge={
+                <Badge kind={statusBadge(appointment.status, appointment.source)}>
+                  {statusLabel(appointment.status, appointment.source)}
+                </Badge>
+              }
+            />
+          ))}
+        </ul>
       )}
     </Panel>
   );
 };
-
-const TableHeading = ({
-  title,
-  subtitle,
-  to,
-}: {
-  readonly title: string;
-  readonly subtitle: string;
-  readonly to: string;
-}) => (
-  <div className="mb-3 flex items-start justify-between">
-    <div>
-      <h2 className="m-0 font-bold text-default text-md tracking-[-0.25px]">{title}</h2>
-      <p className="m-0 pt-[5px] text-muted text-xs">{subtitle}</p>
-    </div>
-    <Link to={to} className="font-bold text-accent text-xs hover:underline">
-      View all →
-    </Link>
-  </div>
-);
