@@ -174,8 +174,17 @@ export const FreeSlotsCard = ({
         </p>
       )}
 
+      {/*
+       * A FIXED HEIGHT, SCROLLED INSIDE (2026-11-27). A fully open day has thirty or more free
+       * times, and the card no longer grows with them, so the page keeps its layout. The count
+       * chip still gives the total. The region is focusable so a keyboard can scroll it.
+       */}
       {free.length > 0 && (
-        <div className="flex flex-col gap-4">
+        <section
+          aria-label="Free times"
+          tabIndex={0}
+          className="-mr-2 flex max-h-[236px] flex-col gap-4 overflow-y-auto pr-2 focus-visible:outline-2 focus-visible:outline-accent"
+        >
           {PARTS.map(([part, heading, Icon]) => {
             const inPart = free.filter((slot) => partOf(slot.startAt, timeZone) === part);
 
@@ -209,7 +218,7 @@ export const FreeSlotsCard = ({
               </section>
             );
           })}
-        </div>
+        </section>
       )}
     </Panel>
   );

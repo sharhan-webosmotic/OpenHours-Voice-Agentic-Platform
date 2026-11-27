@@ -124,7 +124,12 @@ export const CalendarCard = ({
   const appointments = day.data?.appointments ?? [];
 
   return (
-    <Panel className="flex flex-col p-5">
+    /*
+     * FITS ITS CONTENT AND STAYS IN VIEW (2026-11-27). Beside the taller left column it used to
+     * stretch, leaving an empty panel under the day list. On a wide screen it now ends with its
+     * own content and stays pinned under the header while the page scrolls.
+     */
+    <Panel className="flex flex-col p-5 xl:sticky xl:top-[92px] xl:self-start">
       <CardHeader
         title="Calendar & Bookings"
         description="Manage clinic availability and appointments"
