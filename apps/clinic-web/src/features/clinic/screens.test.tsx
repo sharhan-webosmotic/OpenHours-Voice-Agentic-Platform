@@ -520,7 +520,7 @@ describe('the overview', () => {
     expect(screen.queryByRole('heading', { name: 'Call Outcomes' })).not.toBeInTheDocument();
   });
 
-  it('lists the recent calls with their number, time, length and outcome, and opens one', async () => {
+  it('lists the recent calls with their number, time, length and status, and opens one', async () => {
     renderWith(<OverviewPage />, signedIn());
 
     const table = await screen.findByRole('table', { name: 'The most recent calls' });
@@ -530,8 +530,7 @@ describe('the overview', () => {
     expect(within(row).getByText('+919876543210')).toBeInTheDocument();
     expect(within(row).getByText('1m 32s')).toBeInTheDocument();
     expect(within(row).getByText('Incoming')).toBeInTheDocument();
-    expect(within(row).getByText('Not classified')).toBeInTheDocument();
-    expect(within(row).getByText('Recorded')).toBeInTheDocument();
+    expect(within(row).getByText('Completed')).toBeInTheDocument();
 
     await userEvent.click(
       within(row).getByRole('button', { name: 'Open the call with Test Patient One' }),

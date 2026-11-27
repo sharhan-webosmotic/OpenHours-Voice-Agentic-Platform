@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { AudioLines, ChevronRight, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
+import { ChevronRight, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
 import type { AppointmentView, CallView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -19,8 +19,6 @@ import {
   callerLabel,
   directionLabel,
   durationLabel,
-  outcomeBadge,
-  outcomeLabel,
   statusBadge as callBadge,
   statusLabel as callStatus,
 } from '../calls/status';
@@ -151,9 +149,11 @@ export const OverviewPage = () => {
           )}
 
           <KpiRow overview={overview.data} range="today" />
-          {/* Full width, one under the other (2026-11-27): the calls need room for their detail. */}
-          <RecentCalls timeZone={timeZone} />
-          <FreeSlotsCard timeZone={timeZone} today={today} />
+          {/* Side by side when there is room, the calls a little wider; stacked when there is not. */}
+          <div className="grid gap-5 @4xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <RecentCalls timeZone={timeZone} />
+            <FreeSlotsCard timeZone={timeZone} today={today} />
+          </div>
         </div>
 
         <CalendarCard timeZone={timeZone} today={today} />
@@ -205,9 +205,10 @@ const HEAD =
 const CELL = 'border-border-chrome border-t px-3 py-3 align-middle first:pl-0 last:pr-0';
 
 /**
- * "Recent AI Calls": the five newest, newest first, across the page's full width (2026-11-27)
- * so each row has room for the number, the time and date, the duration, what came of the call
- * and whether it was recorded. A row opens the same call sheet as the Calls screen.
+ * "Recent AI Calls": the five newest, newest first. Each row gives the caller and their number,
+ * the time and date, the length and direction, and the status, and opens the same call sheet
+ * as the Calls screen. What came of the call and its recording are in that sheet: the card
+ * shares its row with the free slots, so it keeps to what the desk reads at a glance.
  *
  * Narrower columns drop out as the card narrows, the caller and the status last.
  */
@@ -241,14 +242,8 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
               <th scope="col" className={cn(HEAD, 'hidden @md:table-cell')}>
                 When
               </th>
-              <th scope="col" className={cn(HEAD, 'hidden @xl:table-cell')}>
+              <th scope="col" className={cn(HEAD, 'hidden @lg:table-cell')}>
                 Duration
-              </th>
-              <th scope="col" className={cn(HEAD, 'hidden @xl:table-cell')}>
-                Outcome
-              </th>
-              <th scope="col" className={cn(HEAD, 'hidden @3xl:table-cell')}>
-                Recording
               </th>
               <th scope="col" className={cn(HEAD, 'text-right')}>
                 Status
@@ -292,26 +287,12 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
                       <span className="text-muted text-xs">{formatDate(at, timeZone)}</span>
                     </span>
                   </td>
-                  <td className={cn(CELL, 'hidden @xl:table-cell')}>
+                  <td className={cn(CELL, 'hidden @lg:table-cell')}>
                     <span className="flex flex-col gap-0.5">
                       <span className="font-semibold text-default text-xs tabular-nums">
                         {durationLabel(call.durationSeconds)}
                       </span>
                       <span className="text-muted text-xs">{directionLabel(call.direction)}</span>
-                    </span>
-                  </td>
-                  <td className={cn(CELL, 'hidden @xl:table-cell')}>
-                    <Badge kind={outcomeBadge(call.outcome)}>{outcomeLabel(call.outcome)}</Badge>
-                  </td>
-                  <td className={cn(CELL, 'hidden @3xl:table-cell')}>
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1.5 text-xs',
-                        call.hasRecording ? 'font-semibold text-default' : 'text-muted',
-                      )}
-                    >
-                      <AudioLines size={14} aria-hidden="true" />
-                      {call.hasRecording ? 'Recorded' : 'None yet'}
                     </span>
                   </td>
                   <td className={cn(CELL, 'text-right')}>

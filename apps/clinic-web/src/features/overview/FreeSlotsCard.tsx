@@ -122,7 +122,7 @@ export const FreeSlotsCard = ({
   };
 
   return (
-    <Panel className="flex flex-col p-5">
+    <Panel className="flex h-full flex-col p-5">
       <CardHeader
         title="Free slots today"
         description={
@@ -175,50 +175,56 @@ export const FreeSlotsCard = ({
       )}
 
       {/*
-       * A FIXED HEIGHT, SCROLLED INSIDE (2026-11-27). A fully open day has thirty or more free
-       * times, and the card no longer grows with them, so the page keeps its layout. The count
-       * chip still gives the total. The region is focusable so a keyboard can scroll it.
+       * SCROLLED INSIDE, NEVER GROWING (2026-11-27). A fully open day has thirty or more free
+       * times. The list is laid out of flow, so it never sets the card's height: beside the
+       * calls it fills whatever height that row has, and on its own it gets 236px. Either way
+       * the rest scrolls, and the count chip still gives the total. The region is focusable
+       * so a keyboard can scroll it.
        */}
       {free.length > 0 && (
-        <section
-          aria-label="Free times"
-          tabIndex={0}
-          className="-mr-2 flex max-h-[236px] flex-col gap-4 overflow-y-auto pr-2 focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          {PARTS.map(([part, heading, Icon]) => {
-            const inPart = free.filter((slot) => partOf(slot.startAt, timeZone) === part);
+        <div className="relative min-h-[236px] flex-1">
+          <section
+            aria-label="Free times"
+            tabIndex={0}
+            className="-mr-2 absolute inset-0 flex flex-col gap-4 overflow-y-auto pr-2 focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            {PARTS.map(([part, heading, Icon]) => {
+              const inPart = free.filter((slot) => partOf(slot.startAt, timeZone) === part);
 
-            if (inPart.length === 0) {
-              return null;
-            }
+              if (inPart.length === 0) {
+                return null;
+              }
 
-            return (
-              <section key={part} aria-label={`${heading}, ${String(inPart.length)} free`}>
-                <h4 className="m-0 flex items-center gap-1.5 pb-2 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
-                  <Icon size={13} aria-hidden="true" />
-                  {heading}
-                  <span className="font-medium normal-case tracking-normal">· {inPart.length}</span>
-                </h4>
-                <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2 p-0">
-                  {inPart.map((slot) => (
-                    <li key={slot.startAt}>
-                      <Link
-                        to={bookLink(slot)}
-                        aria-label={`Book ${formatTime(slot.startAt, timeZone)}`}
-                        className={cn(
-                          'flex h-9 items-center justify-center rounded-full border border-success/30 bg-success-surface font-semibold text-[0.8125rem] text-success tabular-nums transition-colors',
-                          'hover:border-accent hover:bg-accent hover:text-inverse',
-                        )}
-                      >
-                        {formatTime(slot.startAt, timeZone)}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
-        </section>
+              return (
+                <section key={part} aria-label={`${heading}, ${String(inPart.length)} free`}>
+                  <h4 className="m-0 flex items-center gap-1.5 pb-2 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
+                    <Icon size={13} aria-hidden="true" />
+                    {heading}
+                    <span className="font-medium normal-case tracking-normal">
+                      · {inPart.length}
+                    </span>
+                  </h4>
+                  <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2 p-0">
+                    {inPart.map((slot) => (
+                      <li key={slot.startAt}>
+                        <Link
+                          to={bookLink(slot)}
+                          aria-label={`Book ${formatTime(slot.startAt, timeZone)}`}
+                          className={cn(
+                            'flex h-9 items-center justify-center rounded-full border border-success/30 bg-success-surface font-semibold text-[0.8125rem] text-success tabular-nums transition-colors',
+                            'hover:border-accent hover:bg-accent hover:text-inverse',
+                          )}
+                        >
+                          {formatTime(slot.startAt, timeZone)}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </section>
+        </div>
       )}
     </Panel>
   );
