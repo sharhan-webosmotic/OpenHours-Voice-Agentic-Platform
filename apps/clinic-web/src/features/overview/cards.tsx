@@ -3,9 +3,7 @@ import {
   Bot,
   CalendarCheck2,
   CalendarDays,
-  CircleCheck,
-  CircleDot,
-  CircleX,
+  Clock,
   Inbox,
   PhoneIncoming,
   TrendingDown,
@@ -109,6 +107,78 @@ export type TodayCounts = {
   readonly seen: number;
   readonly toCome: number;
   readonly missed: number;
+  /** The next patient still to come today, by start time, or null when nobody is left. */
+  readonly next: { readonly time: string; readonly name: string | null } | null;
+};
+
+const RING_RADIUS = 38;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+
+/**
+ * Today as a ring: green for seen and red for did not come, filling as the day is worked, with
+ * the total in the middle. The arcs are SVG attributes, so nothing is an inline style.
+ */
+const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => {
+  const booked = counts?.booked ?? 0;
+  const seen = booked === 0 ? 0 : ((counts?.seen ?? 0) / booked) * RING_LENGTH;
+  const missed = booked === 0 ? 0 : ((counts?.missed ?? 0) / booked) * RING_LENGTH;
+  const done = (counts?.seen ?? 0) + (counts?.missed ?? 0);
+
+  return (
+    <div
+      role="img"
+      aria-label={
+        counts === undefined
+          ? 'Loading today’s appointments'
+          : `${String(done)} of ${String(booked)} appointments today done`
+      }
+      className="relative grid size-[92px] shrink-0 place-items-center"
+    >
+      <svg viewBox="0 0 92 92" aria-hidden="true" className="-rotate-90 absolute inset-0 size-full">
+        <circle
+          cx="46"
+          cy="46"
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth="8"
+          className="stroke-inverse/15"
+        />
+        {seen > 0 && (
+          <circle
+            cx="46"
+            cy="46"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={`${String(seen)} ${String(RING_LENGTH)}`}
+            className="stroke-success"
+          />
+        )}
+        {missed > 0 && (
+          <circle
+            cx="46"
+            cy="46"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={`${String(missed)} ${String(RING_LENGTH)}`}
+            strokeDashoffset={-seen}
+            className="stroke-danger"
+          />
+        )}
+      </svg>
+      <span className="relative flex flex-col items-center leading-none">
+        <span className="font-bold text-[1.875rem] tabular-nums tracking-[-1px]">
+          {counts?.booked ?? '—'}
+        </span>
+        <span className="pt-1 font-semibold text-[0.625rem] text-inverse/70 uppercase tracking-[0.8px]">
+          Today
+        </span>
+      </span>
+    </div>
+  );
 };
 
 /**
@@ -119,8 +189,8 @@ export type TodayCounts = {
  * "Today's schedule", which repeated the top bar's "New Appointment" and the calendar beside
  * this card. "Last active" went too: the Live pill already says whether the agent is working.
  *
- * TODAY'S APPOINTMENTS ARE A COMPACT CARD beside the greeting: the total as its heading, and
- * seen, yet to come and did not come as one short row under it, in the words the desk uses.
+ * TODAY'S APPOINTMENTS ARE A RING beside the greeting, filling green and red as the day is
+ * worked, with visited, yet to come and did not come beside it and the next patient below.
  *
  * "Live" is the server's verdict on the agent. The reference's "Call Forwarding active" is
  * NOT drawn: forwarding is the Android app, which is built last and does not exist.
@@ -146,10 +216,6 @@ export const HeroCard = ({
     month: 'long',
   }).format(now);
   const state = voiceAgent?.state;
-
-  const booked = today?.booked ?? 0;
-  const done = (today?.seen ?? 0) + (today?.missed ?? 0);
-  const progress = booked === 0 ? 0 : Math.round((done / booked) * 100);
 
   return (
     <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] px-6 py-5 text-inverse shadow-accent-strong">
@@ -194,64 +260,49 @@ export const HeroCard = ({
         </div>
 
         {/*
-         * Today's appointments: the total as the card's heading, and seen, yet to come and did
-         * not come as one row of smaller figures under it, so the card stays short and narrow.
+         * Today's appointments: the ring on the left, what each colour means on the right, and the
+         * next patient along the foot, which is what the desk most often needs to know.
          */}
         <section
           aria-label="Today's appointments"
-          className="flex w-full flex-col gap-3 rounded-2xl border border-inverse/15 bg-inverse/[0.08] px-5 py-4 backdrop-blur-md @2xl:w-[330px] @4xl:w-[380px]"
+          className="flex w-full flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] backdrop-blur-md @2xl:w-[330px] @4xl:w-[360px]"
         >
-          <p className="m-0 flex items-baseline gap-2">
-            <span className="font-bold text-[2rem] leading-none tabular-nums tracking-[-1px]">
-              {today?.booked ?? '—'}
-            </span>
-            <span className="font-semibold text-inverse/85 text-sm">appointments today</span>
-          </p>
-
-          <dl className="m-0 grid grid-cols-3 gap-2">
-            {(
-              [
-                ['Seen', today?.seen, CircleCheck],
-                ['Yet to come', today?.toCome, CircleDot],
-                ['Did not come', today?.missed, CircleX],
-              ] as const
-            ).map(([label, value, Mark]) => (
-              <div
-                key={label}
-                className="flex flex-col-reverse gap-0.5 rounded-xl bg-inverse/[0.07] px-2.5 py-2"
-              >
-                <dt className="whitespace-nowrap text-[0.6875rem] text-inverse/70">{label}</dt>
-                <dd className="m-0 flex items-center gap-1.5 font-semibold text-base leading-tight tabular-nums">
-                  {value ?? '—'}
-                  <Mark size={13} aria-hidden="true" className="text-inverse/60" />
-                </dd>
-              </div>
-            ))}
-          </dl>
-
-          <div className="flex items-center gap-3">
-            <div
-              role="progressbar"
-              aria-label="Today's appointments done"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={progress}
-              className="h-1.5 flex-1 overflow-hidden rounded-full bg-inverse/15"
-            >
-              {/* An SVG rect, so the width is an attribute rather than an inline style. */}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 100 2"
-                preserveAspectRatio="none"
-                className="block h-full w-full"
-              >
-                <rect width={progress} height="2" rx="1" className="fill-inverse" />
-              </svg>
-            </div>
-            <span className="shrink-0 text-inverse/70 text-xs tabular-nums">
-              {today === undefined ? '…' : `${String(done)} of ${String(booked)} done`}
-            </span>
+          <div className="flex items-center gap-5 px-5 pt-4 pb-3.5">
+            <TodayRing counts={today} />
+            <dl className="m-0 flex flex-1 flex-col gap-2">
+              {(
+                [
+                  ['Visited', today?.seen, 'bg-success'],
+                  ['Yet to come', today?.toCome, 'bg-inverse'],
+                  ['Did not come', today?.missed, 'bg-danger'],
+                ] as const
+              ).map(([label, value, dot]) => (
+                <div key={label} className="flex items-center justify-between gap-3">
+                  <dt className="flex items-center gap-2 text-inverse/80 text-sm">
+                    <span aria-hidden="true" className={cn('size-2 rounded-full', dot)} />
+                    {label}
+                  </dt>
+                  <dd className="m-0 font-semibold text-sm tabular-nums">{value ?? '—'}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
+
+          <p className="m-0 flex items-center gap-2 border-inverse/10 border-t px-5 py-2.5 text-xs">
+            <Clock size={13} aria-hidden="true" className="shrink-0 text-inverse/60" />
+            {today === undefined ? (
+              <span className="text-inverse/70">…</span>
+            ) : today.next === null ? (
+              <span className="text-inverse/70">No more appointments today</span>
+            ) : (
+              <span className="min-w-0 truncate text-inverse/70">
+                Next · <strong className="font-semibold text-inverse">{today.next.time}</strong>
+                {today.next.name !== null && (
+                  <span className="text-inverse/85"> · {today.next.name}</span>
+                )}
+              </span>
+            )}
+          </p>
         </section>
       </div>
     </section>

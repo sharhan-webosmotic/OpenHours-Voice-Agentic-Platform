@@ -42,27 +42,40 @@ import { HeroCard, KpiRow, Panel, type TodayCounts } from './cards';
  */
 
 /**
- * Today's appointments as the hero counts them. Booked is everything not cancelled; "still
- * to come" is what has not started yet, so the figure falls through the day.
+ * Today's appointments as the hero counts them. Booked is everything not cancelled.
+ *
+ * "Yet to come" is every appointment not yet marked, whatever its time (2026-11-27): it used to
+ * count only those still ahead, so one whose time had passed unmarked was in no group, and the
+ * three figures did not add up to the total. "Next" is the first still ahead of now.
  */
 const todayCounts = (
   appointments: readonly AppointmentView[] | undefined,
   now: Date,
+  timeZone: string,
 ): TodayCounts | undefined => {
   if (appointments === undefined) {
     return undefined;
   }
 
   const kept = appointments.filter((row) => row.status !== 'CANCELLED');
-  return {
-    booked: kept.length,
-    seen: kept.filter((row) => row.status === 'COMPLETED').length,
-    toCome: kept.filter(
+  const upcoming = kept
+    .filter(
       (row) =>
         (row.status === 'SCHEDULED' || row.status === 'CONFIRMED') &&
         new Date(row.startAt).getTime() > now.getTime(),
-    ).length,
+    )
+    .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
+  const next = upcoming[0];
+
+  return {
+    booked: kept.length,
+    seen: kept.filter((row) => row.status === 'COMPLETED').length,
+    toCome: kept.filter((row) => row.status === 'SCHEDULED' || row.status === 'CONFIRMED').length,
     missed: kept.filter((row) => row.status === 'NO_SHOW').length,
+    next:
+      next === undefined
+        ? null
+        : { time: formatTime(next.startAt, timeZone), name: next.patient.fullName },
   };
 };
 
@@ -84,7 +97,7 @@ export const OverviewPage = () => {
   const overview = useOverviewQuery({ range: 'today' }, { skip: clinicLoading });
   // The same day query the calendar makes, so this costs no second request.
   const todayAgenda = useAgendaQuery({ range: 'day', on: today }, { skip: today === '' });
-  const counts = todayCounts(todayAgenda.data?.appointments, now);
+  const counts = todayCounts(todayAgenda.data?.appointments, now, timeZone);
 
   if (clinicLoading || today === '') {
     return <Spinner />;
