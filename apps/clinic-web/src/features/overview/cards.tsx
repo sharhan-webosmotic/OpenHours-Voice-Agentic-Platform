@@ -119,13 +119,14 @@ const RING_RADIUS = 38;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
 /**
- * Today as a ring: green for completed and red for cancelled, with pending as the track still
- * to fill, and the total in the middle. The arcs are SVG attributes, so nothing is an inline style.
+ * Today as a ring: green for completed, red for cancelled and white for pending, as the legend
+ * beside it, with the total in the middle. The arcs are SVG attributes, so nothing is an inline style.
  */
 const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => {
   const total = counts?.total ?? 0;
   const completed = total === 0 ? 0 : ((counts?.completed ?? 0) / total) * RING_LENGTH;
   const cancelled = total === 0 ? 0 : ((counts?.cancelled ?? 0) / total) * RING_LENGTH;
+  const pending = total === 0 ? 0 : ((counts?.pending ?? 0) / total) * RING_LENGTH;
 
   return (
     <div
@@ -169,6 +170,19 @@ const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => 
             strokeDasharray={`${String(cancelled)} ${String(RING_LENGTH)}`}
             strokeDashoffset={-completed}
             className="stroke-danger"
+          />
+        )}
+        {pending > 0 && (
+          <circle
+            cx="46"
+            cy="46"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={`${String(pending)} ${String(RING_LENGTH)}`}
+            strokeDashoffset={-(completed + cancelled)}
+            className="stroke-inverse"
           />
         )}
       </svg>
