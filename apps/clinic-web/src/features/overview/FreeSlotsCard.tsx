@@ -211,10 +211,10 @@ export const FreeSlotsCard = ({
                           to={bookLink(slot)}
                           aria-label={`Book ${formatTime(slot.startAt, timeZone)}`}
                           // A time to tap, not a status: white and squared with a green edge, so it
-                          // never reads as the green status pills beside it. Accent when pointed at.
+                          // never reads as the green status pills beside it. A light green when pointed at.
                           className={cn(
                             'flex h-9 items-center justify-center gap-1.5 rounded-lg border border-success/60 bg-surface font-semibold text-[0.8125rem] text-default tabular-nums shadow-card transition-colors',
-                            'hover:border-accent hover:bg-accent hover:text-inverse focus-visible:outline-2 focus-visible:outline-accent',
+                            'hover:border-success hover:bg-success-surface focus-visible:outline-2 focus-visible:outline-accent',
                           )}
                         >
                           <Clock size={13} aria-hidden="true" className="opacity-60" />
