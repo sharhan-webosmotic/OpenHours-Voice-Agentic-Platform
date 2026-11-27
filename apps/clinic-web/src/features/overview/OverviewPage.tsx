@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { ChevronRight, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
+import { AudioLines, ChevronRight, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
 import type { AppointmentView, CallView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -14,9 +14,13 @@ import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { useClinic } from '../clinic/api';
 import { useAgendaQuery } from '../appointments/api';
 import { useCallsQuery } from '../calls/api';
+import { CallDetail } from '../calls/CallDetail';
 import {
   callerLabel,
+  directionLabel,
   durationLabel,
+  outcomeBadge,
+  outcomeLabel,
   statusBadge as callBadge,
   statusLabel as callStatus,
 } from '../calls/status';
@@ -147,10 +151,9 @@ export const OverviewPage = () => {
           )}
 
           <KpiRow overview={overview.data} range="today" />
-          <div className="grid gap-5 @5xl:grid-cols-2">
-            <FreeSlotsCard timeZone={timeZone} today={today} />
-            <RecentCalls timeZone={timeZone} />
-          </div>
+          {/* Full width, one under the other (2026-11-27): the calls need room for their detail. */}
+          <RecentCalls timeZone={timeZone} />
+          <FreeSlotsCard timeZone={timeZone} today={today} />
         </div>
 
         <CalendarCard timeZone={timeZone} today={today} />
@@ -169,36 +172,6 @@ const ViewAll = ({ to, label }: { readonly to: string; readonly label: string })
     View all
     <ChevronRight size={14} aria-hidden="true" />
   </Link>
-);
-
-/** One row of a compact list: who, what, when, and the status, as the reference's lists. */
-const ListRow = ({
-  name,
-  detail,
-  when,
-  whenDetail,
-  badge,
-  leading,
-}: {
-  readonly name: string;
-  readonly detail: string;
-  readonly when: string;
-  readonly whenDetail?: string | undefined;
-  readonly badge: ReactNode;
-  readonly leading: ReactNode;
-}) => (
-  <li className="flex items-center gap-3.5 border-border-chrome border-t py-3 first:border-t-0 first:pt-0 last:pb-0">
-    {leading}
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <strong className="truncate font-semibold text-default text-sm">{name}</strong>
-      <span className="truncate text-muted text-xs">{detail}</span>
-    </span>
-    <span className="hidden shrink-0 flex-col items-end gap-0.5 @lg:flex">
-      <span className="font-semibold text-default text-xs tabular-nums">{when}</span>
-      {whenDetail !== undefined && <span className="text-muted text-xs">{whenDetail}</span>}
-    </span>
-    <span className="flex w-[118px] shrink-0 justify-end">{badge}</span>
-  </li>
 );
 
 /** The direction of a call as a small tile: in, out, or missed. */
@@ -223,9 +196,24 @@ const CallGlyph = ({ call }: { readonly call: CallView }) => {
   );
 };
 
-/** "Recent AI Calls": the four newest, newest first. */
+/** The number the call came from, or went to, as the desk would dial it back. */
+const otherNumber = (call: CallView): string | null =>
+  call.direction === 'OUTBOUND' ? call.toE164 : call.fromE164;
+
+const HEAD =
+  'px-3 pb-2.5 text-left font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px] first:pl-0 last:pr-0';
+const CELL = 'border-border-chrome border-t px-3 py-3 align-middle first:pl-0 last:pr-0';
+
+/**
+ * "Recent AI Calls": the five newest, newest first, across the page's full width (2026-11-27)
+ * so each row has room for the number, the time and date, the duration, what came of the call
+ * and whether it was recorded. A row opens the same call sheet as the Calls screen.
+ *
+ * Narrower columns drop out as the card narrows, the caller and the status last.
+ */
 const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
-  const { data, isLoading } = useCallsQuery({ limit: 4 });
+  const { data, isLoading } = useCallsQuery({ limit: 5 });
+  const [open, setOpen] = useState<CallView | undefined>(undefined);
 
   return (
     <Panel className="@container p-5">
@@ -244,19 +232,106 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
       )}
 
       {data !== undefined && data.items.length > 0 && (
-        <ul aria-label="The four most recent calls" className="m-0 list-none p-0">
-          {data.items.map((call) => (
-            <ListRow
-              key={call.id}
-              leading={<CallGlyph call={call} />}
-              name={callerLabel(call)}
-              detail={`${call.direction === 'OUTBOUND' ? 'Outgoing' : 'Incoming'} · ${durationLabel(call.durationSeconds)}`}
-              when={formatTime(call.startedAt ?? call.createdAt, timeZone).toUpperCase()}
-              whenDetail={formatDate(call.startedAt ?? call.createdAt, timeZone)}
-              badge={<Badge kind={callBadge(call.status)}>{callStatus(call.status)}</Badge>}
-            />
-          ))}
-        </ul>
+        <table aria-label="The most recent calls" className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th scope="col" className={HEAD}>
+                Caller
+              </th>
+              <th scope="col" className={cn(HEAD, 'hidden @md:table-cell')}>
+                When
+              </th>
+              <th scope="col" className={cn(HEAD, 'hidden @xl:table-cell')}>
+                Duration
+              </th>
+              <th scope="col" className={cn(HEAD, 'hidden @xl:table-cell')}>
+                Outcome
+              </th>
+              <th scope="col" className={cn(HEAD, 'hidden @3xl:table-cell')}>
+                Recording
+              </th>
+              <th scope="col" className={cn(HEAD, 'text-right')}>
+                Status
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.items.map((call) => {
+              const at = call.startedAt ?? call.createdAt;
+              const number = otherNumber(call);
+
+              return (
+                <tr key={call.id} className="hover:bg-surface-muted/60">
+                  <td className={CELL}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(call);
+                      }}
+                      aria-label={`Open the call with ${callerLabel(call)}`}
+                      className="flex w-full min-w-0 cursor-pointer items-center gap-3.5 border-0 bg-transparent p-0 text-left"
+                    >
+                      <CallGlyph call={call} />
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <strong className="truncate font-semibold text-default text-sm">
+                          {callerLabel(call)}
+                        </strong>
+                        <span className="truncate text-muted text-xs tabular-nums">
+                          {number !== null && number !== callerLabel(call)
+                            ? number
+                            : directionLabel(call.direction)}
+                        </span>
+                      </span>
+                    </button>
+                  </td>
+                  <td className={cn(CELL, 'hidden @md:table-cell')}>
+                    <span className="flex flex-col gap-0.5">
+                      <span className="font-semibold text-default text-xs tabular-nums">
+                        {formatTime(at, timeZone).toUpperCase()}
+                      </span>
+                      <span className="text-muted text-xs">{formatDate(at, timeZone)}</span>
+                    </span>
+                  </td>
+                  <td className={cn(CELL, 'hidden @xl:table-cell')}>
+                    <span className="flex flex-col gap-0.5">
+                      <span className="font-semibold text-default text-xs tabular-nums">
+                        {durationLabel(call.durationSeconds)}
+                      </span>
+                      <span className="text-muted text-xs">{directionLabel(call.direction)}</span>
+                    </span>
+                  </td>
+                  <td className={cn(CELL, 'hidden @xl:table-cell')}>
+                    <Badge kind={outcomeBadge(call.outcome)}>{outcomeLabel(call.outcome)}</Badge>
+                  </td>
+                  <td className={cn(CELL, 'hidden @3xl:table-cell')}>
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1.5 text-xs',
+                        call.hasRecording ? 'font-semibold text-default' : 'text-muted',
+                      )}
+                    >
+                      <AudioLines size={14} aria-hidden="true" />
+                      {call.hasRecording ? 'Recorded' : 'None yet'}
+                    </span>
+                  </td>
+                  <td className={cn(CELL, 'text-right')}>
+                    <Badge kind={callBadge(call.status)}>{callStatus(call.status)}</Badge>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+
+      {open !== undefined && (
+        <CallDetail
+          call={open}
+          timeZone={timeZone}
+          onClose={() => {
+            setOpen(undefined);
+          }}
+        />
       )}
     </Panel>
   );

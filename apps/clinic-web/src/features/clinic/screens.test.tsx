@@ -520,6 +520,25 @@ describe('the overview', () => {
     expect(screen.queryByRole('heading', { name: 'Call Outcomes' })).not.toBeInTheDocument();
   });
 
+  it('lists the recent calls with their number, time, length and outcome, and opens one', async () => {
+    renderWith(<OverviewPage />, signedIn());
+
+    const table = await screen.findByRole('table', { name: 'The most recent calls' });
+    const row = within(table)
+      .getByRole('button', { name: 'Open the call with Test Patient One' })
+      .closest('tr') as HTMLElement;
+    expect(within(row).getByText('+919876543210')).toBeInTheDocument();
+    expect(within(row).getByText('1m 32s')).toBeInTheDocument();
+    expect(within(row).getByText('Incoming')).toBeInTheDocument();
+    expect(within(row).getByText('Not classified')).toBeInTheDocument();
+    expect(within(row).getByText('Recorded')).toBeInTheDocument();
+
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Open the call with Test Patient One' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('starts the calendar on Sunday, as the reference does', async () => {
     renderWith(<OverviewPage />, signedIn());
 

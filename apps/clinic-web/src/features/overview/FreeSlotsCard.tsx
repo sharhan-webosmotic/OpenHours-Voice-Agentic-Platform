@@ -122,7 +122,7 @@ export const FreeSlotsCard = ({
   };
 
   return (
-    <Panel className="flex h-full min-h-[280px] flex-col p-5">
+    <Panel className="flex flex-col p-5">
       <CardHeader
         title="Free slots today"
         description={
