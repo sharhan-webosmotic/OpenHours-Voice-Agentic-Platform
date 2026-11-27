@@ -271,6 +271,29 @@ describe('the visit outcome in the drawer', () => {
     );
   };
 
+  it('shows a completed visit’s record, and says what it does not have', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={{ ...appointment, status: 'COMPLETED', prescription: null, followUp: null }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+        now={new Date('2026-11-16T06:00:00.000Z')}
+      />,
+      signedIn(),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText('Visit record')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('No prescription is on file for this visit.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('No follow-up was set at this visit.')).toBeInTheDocument();
+    // Closed, so neither the outcome buttons nor the "later" note are offered.
+    expect(within(dialog).queryByText('Visit outcome')).not.toBeInTheDocument();
+  });
+
   const drawerAt = (now: string, status: 'SCHEDULED' | 'CONFIRMED' = 'SCHEDULED') => {
     renderWith(
       <AppointmentDetail
@@ -284,12 +307,14 @@ describe('the visit outcome in the drawer', () => {
     );
   };
 
-  it('is not offered before the visit, because nobody has attended it yet', async () => {
+  it('is not offered before the visit, and says when it will be (2026-11-27)', async () => {
     drawerAt('2026-11-01T00:00:00.000Z');
 
     const dialog = await screen.findByRole('dialog');
 
-    expect(within(dialog).queryByText('Visit outcome')).not.toBeInTheDocument();
+    // The panel is there and says when, so the action does not look missing.
+    expect(within(dialog).getByText('Visit outcome')).toBeInTheDocument();
+    expect(within(dialog).getByText(/when the appointment starts/)).toBeInTheDocument();
     expect(
       within(dialog).queryByRole('button', { name: 'Mark as visited' }),
     ).not.toBeInTheDocument();

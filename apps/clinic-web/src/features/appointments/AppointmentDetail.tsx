@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Check, ChevronRight, FileText, UserX } from 'lucide-react';
+import { Check, ChevronRight, Clock, FileText, UserX } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { canTransition } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -191,6 +191,14 @@ export const AppointmentDetail = ({
 
   const offersOutcome =
     canWrite && !confirming && !recordingVisit && started && (offersCompleted || offersNoShow);
+  /**
+   * SAID, NOT HIDDEN (2026-11-27). Before the start time the outcome buttons are withheld, which
+   * is the rule, but an empty panel read as "this feature is missing". The panel now says when
+   * the visit can be marked.
+   */
+  const outcomeLater =
+    canWrite && !confirming && !recordingVisit && !started && (offersCompleted || offersNoShow);
+  const completed = appointment.status === 'COMPLETED';
   const awaitsConfirmation =
     canWrite &&
     !confirming &&
@@ -361,7 +369,33 @@ export const AppointmentDetail = ({
             </section>
           )}
 
-          {(appointment.prescription !== null || appointment.followUp !== null) && (
+          {outcomeLater && (
+            <section
+              className="flex flex-col gap-2 rounded-2xl border border-border-chrome border-dashed p-4"
+              aria-labelledby="visit-outcome-later"
+            >
+              <h3
+                id="visit-outcome-later"
+                className="m-0 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
+              >
+                Visit outcome
+              </h3>
+              <p className="m-0 flex items-start gap-2 text-muted text-xs leading-relaxed">
+                <Clock size={14} aria-hidden="true" className="mt-px shrink-0 text-subtle" />
+                <span>
+                  Mark as visited, with the prescription and a follow-up date, or record a no show,
+                  from{' '}
+                  <strong className="font-semibold text-default">
+                    {formatTime(appointment.startAt, timeZone)} on{' '}
+                    {formatLongDate(appointment.startAt, timeZone)}
+                  </strong>
+                  , when the appointment starts.
+                </span>
+              </p>
+            </section>
+          )}
+
+          {(completed || appointment.prescription !== null || appointment.followUp !== null) && (
             <section
               className="flex flex-col gap-3 rounded-2xl border border-border-chrome p-4"
               aria-labelledby="visit-record"
@@ -419,6 +453,13 @@ export const AppointmentDetail = ({
                     </span>
                   )}
                 </div>
+              )}
+              {/* A closed visit says what it does not have, so an absence is not a gap. */}
+              {completed && appointment.prescription === null && (
+                <p className="m-0 text-muted text-xs">No prescription is on file for this visit.</p>
+              )}
+              {completed && appointment.followUp === null && (
+                <p className="m-0 text-muted text-xs">No follow-up was set at this visit.</p>
               )}
             </section>
           )}
