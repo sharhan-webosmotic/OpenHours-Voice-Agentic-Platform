@@ -443,16 +443,29 @@ describe('the overview', () => {
     expect(screen.queryByText('Live')).not.toBeInTheDocument();
   });
 
-  it('asks the server for the period chosen', async () => {
+  it('reports today only, with nothing to choose and no duplicate buttons (2026-11-27)', async () => {
     const stub = signedIn();
     renderWith(<OverviewPage />, stub);
-    await screen.findByText('+50%');
-
-    await userEvent.selectOptions(screen.getByLabelText('Period'), 'Last 30 days');
 
     await waitFor(() => {
-      expect(stub.calls.requests.some((request) => request.path.includes('range=30d'))).toBe(true);
+      expect(
+        stub.calls.requests.some((request) =>
+          /analytics\/overview.*range=today/.test(request.path),
+        ),
+      ).toBe(true);
     });
+    expect(
+      stub.calls.requests.some((request) =>
+        /analytics\/overview.*range=(?!today)/.test(request.path),
+      ),
+    ).toBe(false);
+    expect(screen.queryByLabelText('Period')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Book a visit/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Today’s schedule/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Last active/)).not.toBeInTheDocument();
+    // Today's appointments in the desk's own words.
+    expect(screen.getByText('Yet to come')).toBeInTheDocument();
+    expect(screen.getByText('Did not come')).toBeInTheDocument();
   });
 
   it('keeps to today: no upcoming appointments card, the recent calls, and no charts', async () => {

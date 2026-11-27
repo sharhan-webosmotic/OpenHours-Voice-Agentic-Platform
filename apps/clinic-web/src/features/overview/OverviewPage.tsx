@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ChevronRight, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
-import type { AppointmentView, CallView, OverviewRange } from '@clinicai/api-client';
+import type { AppointmentView, CallView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { CardHeader } from '../../components/ui/Card';
@@ -72,13 +72,16 @@ const firstName = (fullName: string): string => fullName.trim().split(/\s+/)[0] 
 export const OverviewPage = () => {
   const { user } = useAuth();
   const { data: clinic, isLoading: clinicLoading } = useClinic();
-  const [range, setRange] = useState<OverviewRange>('7d');
   const now = new Date();
 
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
   const today = clinicLoading ? '' : clinicToday(timeZone);
 
-  const overview = useOverviewQuery({ range }, { skip: clinicLoading });
+  /**
+   * TODAY, ALWAYS (2026-11-27). The reception desk works the day in front of it, so the figures
+   * are today's, each compared with yesterday, and there is no period to choose.
+   */
+  const overview = useOverviewQuery({ range: 'today' }, { skip: clinicLoading });
   // The same day query the calendar makes, so this costs no second request.
   const todayAgenda = useAgendaQuery({ range: 'day', on: today }, { skip: today === '' });
   const counts = todayCounts(todayAgenda.data?.appointments, now);
@@ -107,11 +110,8 @@ export const OverviewPage = () => {
             <HeroCard
               personName={firstName(user?.fullName ?? '')}
               timeZone={timeZone}
-              agent={overview.data?.agent}
               voiceAgent={clinic?.voiceAgent}
               today={counts}
-              range={range}
-              onRangeChange={setRange}
               now={now}
             />
           </div>
@@ -132,7 +132,7 @@ export const OverviewPage = () => {
             </div>
           )}
 
-          <KpiRow overview={overview.data} range={range} />
+          <KpiRow overview={overview.data} range="today" />
           <div className="grid gap-5 @5xl:grid-cols-2">
             <ReservedCard />
             <RecentCalls timeZone={timeZone} />
