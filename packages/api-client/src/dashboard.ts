@@ -157,6 +157,11 @@ export type AppointmentListQuery = {
   readonly status?: readonly AppointmentStatus[] | undefined;
   readonly doctorId?: string | undefined;
   readonly patientId?: string | undefined;
+  /** `AI`: only the bookings the voice agent made, as the overview's AI Bookings counts them. */
+  readonly bookedBy?: 'AI' | undefined;
+  /** When the booking was made, as instants. `from`/`to` bound when the visit is. */
+  readonly createdFrom?: string | undefined;
+  readonly createdTo?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 };

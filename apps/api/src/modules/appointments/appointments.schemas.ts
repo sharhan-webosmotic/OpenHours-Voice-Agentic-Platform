@@ -49,6 +49,15 @@ export const listAppointmentsQuerySchema = z.object({
     .optional(),
   doctorId: z.uuid().optional(),
   patientId: z.uuid().optional(),
+  /**
+   * `AI`: only bookings the voice agent MADE, which is the overview's "AI Bookings" rule: the
+   * agent's source, and not the row a reschedule writes (2026-11-27). The overview's card links
+   * to this list, and the two must count the same rows.
+   */
+  bookedBy: z.enum(['AI']).optional(),
+  /** When the booking was made, as opposed to `from`/`to`, which bound when the visit is. */
+  createdFrom: z.string().datetime({ offset: true }).optional(),
+  createdTo: z.string().datetime({ offset: true }).optional(),
   cursor: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(25),
 });

@@ -936,6 +936,68 @@ describe('patients', () => {
   }, 120_000);
 });
 
+describe('the appointment list behind the overview cards', () => {
+  /**
+   * The overview's "AI Bookings" links here (2026-11-27), so the list must count the same rows:
+   * the agent's own bookings, and not the row a reschedule writes, whoever moved it.
+   */
+  const ids = async (token: string, query: string): Promise<readonly string[]> => {
+    const response = await request(app)
+      .get(`/api/v1/appointments?${query}&limit=100`)
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(200);
+    return jsonBody<{ items: readonly { id: string }[] }>(response).items.map((item) => item.id);
+  };
+
+  it('lists only the bookings the agent made, and not a reschedule of one', async () => {
+    const token = await tokenFor(ownerEmail);
+    const byAgent = ((await book(token)).body as Booking).appointmentId;
+    const moved = ((await book(token)).body as Booking).appointmentId;
+    const byDesk = ((await book(token)).body as Booking).appointmentId;
+
+    // The dashboard can only book as the desk, so the agent's rows are made so directly.
+    await asPlatform(ownerClient(), async (tx) => {
+      await tx.appointment.update({ where: { id: byAgent }, data: { source: 'VOICE_AGENT' } });
+      await tx.appointment.update({
+        where: { id: moved },
+        data: { source: 'VOICE_AGENT', rescheduledFromId: byAgent },
+      });
+    });
+
+    const listed = await ids(token, 'bookedBy=AI');
+
+    expect(listed).toContain(byAgent);
+    expect(listed).not.toContain(moved);
+    expect(listed).not.toContain(byDesk);
+  }, 120_000);
+
+  it('bounds the list by when a booking was made, not when the visit is', async () => {
+    const token = await tokenFor(ownerEmail);
+    const before = new Date(Date.now() - 60_000).toISOString();
+    const made = ((await book(token)).body as Booking).appointmentId;
+    const later = new Date(Date.now() + 60_000).toISOString();
+
+    expect(
+      await ids(
+        token,
+        `createdFrom=${encodeURIComponent(before)}&createdTo=${encodeURIComponent(later)}`,
+      ),
+    ).toContain(made);
+    expect(await ids(token, `createdFrom=${encodeURIComponent(later)}`)).not.toContain(made);
+  }, 120_000);
+
+  it('refuses a booked-by it does not know, rather than ignoring it', async () => {
+    const token = await tokenFor(ownerEmail);
+
+    const response = await request(app)
+      .get('/api/v1/appointments?bookedBy=DESK')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(400);
+  });
+});
+
 describe('searching the appointment list', () => {
   /**
    * The search the prototype's appointment screen has and the endpoint did not.

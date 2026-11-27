@@ -125,6 +125,11 @@ export type ListFilters = {
   readonly status?: readonly AppointmentStatus[];
   readonly doctorId?: string;
   readonly patientId?: string;
+  /** Only the bookings the voice agent made: its source, and not a reschedule's new row. */
+  readonly bookedByAi?: boolean;
+  /** When the booking was made: `createdAt` in [createdFrom, createdTo). */
+  readonly createdFrom?: Date;
+  readonly createdTo?: Date;
   /** Every patient on one telephone line, for the voice agent. Not combined with `patientId`. */
   readonly patientIds?: readonly string[];
   readonly cursor?: string;
@@ -179,6 +184,17 @@ export const list = async (
             },
           }),
       ...(filters.status === undefined ? {} : { status: { in: [...filters.status] } }),
+      ...(filters.bookedByAi === true
+        ? { source: 'VOICE_AGENT' as const, rescheduledFromId: null }
+        : {}),
+      ...(filters.createdFrom === undefined && filters.createdTo === undefined
+        ? {}
+        : {
+            createdAt: {
+              ...(filters.createdFrom === undefined ? {} : { gte: filters.createdFrom }),
+              ...(filters.createdTo === undefined ? {} : { lt: filters.createdTo }),
+            },
+          }),
       ...(filters.doctorId === undefined ? {} : { doctorId: filters.doctorId }),
       ...(filters.patientId === undefined ? {} : { patientId: filters.patientId }),
       ...(filters.patientIds === undefined ? {} : { patientId: { in: [...filters.patientIds] } }),

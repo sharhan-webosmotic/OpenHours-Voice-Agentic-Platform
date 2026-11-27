@@ -192,6 +192,9 @@ export type ListQuery = {
   readonly status?: readonly AppointmentStatus[] | undefined;
   readonly doctorId?: string | undefined;
   readonly patientId?: string | undefined;
+  readonly bookedBy?: 'AI' | undefined;
+  readonly createdFrom?: string | undefined;
+  readonly createdTo?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit: number;
 };
@@ -221,6 +224,9 @@ const listWithin = async (
       ? { doctorId: ownDoctorId ?? (query.doctorId as string) }
       : {}),
     ...(query.patientId === undefined ? {} : { patientId: query.patientId }),
+    ...(query.bookedBy === 'AI' ? { bookedByAi: true } : {}),
+    ...(query.createdFrom === undefined ? {} : { createdFrom: new Date(query.createdFrom) }),
+    ...(query.createdTo === undefined ? {} : { createdTo: new Date(query.createdTo) }),
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
     take: query.limit + 1,
   });
