@@ -126,14 +126,41 @@ export const AppointmentsPage = () => {
    * does not reopen the sheet.
    */
   const bookingFromLink = params.get('book') === '1';
-  const [booking, setBooking] = useState<{ readonly day?: ClinicDay } | undefined>(
-    bookingFromLink ? {} : undefined,
-  );
+  /**
+   * A free slot from the overview's "Free slots today" adds `doctorId`, `serviceId` and
+   * `startAt` (and `date`), so the sheet opens on that slot. Read once, with the link.
+   */
+  const [booking, setBooking] = useState<
+    | {
+        readonly day?: ClinicDay;
+        readonly slot?: {
+          readonly doctorId: string;
+          readonly serviceId: string;
+          readonly startAt: string;
+        };
+      }
+    | undefined
+  >(() => {
+    if (!bookingFromLink) {
+      return undefined;
+    }
+    const doctorId = params.get('doctorId');
+    const serviceId = params.get('serviceId');
+    const startAt = params.get('startAt');
+    return {
+      ...(isClinicDay(dateParam) ? { day: dateParam } : {}),
+      ...(doctorId !== null && serviceId !== null && startAt !== null
+        ? { slot: { doctorId, serviceId, startAt } }
+        : {}),
+    };
+  });
   const initialPatientId = params.get('patientId') ?? undefined;
 
   if (bookingFromLink) {
     const next = new URLSearchParams(params);
-    next.delete('book');
+    for (const key of ['book', 'doctorId', 'serviceId', 'startAt']) {
+      next.delete(key);
+    }
     setParams(next, { replace: true });
   }
 
@@ -539,6 +566,7 @@ export const AppointmentsPage = () => {
         <BookingForm
           initialPatientId={initialPatientId}
           initialDate={booking.day}
+          initialSlot={booking.slot}
           onClose={() => {
             setBooking(undefined);
           }}

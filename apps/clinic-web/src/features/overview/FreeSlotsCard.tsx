@@ -1,0 +1,216 @@
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { ChevronDown, Moon, Sun, Sunrise } from 'lucide-react';
+import type { AvailabilityReason, AvailabilitySlot } from '@clinicai/api-client';
+import { CardHeader, Chip } from '../../components/ui/Card';
+import { Spinner } from '../../components/ui/Spinner';
+import { cn } from '../../components/ui/cn';
+import { formatTime } from '../../lib/clinicTime';
+import { useAvailabilityQuery } from '../appointments/api';
+import { useClinic } from '../clinic/api';
+import { Panel } from './cards';
+
+/**
+ * "Free slots today": every time the clinic can still book today, for one service.
+ *
+ * ACCURATE BY CONSTRUCTION (2026-11-27). The times are the server's own slot engine, the one
+ * the booking sheet and the voice agent use: the clinic's slot grid, the doctor's hours and
+ * breaks, the service's length, and every appointment already booked, with nothing already in
+ * the past. Nothing here works a slot out for itself. It is read again every minute, so a slot
+ * booked at the desk, or by the AI receptionist, drops off without a reload.
+ *
+ * A SERVICE IS CHOSEN because free times depend on its length: a 15-minute consultation fits
+ * where a 30-minute echo does not. The first active service is the default.
+ *
+ * Each time opens the booking sheet on that doctor, service and time, so the desk only picks
+ * the patient.
+ */
+
+const REFRESH_MS = 60_000;
+
+const NO_SLOTS: Record<AvailabilityReason, string> = {
+  HOURS_NOT_COLLECTED: 'Opening hours are not set up yet, so no times can be shown.',
+  DAY_IN_THE_PAST: 'Today is over.',
+  BEYOND_MAXIMUM_ADVANCE: 'Today is outside the booking window.',
+  CLINIC_CLOSED: 'The clinic is closed today.',
+  DOCTOR_NOT_WORKING: 'The doctor is not working today.',
+  FULLY_BOOKED: 'Every slot today is booked.',
+};
+
+/** The part of the day a slot falls in, by the clinic's own clock. */
+const partOf = (startAt: string, timeZone: string): 'morning' | 'afternoon' | 'evening' => {
+  const hour = Number(
+    new Intl.DateTimeFormat('en-GB', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(
+      new Date(startAt),
+    ),
+  );
+  return hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening';
+};
+
+const PARTS = [
+  ['morning', 'Morning', Sunrise],
+  ['afternoon', 'Afternoon', Sun],
+  ['evening', 'Evening', Moon],
+] as const;
+
+/** A small select in the card's header, with its label kept for screen readers. */
+const HeaderSelect = ({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly onChange: (next: string) => void;
+}) => (
+  <label className="relative block">
+    <span className="sr-only">{label}</span>
+    <select
+      value={value}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+      className="h-8 max-w-[220px] cursor-pointer appearance-none truncate rounded-full border border-border-chrome bg-surface pr-8 pl-3.5 font-semibold text-default text-xs hover:bg-surface-muted"
+    >
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+    <ChevronDown
+      size={14}
+      aria-hidden="true"
+      className="-translate-y-1/2 pointer-events-none absolute top-1/2 right-3 text-muted"
+    />
+  </label>
+);
+
+export const FreeSlotsCard = ({
+  timeZone,
+  today,
+}: {
+  readonly timeZone: string;
+  readonly today: string;
+}) => {
+  const { data: clinic } = useClinic();
+  const doctors = (clinic?.doctors ?? []).filter((row) => row.active);
+  const services = (clinic?.services ?? []).filter((row) => row.active);
+
+  const [doctorId, setDoctorId] = useState('');
+  const [serviceId, setServiceId] = useState('');
+  const doctor = doctors.find((row) => row.id === doctorId) ?? doctors[0];
+  const service = services.find((row) => row.id === serviceId) ?? services[0];
+
+  const slots = useAvailabilityQuery(
+    { doctorId: doctor?.id ?? '', serviceId: service?.id ?? '', date: today },
+    { skip: doctor === undefined || service === undefined, pollingInterval: REFRESH_MS },
+  );
+  const free = slots.data?.slots ?? [];
+
+  const bookLink = (slot: AvailabilitySlot): string => {
+    const query = new URLSearchParams({
+      book: '1',
+      date: today,
+      doctorId: doctor?.id ?? '',
+      serviceId: service?.id ?? '',
+      startAt: slot.startAt,
+    });
+    return `/appointments?${query.toString()}`;
+  };
+
+  return (
+    <Panel className="flex h-full min-h-[280px] flex-col p-5">
+      <CardHeader
+        title="Free slots today"
+        description={
+          service === undefined
+            ? 'Times the clinic can still book'
+            : `${service.name} · ${String(service.durationMinutes)} min each. Tap a time to book it.`
+        }
+        aside={slots.data !== undefined ? <Chip>{`${String(free.length)} free`}</Chip> : undefined}
+      />
+
+      {(doctors.length > 1 || services.length > 1) && (
+        <div className="flex flex-wrap items-center gap-2 pb-3">
+          {services.length > 1 && (
+            <HeaderSelect
+              label="Service"
+              value={service?.id ?? ''}
+              options={services.map((row) => ({ value: row.id, label: row.name }))}
+              onChange={setServiceId}
+            />
+          )}
+          {doctors.length > 1 && (
+            <HeaderSelect
+              label="Doctor"
+              value={doctor?.id ?? ''}
+              options={doctors.map((row) => ({ value: row.id, label: row.fullName }))}
+              onChange={setDoctorId}
+            />
+          )}
+        </div>
+      )}
+
+      {(doctor === undefined || service === undefined) && clinic !== undefined && (
+        <p className="m-0 py-6 text-center text-muted text-xs">
+          Add a doctor and a service to see free times here.
+        </p>
+      )}
+
+      {slots.isLoading && <Spinner />}
+
+      {slots.isError && (
+        <p className="m-0 py-6 text-center text-muted text-xs">
+          The free times could not be loaded. They will try again in a minute.
+        </p>
+      )}
+
+      {slots.data !== undefined && free.length === 0 && (
+        <p className="m-0 py-6 text-center text-muted text-xs">
+          {slots.data.reason === null ? 'No more free slots today.' : NO_SLOTS[slots.data.reason]}
+        </p>
+      )}
+
+      {free.length > 0 && (
+        <div className="flex flex-col gap-4">
+          {PARTS.map(([part, heading, Icon]) => {
+            const inPart = free.filter((slot) => partOf(slot.startAt, timeZone) === part);
+
+            if (inPart.length === 0) {
+              return null;
+            }
+
+            return (
+              <section key={part} aria-label={`${heading}, ${String(inPart.length)} free`}>
+                <h4 className="m-0 flex items-center gap-1.5 pb-2 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
+                  <Icon size={13} aria-hidden="true" />
+                  {heading}
+                  <span className="font-medium normal-case tracking-normal">· {inPart.length}</span>
+                </h4>
+                <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2 p-0">
+                  {inPart.map((slot) => (
+                    <li key={slot.startAt}>
+                      <Link
+                        to={bookLink(slot)}
+                        aria-label={`Book ${formatTime(slot.startAt, timeZone)}`}
+                        className={cn(
+                          'flex h-9 items-center justify-center rounded-full border border-success/30 bg-success-surface font-semibold text-[0.8125rem] text-success tabular-nums transition-colors',
+                          'hover:border-accent hover:bg-accent hover:text-inverse',
+                        )}
+                      >
+                        {formatTime(slot.startAt, timeZone)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </Panel>
+  );
+};

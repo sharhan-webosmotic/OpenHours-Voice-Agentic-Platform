@@ -22,6 +22,7 @@ import {
 } from '../calls/status';
 import { useOverviewQuery } from './api';
 import { CalendarCard } from './CalendarCard';
+import { FreeSlotsCard } from './FreeSlotsCard';
 import { HeroCard, KpiRow, Panel, type TodayCounts } from './cards';
 
 /**
@@ -147,7 +148,7 @@ export const OverviewPage = () => {
 
           <KpiRow overview={overview.data} range="today" />
           <div className="grid gap-5 @5xl:grid-cols-2">
-            <ReservedCard />
+            <FreeSlotsCard timeZone={timeZone} today={today} />
             <RecentCalls timeZone={timeZone} />
           </div>
         </div>
@@ -260,17 +261,3 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
     </Panel>
   );
 };
-
-/**
- * A place held for a card the clinic has yet to choose (2026-11-27).
- *
- * "Upcoming Appointments" stood here and was removed: the staff who use this screen work the
- * day in front of them, and the next days are on the appointments page and the calendar
- * beside this. The empty panel keeps the layout as it will be, and is hidden from screen
- * readers because it says nothing.
- */
-const ReservedCard = () => (
-  <div aria-hidden="true">
-    <Panel className="h-full min-h-[280px] p-5">{null}</Panel>
-  </div>
-);

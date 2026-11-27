@@ -3,6 +3,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWith, stubClient, user } from '../../test-support/harness';
 import {
+  agenda,
+  appointment,
   baseRoutes,
   clinic,
   DOCTOR_ID,
@@ -373,6 +375,44 @@ describe('clinic settings', () => {
 });
 
 describe('the overview', () => {
+  it('lists four of the day’s appointments, then links to the whole day (2026-11-27)', async () => {
+    const day = agenda('day');
+    const six = Array.from({ length: 6 }, (_, index) => ({
+      ...appointment,
+      id: `${appointment.id.slice(0, -1)}${String(index)}`,
+    }));
+    renderWith(
+      <OverviewPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/appointments/agenda': { body: { ...day, appointments: six } },
+      }),
+    );
+
+    const viewAll = await screen.findByRole('link', { name: /View all 6 appointments/ });
+    expect(viewAll.getAttribute('href')).toMatch(
+      /^\/appointments\?view=day&date=\d{4}-\d{2}-\d{2}$/,
+    );
+    expect(screen.getAllByRole('link', { name: /^Open Test Patient One/ })).toHaveLength(4);
+  });
+
+  it('shows today’s free slots by part of the day, each opening a filled-in booking', async () => {
+    renderWith(<OverviewPage />, signedIn());
+
+    expect(await screen.findByRole('heading', { name: 'Free slots today' })).toBeInTheDocument();
+    // The fixture's two slots are 09:00 and 09:30 in Asia/Kolkata: both in the morning.
+    const morning = await screen.findByRole('region', { name: 'Morning, 2 free' });
+    const first = within(morning).getAllByRole('link')[0];
+    const href = new URL(first?.getAttribute('href') ?? '', 'http://x');
+
+    expect(href.pathname).toBe('/appointments');
+    expect(href.searchParams.get('book')).toBe('1');
+    expect(href.searchParams.get('doctorId')).toBe(DOCTOR_ID);
+    expect(href.searchParams.get('serviceId')).toBe(SERVICE_ID);
+    expect(href.searchParams.get('startAt')).toBe('2026-11-16T03:30:00.000Z');
+    expect(screen.queryByRole('heading', { name: 'Available Slots' })).not.toBeInTheDocument();
+  });
+
   /**
    * The cards against the overview fixture, whose figures are chosen so each card has
    * something different to say: a rise, a figure from nothing, and a fall.

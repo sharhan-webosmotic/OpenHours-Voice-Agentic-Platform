@@ -69,6 +69,7 @@ const possessive = (name: string): string => `${name}’s`;
 export const BookingForm = ({
   initialPatientId,
   initialDate,
+  initialSlot,
   onClose,
   onBooked,
 }: {
@@ -78,6 +79,13 @@ export const BookingForm = ({
    * selected day. Without it the sheet opens on today.
    */
   readonly initialDate?: string | undefined;
+  /**
+   * A free slot chosen elsewhere, from the overview's "Free slots today": the sheet opens with
+   * that doctor, service and time already chosen, and the receptionist picks the patient. The
+   * time is only a choice; the slot list still has to offer it, and the booking is checked.
+   */
+  readonly initialSlot?:
+    { readonly doctorId: string; readonly serviceId: string; readonly startAt: string } | undefined;
   readonly onClose: () => void;
   readonly onBooked?: ((appointmentId: string) => void) | undefined;
 }) => {
@@ -88,10 +96,10 @@ export const BookingForm = ({
 
   const [reviewing, setReviewing] = useState(false);
   const [patientId, setPatientId] = useState(initialPatientId ?? '');
-  const [doctorId, setDoctorId] = useState('');
-  const [serviceId, setServiceId] = useState('');
+  const [doctorId, setDoctorId] = useState(initialSlot?.doctorId ?? '');
+  const [serviceId, setServiceId] = useState(initialSlot?.serviceId ?? '');
   const [date, setDate] = useState(initialDate ?? '');
-  const [startAt, setStartAt] = useState('');
+  const [startAt, setStartAt] = useState(initialSlot?.startAt ?? '');
   const [notes, setNotes] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [addingPatient, setAddingPatient] = useState(false);

@@ -918,3 +918,26 @@ describe('the calendar views', () => {
     expect(within(drawer).getByText('30 minutes')).toBeInTheDocument();
   });
 });
+
+describe('booking from a free slot on the overview (2026-11-27)', () => {
+  it('opens the sheet on that doctor, service, day and time', async () => {
+    const link = new URLSearchParams({
+      book: '1',
+      date: '2026-11-16',
+      doctorId: DOCTOR_ID,
+      serviceId: SERVICE_ID,
+      startAt: '2026-11-16T03:30:00.000Z',
+    });
+    renderWith(<AppointmentsPage />, signedIn(), [`/appointments?${link.toString()}`]);
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByLabelText('Select service')).toHaveValue(SERVICE_ID);
+    expect(within(dialog).getByLabelText('Appointment date')).toHaveValue('2026-11-16');
+    // The chosen time is already selected once the free times arrive.
+    expect(await within(dialog).findByRole('button', { name: '09:00' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+});
