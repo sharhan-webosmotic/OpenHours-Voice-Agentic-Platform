@@ -3,7 +3,6 @@ import { Link } from 'react-router';
 import { ChevronRight, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
 import type { AppointmentView, CallView, OverviewRange } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
-import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { CardHeader } from '../../components/ui/Card';
 import { cn } from '../../components/ui/cn';
@@ -13,8 +12,7 @@ import { useAuth } from '../../app/AuthProvider';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { useClinic } from '../clinic/api';
-import { useAgendaQuery, useAppointmentsQuery } from '../appointments/api';
-import { statusBadge, statusLabel } from '../appointments/status';
+import { useAgendaQuery } from '../appointments/api';
 import { useCallsQuery } from '../calls/api';
 import {
   callerLabel,
@@ -136,7 +134,7 @@ export const OverviewPage = () => {
 
           <KpiRow overview={overview.data} range={range} />
           <div className="grid gap-5 @5xl:grid-cols-2">
-            <UpcomingAppointments timeZone={timeZone} now={now} />
+            <ReservedCard />
             <RecentCalls timeZone={timeZone} />
           </div>
         </div>
@@ -250,53 +248,16 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
   );
 };
 
-/** "Upcoming Appointments": the next four from now. */
-const UpcomingAppointments = ({
-  timeZone,
-  now,
-}: {
-  readonly timeZone: string;
-  readonly now: Date;
-}) => {
-  const { data, isLoading } = useAppointmentsQuery({
-    from: now.toISOString(),
-    status: ['SCHEDULED', 'CONFIRMED'],
-    limit: 4,
-  });
-
-  return (
-    <Panel className="@container p-5">
-      <CardHeader
-        title="Upcoming Appointments"
-        description="Next confirmed and pending visits"
-        aside={<ViewAll to="/appointments" label="View all appointments" />}
-      />
-
-      {isLoading && <Spinner />}
-
-      {data !== undefined && data.items.length === 0 && (
-        <p className="m-0 py-6 text-center text-muted text-xs">Nothing upcoming is booked.</p>
-      )}
-
-      {data !== undefined && data.items.length > 0 && (
-        <ul aria-label="The next four appointments" className="m-0 list-none p-0">
-          {data.items.map((appointment) => (
-            <ListRow
-              key={appointment.id}
-              leading={<Avatar name={appointment.patient.fullName} />}
-              name={appointment.patient.fullName ?? 'Name hidden'}
-              detail={`${appointment.service?.name ?? 'Visit'} · ${appointment.doctor.fullName}`}
-              when={formatTime(appointment.startAt, timeZone).toUpperCase()}
-              whenDetail={formatDate(appointment.startAt, timeZone)}
-              badge={
-                <Badge kind={statusBadge(appointment.status, appointment.source)}>
-                  {statusLabel(appointment.status, appointment.source)}
-                </Badge>
-              }
-            />
-          ))}
-        </ul>
-      )}
-    </Panel>
-  );
-};
+/**
+ * A place held for a card the clinic has yet to choose (2026-11-27).
+ *
+ * "Upcoming Appointments" stood here and was removed: the staff who use this screen work the
+ * day in front of them, and the next days are on the appointments page and the calendar
+ * beside this. The empty panel keeps the layout as it will be, and is hidden from screen
+ * readers because it says nothing.
+ */
+const ReservedCard = () => (
+  <div aria-hidden="true">
+    <Panel className="h-full min-h-[280px] p-5">{null}</Panel>
+  </div>
+);

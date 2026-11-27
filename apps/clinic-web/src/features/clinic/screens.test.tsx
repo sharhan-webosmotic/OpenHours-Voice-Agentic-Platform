@@ -455,16 +455,14 @@ describe('the overview', () => {
     });
   });
 
-  it('leads with the upcoming appointments, then the recent calls, and draws no charts', async () => {
+  it('keeps to today: no upcoming appointments card, the recent calls, and no charts', async () => {
     renderWith(<OverviewPage />, signedIn());
 
-    const upcoming = await screen.findByRole('heading', { name: 'Upcoming Appointments' });
-    const recent = screen.getByRole('heading', { name: 'Recent AI Calls' });
-
-    // Upcoming comes first in the document, which is also the order a screen reader reads.
+    expect(await screen.findByRole('heading', { name: 'Recent AI Calls' })).toBeInTheDocument();
+    // Removed 2026-11-27: the next days are on the appointments page and the calendar.
     expect(
-      upcoming.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      screen.queryByRole('heading', { name: 'Upcoming Appointments' }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'AI Call Activity' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Call Outcomes' })).not.toBeInTheDocument();
   });
