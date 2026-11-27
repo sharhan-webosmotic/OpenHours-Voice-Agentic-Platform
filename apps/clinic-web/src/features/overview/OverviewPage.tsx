@@ -45,11 +45,10 @@ import { HeroCard, KpiRow, Panel, type TodayCounts } from './cards';
  */
 
 /**
- * Today's appointments as the hero counts them. Booked is everything not cancelled.
- *
- * "Yet to come" is every appointment not yet marked, whatever its time (2026-11-27): it used to
- * count only those still ahead, so one whose time had passed unmarked was in no group, and the
- * three figures did not add up to the total. "Next" is the first still ahead of now.
+ * Today's appointments as the hero counts them, in the calendar's words (2026-11-27): completed,
+ * pending (scheduled or confirmed, whatever the time) and cancelled (a no-show with it, as the
+ * calendar's red dot has it). The total is every appointment today, so the three add up to it.
+ * "Next" is the first pending one still ahead of now.
  */
 const todayCounts = (
   appointments: readonly AppointmentView[] | undefined,
@@ -60,21 +59,19 @@ const todayCounts = (
     return undefined;
   }
 
-  const kept = appointments.filter((row) => row.status !== 'CANCELLED');
-  const upcoming = kept
-    .filter(
-      (row) =>
-        (row.status === 'SCHEDULED' || row.status === 'CONFIRMED') &&
-        new Date(row.startAt).getTime() > now.getTime(),
-    )
-    .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
-  const next = upcoming[0];
+  const pending = appointments.filter(
+    (row) => row.status === 'SCHEDULED' || row.status === 'CONFIRMED',
+  );
+  const next = pending
+    .filter((row) => new Date(row.startAt).getTime() > now.getTime())
+    .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())[0];
 
   return {
-    booked: kept.length,
-    seen: kept.filter((row) => row.status === 'COMPLETED').length,
-    toCome: kept.filter((row) => row.status === 'SCHEDULED' || row.status === 'CONFIRMED').length,
-    missed: kept.filter((row) => row.status === 'NO_SHOW').length,
+    total: appointments.length,
+    completed: appointments.filter((row) => row.status === 'COMPLETED').length,
+    pending: pending.length,
+    cancelled: appointments.filter((row) => row.status === 'CANCELLED' || row.status === 'NO_SHOW')
+      .length,
     next:
       next === undefined
         ? null

@@ -503,9 +503,14 @@ describe('the overview', () => {
     expect(screen.queryByRole('link', { name: /Book a visit/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Today’s schedule/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Last active/)).not.toBeInTheDocument();
-    // Today's appointments in the desk's own words.
-    expect(screen.getByText('Yet to come')).toBeInTheDocument();
-    expect(screen.getByText('Did not come')).toBeInTheDocument();
+    // Today's appointments in the calendar's own words, adding up to the total.
+    const ring = await screen.findByRole('img', { name: /appointments today:/ });
+    const [total, completed, pending, cancelled] = (
+      ring.getAttribute('aria-label')?.match(/\d+/g) ?? []
+    ).map(Number);
+    expect(ring).toHaveAccessibleName(/completed, \d+ pending, \d+ cancelled$/);
+    expect((completed ?? 0) + (pending ?? 0) + (cancelled ?? 0)).toBe(total);
+    expect(screen.queryByText('Yet to come')).not.toBeInTheDocument();
   });
 
   it('keeps to today: no upcoming appointments card, the recent calls, and no charts', async () => {

@@ -104,10 +104,13 @@ const greetingFor = (now: Date, timeZone: string): string => {
 
 /** Today's appointments, counted for the hero. Undefined while the day is loading. */
 export type TodayCounts = {
-  readonly booked: number;
-  readonly seen: number;
-  readonly toCome: number;
-  readonly missed: number;
+  /** Every appointment today, cancelled ones included, so the three groups add up to it. */
+  readonly total: number;
+  readonly completed: number;
+  /** Scheduled or confirmed: not yet seen, whatever the time. */
+  readonly pending: number;
+  /** Cancelled or a no-show, as the calendar's red dot groups them. */
+  readonly cancelled: number;
   /** The next patient still to come today, by start time, or null when nobody is left. */
   readonly next: { readonly time: string; readonly name: string | null } | null;
 };
@@ -116,14 +119,13 @@ const RING_RADIUS = 38;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
 /**
- * Today as a ring: green for seen and red for did not come, filling as the day is worked, with
- * the total in the middle. The arcs are SVG attributes, so nothing is an inline style.
+ * Today as a ring: green for completed and red for cancelled, with pending as the track still
+ * to fill, and the total in the middle. The arcs are SVG attributes, so nothing is an inline style.
  */
 const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => {
-  const booked = counts?.booked ?? 0;
-  const seen = booked === 0 ? 0 : ((counts?.seen ?? 0) / booked) * RING_LENGTH;
-  const missed = booked === 0 ? 0 : ((counts?.missed ?? 0) / booked) * RING_LENGTH;
-  const done = (counts?.seen ?? 0) + (counts?.missed ?? 0);
+  const total = counts?.total ?? 0;
+  const completed = total === 0 ? 0 : ((counts?.completed ?? 0) / total) * RING_LENGTH;
+  const cancelled = total === 0 ? 0 : ((counts?.cancelled ?? 0) / total) * RING_LENGTH;
 
   return (
     <div
@@ -131,7 +133,7 @@ const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => 
       aria-label={
         counts === undefined
           ? 'Loading today’s appointments'
-          : `${String(done)} of ${String(booked)} appointments today done`
+          : `${String(total)} appointments today: ${String(counts.completed)} completed, ${String(counts.pending)} pending, ${String(counts.cancelled)} cancelled`
       }
       className="relative grid size-[92px] shrink-0 place-items-center"
     >
@@ -144,7 +146,7 @@ const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => 
           strokeWidth="8"
           className="stroke-inverse/15"
         />
-        {seen > 0 && (
+        {completed > 0 && (
           <circle
             cx="46"
             cy="46"
@@ -152,11 +154,11 @@ const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => 
             fill="none"
             strokeWidth="8"
             strokeLinecap="round"
-            strokeDasharray={`${String(seen)} ${String(RING_LENGTH)}`}
+            strokeDasharray={`${String(completed)} ${String(RING_LENGTH)}`}
             className="stroke-success"
           />
         )}
-        {missed > 0 && (
+        {cancelled > 0 && (
           <circle
             cx="46"
             cy="46"
@@ -164,15 +166,15 @@ const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => 
             fill="none"
             strokeWidth="8"
             strokeLinecap="round"
-            strokeDasharray={`${String(missed)} ${String(RING_LENGTH)}`}
-            strokeDashoffset={-seen}
+            strokeDasharray={`${String(cancelled)} ${String(RING_LENGTH)}`}
+            strokeDashoffset={-completed}
             className="stroke-danger"
           />
         )}
       </svg>
       <span className="relative flex flex-col items-center leading-none">
         <span className="font-bold text-[1.875rem] tabular-nums tracking-[-1px]">
-          {counts?.booked ?? '—'}
+          {counts?.total ?? '—'}
         </span>
         <span className="pt-1 font-semibold text-[0.625rem] text-inverse/70 uppercase tracking-[0.8px]">
           Today
@@ -191,7 +193,8 @@ const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => 
  * this card. "Last active" went too: the Live pill already says whether the agent is working.
  *
  * TODAY'S APPOINTMENTS ARE A RING beside the greeting, filling green and red as the day is
- * worked, with visited, yet to come and did not come beside it and the next patient below.
+ * worked, with completed, pending and cancelled beside it (the calendar's own words, 2026-11-27)
+ * and the next patient below.
  *
  * "Live" is the server's verdict on the agent. The reference's "Call Forwarding active" is
  * NOT drawn: forwarding is the Android app, which is built last and does not exist.
@@ -273,9 +276,9 @@ export const HeroCard = ({
             <dl className="m-0 flex flex-1 flex-col gap-2">
               {(
                 [
-                  ['Visited', today?.seen, 'bg-success'],
-                  ['Yet to come', today?.toCome, 'bg-inverse'],
-                  ['Did not come', today?.missed, 'bg-danger'],
+                  ['Completed', today?.completed, 'bg-success'],
+                  ['Pending', today?.pending, 'bg-inverse'],
+                  ['Cancelled', today?.cancelled, 'bg-danger'],
                 ] as const
               ).map(([label, value, dot]) => (
                 <div key={label} className="flex items-center justify-between gap-3">
