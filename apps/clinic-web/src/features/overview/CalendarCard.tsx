@@ -219,7 +219,7 @@ export const CalendarCard = ({
                       className={cn(
                         'flex h-11 w-full flex-col items-center justify-center gap-1 rounded-xl transition-colors',
                         isSelected
-                          ? 'bg-ink text-inverse shadow-control'
+                          ? 'bg-accent text-inverse shadow-accent'
                           : isToday
                             ? 'text-accent ring-2 ring-accent/60 ring-inset hover:bg-accent-surface'
                             : inMonth
@@ -243,8 +243,10 @@ export const CalendarCard = ({
                             key={appointment.id}
                             className={cn(
                               'size-1.5 rounded-full',
-                              dotFor(appointment),
-                              isSelected && 'ring-1 ring-ink',
+                              // On the selected day's accent, the accent "AI Booking" dot is white.
+                              isSelected && dotFor(appointment) === DOT.ai
+                                ? 'bg-inverse'
+                                : dotFor(appointment),
                             )}
                           />
                         ))}
