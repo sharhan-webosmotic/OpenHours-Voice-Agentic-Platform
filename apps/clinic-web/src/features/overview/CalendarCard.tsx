@@ -125,11 +125,14 @@ export const CalendarCard = ({
 
   return (
     /*
-     * FITS ITS CONTENT AND STAYS IN VIEW (2026-11-27). Beside the taller left column it used to
-     * stretch, leaving an empty panel under the day list. On a wide screen it now ends with its
-     * own content and stays pinned under the header while the page scrolls.
+     * ITS HEIGHT FOLLOWS THE LAYOUT (2026-11-27). From 1600px the calls and the free slots sit
+     * side by side, the left column is about the calendar's height, and the two stretch to end
+     * level, with "View all" kept at the foot. Below that those cards stack, the left column is
+     * far taller, and stretching would leave an empty panel, so the calendar ends with its own
+     * content and stays pinned under the header while the page scrolls. The 1600px is the same
+     * breakpoint as the row in OverviewPage, and the two must change together.
      */
-    <Panel className="flex flex-col p-5 xl:sticky xl:top-[92px] xl:self-start">
+    <Panel className="flex flex-col p-5 xl:sticky xl:top-[92px] xl:self-start min-[100rem]:static min-[100rem]:self-stretch">
       <CardHeader
         title="Calendar & Bookings"
         description="Manage clinic availability and appointments"
@@ -282,7 +285,7 @@ export const CalendarCard = ({
         ))}
       </ul>
 
-      <section className="border-border-chrome border-t pt-4">
+      <section className="flex flex-1 flex-col border-border-chrome border-t pt-4">
         <div className="flex items-center justify-between pb-2">
           <h3 className="m-0 font-semibold text-default text-sm">{dayHeading(selected)}</h3>
           {day.data !== undefined && (
@@ -342,7 +345,7 @@ export const CalendarCard = ({
         {appointments.length > DAY_LIST_LIMIT && (
           <Link
             to={`/appointments?view=day&date=${selected}`}
-            className="mt-2 flex h-9 items-center justify-center gap-1 rounded-full bg-surface-muted font-semibold text-default text-xs hover:bg-border"
+            className="mt-auto flex h-9 shrink-0 items-center justify-center gap-1 rounded-full bg-surface-muted font-semibold text-default text-xs hover:bg-border"
           >
             View all {appointments.length} appointments
             <ChevronRight size={14} aria-hidden="true" />

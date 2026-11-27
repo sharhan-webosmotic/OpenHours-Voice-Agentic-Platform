@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { ChevronDown, Moon, Sun, Sunrise } from 'lucide-react';
+import { ChevronDown, Clock, Moon, Sun, Sunrise } from 'lucide-react';
 import type { AvailabilityReason, AvailabilitySlot } from '@clinicai/api-client';
 import { CardHeader, Chip } from '../../components/ui/Card';
 import { Spinner } from '../../components/ui/Spinner';
@@ -204,17 +204,20 @@ export const FreeSlotsCard = ({
                       · {inPart.length}
                     </span>
                   </h4>
-                  <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2 p-0">
+                  <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 p-0">
                     {inPart.map((slot) => (
                       <li key={slot.startAt}>
                         <Link
                           to={bookLink(slot)}
                           aria-label={`Book ${formatTime(slot.startAt, timeZone)}`}
+                          // A time to tap, not a status: white and squared, so it never reads as
+                          // the green status pills beside it. It turns accent when pointed at.
                           className={cn(
-                            'flex h-9 items-center justify-center rounded-full border border-success/30 bg-success-surface font-semibold text-[0.8125rem] text-success tabular-nums transition-colors',
-                            'hover:border-accent hover:bg-accent hover:text-inverse',
+                            'flex h-9 items-center justify-center gap-1.5 rounded-lg border border-border-chrome bg-surface font-semibold text-[0.8125rem] text-default tabular-nums shadow-card transition-colors',
+                            'hover:border-accent hover:bg-accent hover:text-inverse focus-visible:outline-2 focus-visible:outline-accent',
                           )}
                         >
+                          <Clock size={13} aria-hidden="true" className="opacity-60" />
                           {formatTime(slot.startAt, timeZone)}
                         </Link>
                       </li>

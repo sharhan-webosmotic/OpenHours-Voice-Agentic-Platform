@@ -149,8 +149,11 @@ export const OverviewPage = () => {
           )}
 
           <KpiRow overview={overview.data} range="today" />
-          {/* Side by side when there is room, the calls a little wider; stacked when there is not. */}
-          <div className="grid gap-5 @4xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          {/*
+           * Side by side from 1600px, the calls a little wider, filling down to the calendar's
+           * foot; stacked below that. The breakpoint is shared with CalendarCard's height rule.
+           */}
+          <div className="grid gap-5 min-[100rem]:flex-1 min-[100rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
             <RecentCalls timeZone={timeZone} />
             <FreeSlotsCard timeZone={timeZone} today={today} />
           </div>
@@ -217,7 +220,7 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
   const [open, setOpen] = useState<CallView | undefined>(undefined);
 
   return (
-    <Panel className="@container p-5">
+    <Panel className="@container h-full p-5">
       <CardHeader
         title="Recent AI Calls"
         description="Latest conversations handled by ClinicAI"
@@ -239,10 +242,10 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
               <th scope="col" className={HEAD}>
                 Caller
               </th>
-              <th scope="col" className={cn(HEAD, 'hidden @md:table-cell')}>
+              <th scope="col" className={cn(HEAD, 'hidden @xs:table-cell')}>
                 When
               </th>
-              <th scope="col" className={cn(HEAD, 'hidden @lg:table-cell')}>
+              <th scope="col" className={cn(HEAD, 'hidden @md:table-cell')}>
                 Duration
               </th>
               <th scope="col" className={cn(HEAD, 'text-right')}>
@@ -279,7 +282,7 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
                       </span>
                     </button>
                   </td>
-                  <td className={cn(CELL, 'hidden @md:table-cell')}>
+                  <td className={cn(CELL, 'hidden @xs:table-cell')}>
                     <span className="flex flex-col gap-0.5">
                       <span className="font-semibold text-default text-xs tabular-nums">
                         {formatTime(at, timeZone).toUpperCase()}
@@ -287,7 +290,7 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
                       <span className="text-muted text-xs">{formatDate(at, timeZone)}</span>
                     </span>
                   </td>
-                  <td className={cn(CELL, 'hidden @lg:table-cell')}>
+                  <td className={cn(CELL, 'hidden @md:table-cell')}>
                     <span className="flex flex-col gap-0.5">
                       <span className="font-semibold text-default text-xs tabular-nums">
                         {durationLabel(call.durationSeconds)}
