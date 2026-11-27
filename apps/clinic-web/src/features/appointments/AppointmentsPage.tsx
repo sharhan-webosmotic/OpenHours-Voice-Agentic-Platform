@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import {
   APPOINTMENT_STATUSES,
@@ -51,6 +51,23 @@ const VIEWS = ['month', 'week', 'day', 'list'] as const;
 type View = (typeof VIEWS)[number];
 
 const PAGE_SIZE = 25;
+
+type Scope = { readonly kind: 'awaiting' } | { readonly kind: 'ai'; readonly madeOn: ClinicDay };
+
+/** Which list a card opened, and the way back to the whole book. */
+const ScopeBar = ({ label, onClear }: { readonly label: string; readonly onClear: () => void }) => (
+  <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent-surface px-4 py-2.5 text-sm">
+    <span className="font-medium text-default">Showing {label}</span>
+    <button
+      type="button"
+      onClick={onClear}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 font-semibold text-accent text-xs hover:bg-surface"
+    >
+      <X size={14} aria-hidden="true" />
+      Show all appointments
+    </button>
+  </div>
+);
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All' },
@@ -108,6 +125,30 @@ export const AppointmentsPage = () => {
       updated.set('date', next.date);
     }
     setParams(updated, { replace: true });
+  };
+
+  /**
+   * A LIST THE OVERVIEW'S CARDS OPEN (2026-11-27), kept in the URL so a refresh keeps it.
+   * `scope=awaiting` is "Awaiting confirmation": every visit still SCHEDULED from now on, on any
+   * date. `scope=ai&madeOn=` is "AI Bookings": what the agent booked on that day, whenever the
+   * visit is. Each counts the same rows as its card.
+   */
+  const scopeParam = params.get('scope');
+  const madeOnParam = params.get('madeOn') ?? '';
+  const scope: Scope | undefined =
+    scopeParam === 'awaiting'
+      ? { kind: 'awaiting' }
+      : scopeParam === 'ai' && isClinicDay(madeOnParam)
+        ? { kind: 'ai', madeOn: madeOnParam }
+        : undefined;
+  // "From now" is fixed when the list opens: a fresh instant per render would be a new query.
+  const [openedAt] = useState(() => new Date().toISOString());
+
+  const clearScope = (): void => {
+    const next = new URLSearchParams(params);
+    next.delete('scope');
+    next.delete('madeOn');
+    setParams(next, { replace: true });
   };
 
   const [search, setSearch] = useState('');
@@ -179,10 +220,10 @@ export const AppointmentsPage = () => {
     // A new filter starts a new sequence of pages: the old cursor points at a row the new
     // filter may not return.
     setCursors([undefined]);
-  }, [debounced, day, status, anchor]);
+  }, [debounced, day, status, anchor, scopeParam, madeOnParam]);
 
   const cursor = cursors[cursors.length - 1];
-  const filtered = debounced !== '' || day !== '' || status !== '';
+  const filtered = debounced !== '' || day !== '' || status !== '' || scope !== undefined;
   const monthStart = anchor === '' ? '' : `${anchor.slice(0, 7)}-01`;
 
   /**
@@ -193,7 +234,7 @@ export const AppointmentsPage = () => {
   const period =
     day !== ''
       ? { from: day, to: addDays(day, 1) }
-      : monthStart === ''
+      : monthStart === '' || scope !== undefined
         ? undefined
         : { from: monthStart, to: shiftMonth(monthStart, 1) };
 
@@ -207,6 +248,19 @@ export const AppointmentsPage = () => {
             to: startOfClinicDay(period.to, timeZone).toISOString(),
           }),
       ...(status === '' ? {} : { status: [status] as never }),
+      ...(scope?.kind === 'awaiting'
+        ? {
+            status: ['SCHEDULED' as const],
+            ...(period === undefined ? { from: openedAt } : {}),
+          }
+        : {}),
+      ...(scope?.kind === 'ai'
+        ? {
+            bookedBy: 'AI' as const,
+            createdFrom: startOfClinicDay(scope.madeOn, timeZone).toISOString(),
+            createdTo: startOfClinicDay(addDays(scope.madeOn, 1), timeZone).toISOString(),
+          }
+        : {}),
       ...(initialPatientId === undefined ? {} : { patientId: initialPatientId }),
       cursor,
       limit: PAGE_SIZE,
@@ -397,6 +451,21 @@ export const AppointmentsPage = () => {
               )}
             </div>
           </Card>
+
+          {scope !== undefined && (
+            <ScopeBar
+              label={
+                scope.kind === 'awaiting'
+                  ? 'Awaiting confirmation: upcoming visits not yet confirmed, on any date'
+                  : `AI bookings: made by the AI receptionist ${
+                      scope.madeOn === today
+                        ? 'today'
+                        : `on ${formatLongDate(startOfClinicDay(scope.madeOn, timeZone).toISOString(), timeZone)}`
+                    }`
+              }
+              onClear={clearScope}
+            />
+          )}
 
           {list.isLoading && <Spinner />}
 

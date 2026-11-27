@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import {
   Bot,
   CalendarCheck2,
@@ -328,6 +329,7 @@ export const KpiCard = ({
   value,
   detail,
   trend,
+  to,
 }: {
   readonly label: string;
   readonly icon: LucideIcon;
@@ -335,26 +337,33 @@ export const KpiCard = ({
   readonly value: number | undefined;
   readonly detail: ReactNode;
   readonly trend: readonly number[];
+  /** The list behind the number (2026-11-27): the card opens the rows it counted. */
+  readonly to: string;
 }) => (
-  <Panel className="flex min-h-[150px] flex-col overflow-hidden p-5">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="m-0 font-medium text-muted text-sm">{label}</h3>
-      <span className={cn('grid size-9 place-items-center rounded-xl', TONES[tone].tile)}>
-        <Icon size={17} aria-hidden="true" />
-      </span>
-    </div>
-    <p className="m-0 pt-2 font-bold text-[2rem] text-default leading-none tabular-nums tracking-[-1px]">
-      {value ?? '—'}
-    </p>
-    <div className="flex flex-1 items-end justify-between gap-3 pt-3">
-      <p className="m-0 flex flex-wrap items-center gap-1.5 text-xs">{detail}</p>
-      {trend.length > 1 && (
-        <span className={cn('shrink-0', TONES[tone].line)}>
-          <Sparkline values={trend} />
+  <Link
+    to={to}
+    className="group block rounded-card focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+  >
+    <Panel className="flex h-full min-h-[150px] flex-col overflow-hidden p-5 transition-shadow group-hover:shadow-popover">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="m-0 font-medium text-muted text-sm">{label}</h3>
+        <span className={cn('grid size-9 place-items-center rounded-xl', TONES[tone].tile)}>
+          <Icon size={17} aria-hidden="true" />
         </span>
-      )}
-    </div>
-  </Panel>
+      </div>
+      <p className="m-0 pt-2 font-bold text-[2rem] text-default leading-none tabular-nums tracking-[-1px]">
+        {value ?? '—'}
+      </p>
+      <div className="flex flex-1 items-end justify-between gap-3 pt-3">
+        <p className="m-0 flex flex-wrap items-center gap-1.5 text-xs">{detail}</p>
+        {trend.length > 1 && (
+          <span className={cn('shrink-0', TONES[tone].line)}>
+            <Sparkline values={trend} />
+          </span>
+        )}
+      </div>
+    </Panel>
+  </Link>
 );
 
 /** "+12.4% vs last week": the change as a pill with an arrow, then what it is against. */
@@ -392,9 +401,12 @@ export const Change = ({
 export const KpiRow = ({
   overview,
   range,
+  today,
 }: {
   readonly overview: OverviewResult | undefined;
   readonly range: OverviewRange;
+  /** The clinic's today, which the lists the cards open are filtered to. */
+  readonly today: string;
 }) => {
   const daily = overview?.daily ?? [];
 
@@ -407,6 +419,7 @@ export const KpiRow = ({
         value={overview?.kpis.callsAnswered.value}
         detail={<Change metric={overview?.kpis.callsAnswered} range={range} />}
         trend={daily.map((day) => day.callsAnswered)}
+        to={`/calls?day=${today}&direction=INBOUND&status=COMPLETED`}
       />
       <KpiCard
         label="AI Bookings"
@@ -415,9 +428,10 @@ export const KpiRow = ({
         value={overview?.kpis.aiBookings.value}
         detail={<Change metric={overview?.kpis.aiBookings} range={range} />}
         trend={daily.map((day) => day.aiBookings)}
+        to={`/appointments?scope=ai&madeOn=${today}`}
       />
       <KpiCard
-        label="Booking Requests"
+        label="Awaiting confirmation"
         icon={Inbox}
         tone="orange"
         value={overview?.kpis.bookingRequests.value}
@@ -429,11 +443,12 @@ export const KpiRow = ({
               <span className="inline-flex h-5 items-center rounded-full bg-success-surface px-1.5 font-semibold text-success">
                 +{overview.kpis.bookingRequests.today} today
               </span>
-              <span className="text-muted">awaiting review</span>
+              <span className="text-muted">booked today</span>
             </>
           )
         }
         trend={daily.map((day) => day.bookingRequests)}
+        to="/appointments?scope=awaiting"
       />
       <KpiCard
         label="Needs Attention"
@@ -442,6 +457,7 @@ export const KpiRow = ({
         value={overview?.kpis.needsAttention.value}
         detail={<Change metric={overview?.kpis.needsAttention} range={range} />}
         trend={daily.map((day) => day.needsAttention)}
+        to={`/calls?day=${today}&status=MISSED`}
       />
     </div>
   );

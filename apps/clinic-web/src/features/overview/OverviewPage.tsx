@@ -148,7 +148,7 @@ export const OverviewPage = () => {
             </div>
           )}
 
-          <KpiRow overview={overview.data} range="today" />
+          <KpiRow overview={overview.data} range="today" today={today} />
           {/*
            * Side by side from 1600px, the calls a little wider, filling down to the calendar's
            * foot; stacked below that. The breakpoint is shared with CalendarCard's height rule.

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
 import { CALL_STATUSES, type CallView, type OverviewRange } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
@@ -10,6 +11,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { Badge, Cell, Row, Table } from '../../components/ui/Table';
 import { DateInput, Pager, SearchInput } from '../../components/ui/Toolbar';
 import { errorMessage } from '../../lib/problem';
+import { isClinicDay } from '@clinicai/shared';
 import { formatDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCan } from '../../lib/useCan';
@@ -72,11 +74,26 @@ export const CallsPage = () => {
   const { data: clinic, isLoading: clinicLoading } = useClinic();
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
 
+  /**
+   * The overview's cards open this page already filtered (2026-11-27): "Calls Answered" with
+   * `?day=&direction=INBOUND&status=COMPLETED`, "Needs Attention" with `?day=&status=MISSED`.
+   * Read once as the filters' starting values, each checked, so a hand-edited link that names
+   * no real value is ignored rather than sent.
+   */
+  const [params] = useSearchParams();
+  const dayParam = params.get('day') ?? '';
+  const directionParam = params.get('direction') ?? '';
+  const statusParam = params.get('status') ?? '';
+
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
-  const [day, setDay] = useState('');
-  const [direction, setDirection] = useState('');
-  const [status, setStatus] = useState('');
+  const [day, setDay] = useState(isClinicDay(dayParam) ? dayParam : '');
+  const [direction, setDirection] = useState(
+    DIRECTION_OPTIONS.some((option) => option.value === directionParam) ? directionParam : '',
+  );
+  const [status, setStatus] = useState(
+    (CALL_STATUSES as readonly string[]).includes(statusParam) ? statusParam : '',
+  );
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [selected, setSelected] = useState<CallView | undefined>(undefined);
   const [range, setRange] = useState<OverviewRange>('7d');

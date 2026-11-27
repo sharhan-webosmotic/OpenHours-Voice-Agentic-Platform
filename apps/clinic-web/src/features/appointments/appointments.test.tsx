@@ -941,3 +941,52 @@ describe('booking from a free slot on the overview (2026-11-27)', () => {
     );
   });
 });
+
+describe('the lists the overview cards open (2026-11-27)', () => {
+  const listRequest = (stub: ReturnType<typeof signedIn>) =>
+    stub.calls.requests.find(
+      (request) =>
+        request.method === 'GET' &&
+        request.path.startsWith('/api/v1/appointments?') &&
+        !request.path.includes('/agenda'),
+    );
+
+  it('awaiting confirmation: every visit still scheduled from now, on any date', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub, ['/appointments?scope=awaiting']);
+
+    expect(await screen.findByText(/Showing Awaiting confirmation/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(listRequest(stub)).toBeDefined();
+    });
+    const path = listRequest(stub)?.path ?? '';
+    expect(path).toContain('status=SCHEDULED');
+    expect(path).toContain('from=');
+    // No end: an unconfirmed visit next month still needs confirming.
+    expect(path).not.toMatch(/[?&]to=/);
+  });
+
+  it('AI bookings: what the agent booked that day, whenever the visit is', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub, ['/appointments?scope=ai&madeOn=2026-11-02']);
+
+    expect(await screen.findByText(/Showing AI bookings/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(listRequest(stub)).toBeDefined();
+    });
+    const path = listRequest(stub)?.path ?? '';
+    expect(path).toContain('bookedBy=AI');
+    expect(path).toContain('createdFrom=');
+    expect(path).toContain('createdTo=');
+    expect(path).not.toMatch(/[?&]from=/);
+  });
+
+  it('goes back to the whole book from the bar', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub, ['/appointments?scope=awaiting']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Show all appointments' }));
+
+    expect(screen.queryByText(/Showing Awaiting confirmation/)).not.toBeInTheDocument();
+  });
+});

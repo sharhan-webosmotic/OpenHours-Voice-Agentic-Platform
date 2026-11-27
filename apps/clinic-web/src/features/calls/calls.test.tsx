@@ -388,3 +388,33 @@ describe('the voice agent dashboard', () => {
     expect(stub.calls.requests.some((request) => request.path.includes('/analytics/'))).toBe(false);
   });
 });
+
+describe('the call list a card opens (2026-11-27)', () => {
+  it('starts on the day and the status the link names', async () => {
+    const stub = signedIn();
+    renderWith(<CallsPage />, stub, ['/calls?day=2026-11-02&direction=INBOUND&status=MISSED']);
+
+    await waitFor(() => {
+      const asked = stub.calls.requests.find((request) =>
+        request.path.startsWith('/api/v1/calls?'),
+      );
+      expect(asked?.path).toContain('from=2026-11-02');
+      expect(asked?.path).toContain('direction=INBOUND');
+      expect(asked?.path).toContain('status=MISSED');
+    });
+  });
+
+  it('ignores a link value that names nothing real', async () => {
+    const stub = signedIn();
+    renderWith(<CallsPage />, stub, ['/calls?day=yesterday&status=LOST']);
+
+    await waitFor(() => {
+      const asked = stub.calls.requests.find((request) =>
+        request.path.startsWith('/api/v1/calls?'),
+      );
+      expect(asked).toBeDefined();
+      expect(asked?.path).not.toContain('status=');
+      expect(asked?.path).not.toContain('from=');
+    });
+  });
+});

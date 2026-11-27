@@ -520,6 +520,25 @@ describe('the overview', () => {
     expect(screen.queryByRole('heading', { name: 'Call Outcomes' })).not.toBeInTheDocument();
   });
 
+  it('opens the list behind each card, and names the third card for what it counts', async () => {
+    renderWith(<OverviewPage />, signedIn());
+
+    const linkOf = async (name: string): Promise<string | null> =>
+      (await screen.findByRole('heading', { name })).closest('a')?.getAttribute('href') ?? null;
+
+    expect(await linkOf('Calls Answered')).toMatch(
+      /^\/calls\?day=\d{4}-\d{2}-\d{2}&direction=INBOUND&status=COMPLETED$/,
+    );
+    expect(await linkOf('AI Bookings')).toMatch(
+      /^\/appointments\?scope=ai&madeOn=\d{4}-\d{2}-\d{2}$/,
+    );
+    expect(await linkOf('Awaiting confirmation')).toBe('/appointments?scope=awaiting');
+    expect(await linkOf('Needs Attention')).toMatch(
+      /^\/calls\?day=\d{4}-\d{2}-\d{2}&status=MISSED$/,
+    );
+    expect(screen.queryByRole('heading', { name: 'Booking Requests' })).not.toBeInTheDocument();
+  });
+
   it('lists the recent calls with their number, time, length and status, and opens one', async () => {
     renderWith(<OverviewPage />, signedIn());
 
