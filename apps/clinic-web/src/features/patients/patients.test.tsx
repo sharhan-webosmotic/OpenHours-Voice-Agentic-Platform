@@ -328,11 +328,10 @@ describe('the patient profile', () => {
     expect(screen.getByText('Prefers morning appointments.')).toBeInTheDocument();
     expect(screen.getByText(/^Female · \d+ years old$/)).toBeInTheDocument();
     expect(screen.getByText('test.patient.one@example.test')).toBeInTheDocument();
-    // The timeline: the month on the line, then the visit's day, weekday and time beside it.
+    // The timeline: the month on the line, then the visit's date, weekday and time beside it.
     const month = screen.getByRole('region', { name: 'November 2026' });
-    expect(within(month).getByText('16')).toBeInTheDocument();
-    expect(within(month).getByText('Mon · Nov')).toBeInTheDocument();
-    expect(within(month).getByText('09:00')).toBeInTheDocument();
+    expect(within(month).getByText('16 Nov')).toBeInTheDocument();
+    expect(within(month).getByText('Mon · 09:00')).toBeInTheDocument();
   });
 
   it('leads with the next appointment, naming its doctor', async () => {

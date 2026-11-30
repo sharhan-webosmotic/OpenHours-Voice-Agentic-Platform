@@ -187,28 +187,28 @@ export const VisitSummaryCard = ({
 const Marker = ({ status }: { readonly status: string }) => {
   if (status === 'COMPLETED') {
     return (
-      <span className="grid size-7 place-items-center rounded-full bg-ink text-inverse ring-4 ring-surface">
-        <Check size={14} strokeWidth={3} />
+      <span className="grid size-5 place-items-center rounded-full bg-ink text-inverse ring-4 ring-surface">
+        <Check size={11} strokeWidth={3} />
       </span>
     );
   }
 
   if (MISSED.has(status)) {
     return (
-      <span className="grid size-7 place-items-center rounded-full border border-border-chrome bg-surface-muted text-subtle ring-4 ring-surface">
-        <X size={13} strokeWidth={2.5} />
+      <span className="grid size-5 place-items-center rounded-full border border-border-chrome bg-surface-muted text-subtle ring-4 ring-surface">
+        <X size={10} strokeWidth={2.5} />
       </span>
     );
   }
 
   return (
-    <span className="grid size-7 place-items-center rounded-full border-2 border-accent bg-accent-surface ring-4 ring-surface">
-      <span className="size-2 rounded-full bg-accent" />
+    <span className="grid size-5 place-items-center rounded-full border-2 border-accent bg-surface ring-4 ring-surface">
+      <span className="size-1.5 rounded-full bg-accent" />
     </span>
   );
 };
 
-/** The day and time beside the line, in the clinic's own clock. */
+/** The day and time beside the line, in the clinic's own clock: "30 Nov", then "Mon · 11:15". */
 const WhenColumn = ({
   startAt,
   timeZone,
@@ -220,15 +220,12 @@ const WhenColumn = ({
     new Intl.DateTimeFormat('en-GB', { timeZone, ...options }).format(new Date(startAt));
 
   return (
-    <span className="flex flex-col items-end pt-0.5 text-right leading-tight">
-      <span className="font-bold text-[1.375rem] text-default tabular-nums tracking-[-0.5px]">
-        {part({ day: 'numeric' })}
+    <span className="flex flex-col items-end whitespace-nowrap text-right leading-tight">
+      <span className="font-semibold text-default text-sm tabular-nums">
+        {part({ day: 'numeric', month: 'short' })}
       </span>
-      <span className="whitespace-nowrap font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.5px]">
-        {`${part({ weekday: 'short' })} · ${part({ month: 'short' })}`}
-      </span>
-      <span className="pt-0.5 text-muted text-xs tabular-nums">
-        {formatTime24(startAt, timeZone)}
+      <span className="text-muted text-xs tabular-nums">
+        {`${part({ weekday: 'short' })} · ${formatTime24(startAt, timeZone)}`}
       </span>
     </span>
   );
@@ -250,17 +247,17 @@ const TimelineEntry = ({
   const missed = MISSED.has(item.status);
 
   return (
-    <li className="grid grid-cols-[80px_28px_minmax(0,1fr)] items-start gap-x-4 pb-4 last:pb-0">
+    <li className="grid grid-cols-[72px_20px_minmax(0,1fr)] items-center gap-x-4 pb-3 last:pb-0">
       <WhenColumn startAt={item.startAt} timeZone={timeZone} />
 
       {/* Decoration: the badge in the card says the status in words. */}
-      <span aria-hidden="true" className="relative z-10 flex justify-center pt-2">
+      <span aria-hidden="true" className="relative z-10 flex justify-center">
         <Marker status={item.status} />
       </span>
 
       <div
         className={cn(
-          'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 transition-colors',
+          'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-2.5 transition-colors',
           missed
             ? 'border-border-chrome border-dashed bg-surface'
             : 'border-border-chrome bg-surface hover:border-accent/40 hover:bg-accent-surface/30',
@@ -350,11 +347,11 @@ export const PatientTimeline = ({
         {/* The line itself, behind the markers, centred on their column. */}
         <span
           aria-hidden="true"
-          className="absolute top-3 bottom-3 left-[109px] w-0.5 rounded-full bg-border-chrome"
+          className="absolute top-3 bottom-3 left-[97px] w-0.5 rounded-full bg-border-chrome"
         />
         {byMonth(patient.appointments, timeZone).map((group) => (
           <section key={group.month} aria-label={group.month} className="relative">
-            <h4 className="m-0 mb-3 ml-[96px] inline-flex rounded-full border border-border-chrome bg-surface px-3 py-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
+            <h4 className="m-0 mb-3 ml-[84px] inline-flex rounded-full border border-border-chrome bg-surface px-3 py-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
               {group.month}
             </h4>
             <ol className="m-0 mb-4 list-none p-0">
