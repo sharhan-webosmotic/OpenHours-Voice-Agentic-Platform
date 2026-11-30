@@ -526,8 +526,7 @@ describe('the booking sheet', () => {
     await choosePatient();
     await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
     await userEvent.type(screen.getByLabelText('Notes (optional)'), 'Prefers the morning.');
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     await waitFor(() => {
       const booked = stub.calls.requests.find((request) => request.method === 'POST');
@@ -551,8 +550,7 @@ describe('the booking sheet', () => {
 
     await choosePatient();
     await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     await waitFor(() => {
       const booked = stub.calls.requests.find((request) => request.method === 'POST');
@@ -561,24 +559,25 @@ describe('the booking sheet', () => {
     });
   });
 
-  it('refuses to continue without a patient, and says what is missing', async () => {
-    await openSheet();
+  it('refuses to book without a patient, says what is missing, and sends nothing', async () => {
+    const stub = await openSheet();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Book appointment' }));
 
-    expect(await screen.findByText('Select a patient to continue.')).toBeInTheDocument();
+    expect(await screen.findByText('Select a patient to book for.')).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
-  it('refuses to continue without a time', async () => {
+  it('refuses to book without a time', async () => {
     await openSheet();
     await choosePatient();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     expect(await screen.findByText('Choose an available time.')).toBeInTheDocument();
   });
 
-  it('shows what is about to be booked, then books the slot it was offered', async () => {
+  it('books the slot it was offered in one click, with no review screen (2026-11-30)', async () => {
     const stub = await openSheet({
       ...baseRoutes,
       'POST /api/v1/appointments': {
@@ -594,13 +593,10 @@ describe('the booking sheet', () => {
 
     await choosePatient();
     await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-
-    // A last look before the one action here a patient will act on. Scoped to the sheet,
-    // because the same patient is in the list behind it.
-    const sheet = await screen.findByRole('dialog', { name: /Book with/ });
-    expect(await within(sheet).findByText('Test Patient One')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm appointment' }));
+    // The summary beside the form already reads the booking back, so nothing repeats it.
+    const summary = await screen.findByRole('complementary', { name: 'Booking summary' });
+    expect(await within(summary).findByText('Test Patient One')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     await waitFor(() => {
       const booked = stub.calls.requests.find(
@@ -648,8 +644,7 @@ describe('the booking sheet', () => {
   /**
    * THE RACE THE FEATURE BRIEF ASKS FOR: a slot taken between the list being drawn and the
    * booking being submitted. The exclusion constraint refuses the write; what this asserts is
-   * the part the interface owns: words a receptionist can act on, the sheet back on the
-   * times, and the times read again rather than still offering the one that has gone.
+   * the part the interface owns: words a receptionist can act on, and the times read again rather than still offering the one that has gone.
    */
   it('explains a slot taken between load and submit, and refreshes the times', async () => {
     const stub = await openSheet({
@@ -667,13 +662,11 @@ describe('the booking sheet', () => {
 
     await choosePatient();
     await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-
     const before = stub.calls.requests.filter((request) =>
       request.path.includes('availability'),
     ).length;
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     expect(
       await screen.findByText(
@@ -704,13 +697,11 @@ describe('the booking sheet', () => {
 
     await choosePatient();
     await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
     await screen.findByText(/just taken/);
 
     await userEvent.click(await screen.findByRole('button', { name: '09:30' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     /**
      * Two attempts, and the same key on both. A regenerated key would make the retry a NEW

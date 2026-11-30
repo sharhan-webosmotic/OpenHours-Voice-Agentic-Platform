@@ -22,9 +22,12 @@ import { useAvailabilityQuery, useBookMutation } from './api';
  *
  * The prototype export has a four-step wizard and the reference the clinic signed off
  * replaced it with a single form: patient, doctor, service, date, then the free times, all
- * visible at once. "Continue" then shows what is about to be booked for a last look, which
- * is the old fourth step kept as a confirmation, because a booking is the one action here a
- * patient will act on and it should not be one click from a mis-tapped slot.
+ * visible at once, with the summary beside them.
+ *
+ * ONE CLICK BOOKS (2026-11-30). There used to be a review screen after "Continue". The clinic
+ * asked for it to go: the summary beside the form already shows every choice as it is made,
+ * so the review repeated it and cost the desk a click on every booking while a caller waited.
+ * "Book appointment" checks the choices and books.
  *
  * ─── THE SLOT LIST IS THE SERVER'S ──────────────────────────────────────────────
  *
@@ -94,7 +97,6 @@ export const BookingForm = ({
 
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
 
-  const [reviewing, setReviewing] = useState(false);
   const [patientId, setPatientId] = useState(initialPatientId ?? '');
   const [doctorId, setDoctorId] = useState(initialSlot?.doctorId ?? '');
   const [serviceId, setServiceId] = useState(initialSlot?.serviceId ?? '');
@@ -175,30 +177,29 @@ export const BookingForm = ({
     setStartAt('');
   };
 
-  const proceed = (): void => {
+  /** The first missing choice, as a sentence, or undefined when the booking can be made. */
+  const missingChoice = (): string | undefined => {
     if (patientId === '') {
-      setProblem('Select a patient to continue.');
-      return;
+      return 'Select a patient to book for.';
     }
     if (doctorId === '') {
-      setProblem('Select a doctor.');
-      return;
+      return 'Select a doctor.';
     }
     if (serviceId === '') {
-      setProblem('Select a service.');
-      return;
+      return 'Select a service.';
     }
     if (startAt === '') {
-      setProblem('Choose an available time.');
-      return;
+      return 'Choose an available time.';
     }
-
-    setProblem(undefined);
-    setReviewing(true);
+    return undefined;
   };
 
   const confirm = async (): Promise<void> => {
-    setProblem(undefined);
+    const missing = missingChoice();
+    setProblem(missing);
+    if (missing !== undefined) {
+      return;
+    }
 
     try {
       const result = await book({
@@ -217,11 +218,10 @@ export const BookingForm = ({
     } catch (error) {
       /**
        * A 409 is the ordinary case, not a crash: the slot was taken between the list being
-       * drawn and this click. The message says so, the sheet returns to the times, and the
-       * times are read again rather than still offering the one that has gone.
+       * drawn and this click. The message says so, and the times are read again rather than
+       * still offering the one that has gone.
        */
       setProblem(errorMessage(error, 'The appointment was not booked.'));
-      setReviewing(false);
       resetTime();
       refreshTimes();
     }
@@ -237,38 +237,24 @@ export const BookingForm = ({
         size="wide"
         onClose={onClose}
         footer={
-          reviewing ? (
-            <>
-              <Button
-                kind="secondary"
-                onClick={() => {
-                  setReviewing(false);
-                }}
-              >
-                Back
-              </Button>
-              <Button
-                loading={booking.isLoading}
-                onClick={() => {
-                  void confirm();
-                }}
-              >
-                Confirm appointment
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button kind="secondary" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button onClick={proceed}>Continue</Button>
-            </>
-          )
+          <>
+            <Button kind="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              loading={booking.isLoading}
+              onClick={() => {
+                void confirm();
+              }}
+            >
+              Book appointment
+            </Button>
+          </>
         }
       >
         {clinicLoading && <Spinner />}
 
-        {!clinicLoading && !reviewing && (
+        {!clinicLoading && (
           /*
            * TWO COLUMNS (the 2026-11-25 redesign): the choices in numbered steps on the left,
            * and what has been chosen so far on the right, so the receptionist reads the whole
@@ -447,31 +433,6 @@ export const BookingForm = ({
               ]}
             />
           </div>
-        )}
-
-        {reviewing && (
-          <dl className="m-0 flex flex-col rounded-2xl border border-border-chrome px-5">
-            {[
-              ['Patient', patient?.fullName ?? '—'],
-              ['Doctor', doctor?.fullName ?? '—'],
-              ['Service', service?.name ?? '—'],
-              ['Date', date === '' ? '—' : formatDate(`${date}T06:00:00.000Z`, 'UTC')],
-              ['Time', slot?.label ?? '—'],
-              ['Duration', service === undefined ? '—' : formatDuration(service.durationMinutes)],
-              ['Price', service === undefined ? '—' : formatMoney(service.priceMinor)],
-              ['Notes', notes.trim() === '' ? 'None' : notes.trim()],
-            ].map(([label, value]) => (
-              <div
-                key={label}
-                className="flex items-baseline justify-between gap-4 border-border-chrome border-b py-3 last:border-b-0"
-              >
-                <dt className="text-muted text-sm">{label}</dt>
-                <dd className="m-0 whitespace-pre-line break-words text-right font-semibold text-default text-sm">
-                  {value}
-                </dd>
-              </div>
-            ))}
-          </dl>
         )}
 
         {problem !== undefined && (
