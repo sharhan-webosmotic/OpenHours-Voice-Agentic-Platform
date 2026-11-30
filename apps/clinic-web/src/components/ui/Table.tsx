@@ -49,8 +49,20 @@ export const Table = ({
   </div>
 );
 
-export const Row = ({ children }: { readonly children: ReactNode }) => (
-  <tr className="border-border-chrome border-b transition-colors last:border-b-0 hover:bg-surface-muted">
+export const Row = ({
+  children,
+  className,
+}: {
+  readonly children: ReactNode;
+  /** Extra classes for one row, such as the tint that marks a kind of row apart. */
+  readonly className?: string | undefined;
+}) => (
+  <tr
+    className={cn(
+      'border-border-chrome border-b transition-colors last:border-b-0 hover:bg-surface-muted',
+      className,
+    )}
+  >
     {children}
   </tr>
 );

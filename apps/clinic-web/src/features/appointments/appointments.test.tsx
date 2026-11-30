@@ -1139,7 +1139,7 @@ describe('the appointments list page (2026-11-30)', () => {
     );
 
     const row = await screen.findByRole('row', { name: /Test Patient One/ });
-    expect(within(row).getByText('AI receptionist')).toBeInTheDocument();
+    expect(within(row).getByText('Booked by the AI receptionist')).toBeInTheDocument();
 
     await userEvent.click(within(row).getByRole('button', { name: /Play the booking call/ }));
 

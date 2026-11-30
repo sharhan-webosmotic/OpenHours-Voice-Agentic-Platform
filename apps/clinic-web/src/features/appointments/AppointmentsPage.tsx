@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   ArrowDownUp,
-  Bot,
   ChevronLeft,
   ChevronRight,
   Play,
   SlidersHorizontal,
-  UserRound,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
@@ -563,7 +562,7 @@ export const AppointmentsPage = () => {
             <>
               <Table
                 caption={SORT_CAPTIONS[sort]}
-                head={['When', 'Patient', 'Doctor & service', 'Booked by', 'Status', '']}
+                head={['When', 'Patient', 'Doctor & service', 'Status', '']}
               >
                 {list.data.items.map((appointment) => {
                   const byAgent = appointment.source === 'VOICE_AGENT';
@@ -573,22 +572,67 @@ export const AppointmentsPage = () => {
                     appointment.bookingCall.hasRecording;
 
                   return (
-                    <Row key={appointment.id}>
+                    <Row
+                      key={appointment.id}
+                      // The agent's bookings stand apart in the accent's pale tint (2026-11-30).
+                      className={
+                        byAgent ? 'bg-accent-surface/45 hover:bg-accent-surface/70' : undefined
+                      }
+                    >
                       <Cell className="relative">
-                        {/* Who booked, at the row's edge; the "Booked by" tag says it in words. */}
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            'absolute top-3 bottom-3 left-0 w-1 rounded-r-full',
-                            byAgent ? 'bg-accent' : 'bg-border-strong',
-                          )}
-                        />
-                        <span className="flex flex-col gap-0.5 leading-tight">
-                          <strong className="font-semibold text-[0.9375rem] text-default tabular-nums">
-                            {formatTime24(appointment.startAt, timeZone)}
-                          </strong>
-                          <span className="whitespace-nowrap text-muted text-xs tabular-nums">
-                            {formatLongDate(appointment.startAt, timeZone)}
+                        {byAgent && (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-0 bottom-0 left-0 w-1 bg-[image:var(--ca-gradient-brand)]"
+                            />
+                            {/* Who booked, in words: the tint, the edge and the tag only repeat it. */}
+                            <span className="sr-only">Booked by the AI receptionist</span>
+                          </>
+                        )}
+                        <span className="flex items-center gap-3">
+                          {/*
+                           * A fixed slot for the booking call's play button, on every row, so
+                           * the times line up whether or not a row has one.
+                           */}
+                          <span className="flex w-8 shrink-0 justify-center">
+                            {recording && (
+                              <button
+                                type="button"
+                                aria-label={`Play the booking call for ${appointment.patient.fullName ?? 'this patient'}`}
+                                title="Play the booking call"
+                                onClick={() => {
+                                  setPlayRecording(true);
+                                  setSelected(appointment);
+                                }}
+                                className="grid size-8 shrink-0 place-items-center rounded-full bg-[image:var(--ca-gradient-brand)] text-inverse shadow-accent transition-transform hover:scale-105"
+                              >
+                                <Play
+                                  size={13}
+                                  aria-hidden="true"
+                                  className="translate-x-px fill-current"
+                                />
+                              </button>
+                            )}
+                          </span>
+                          <span className="flex flex-col gap-0.5 leading-tight">
+                            <span className="flex items-center gap-1.5">
+                              <strong className="font-semibold text-[0.9375rem] text-default tabular-nums">
+                                {formatTime24(appointment.startAt, timeZone)}
+                              </strong>
+                              {byAgent && (
+                                <span
+                                  aria-hidden="true"
+                                  className="inline-flex h-[18px] items-center gap-1 rounded-full bg-[image:var(--ca-gradient-brand)] pr-2 pl-1.5 font-bold text-[0.625rem] text-inverse uppercase tracking-[0.4px] shadow-accent"
+                                >
+                                  <Sparkles size={11} strokeWidth={2.25} aria-hidden="true" />
+                                  AI
+                                </span>
+                              )}
+                            </span>
+                            <span className="whitespace-nowrap text-muted text-xs tabular-nums">
+                              {formatLongDate(appointment.startAt, timeZone)}
+                            </span>
                           </span>
                         </span>
                       </Cell>
@@ -615,39 +659,6 @@ export const AppointmentsPage = () => {
                           <span className="truncate text-muted text-xs">
                             {appointment.doctor.fullName}
                           </span>
-                        </span>
-                      </Cell>
-                      <Cell>
-                        <span className="flex items-center gap-2">
-                          <span
-                            className={cn(
-                              'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 font-semibold text-xs',
-                              byAgent
-                                ? 'bg-accent-surface text-accent'
-                                : 'bg-surface-muted text-default',
-                            )}
-                          >
-                            {byAgent ? (
-                              <Bot size={13} aria-hidden="true" />
-                            ) : (
-                              <UserRound size={13} aria-hidden="true" />
-                            )}
-                            {byAgent ? 'AI receptionist' : 'Front desk'}
-                          </span>
-                          {recording && (
-                            <button
-                              type="button"
-                              aria-label={`Play the booking call for ${appointment.patient.fullName ?? 'this patient'}`}
-                              title="Play the booking call"
-                              onClick={() => {
-                                setPlayRecording(true);
-                                setSelected(appointment);
-                              }}
-                              className="grid size-7 shrink-0 place-items-center rounded-full bg-accent text-inverse shadow-accent transition-colors hover:bg-accent-strong"
-                            >
-                              <Play size={12} aria-hidden="true" className="translate-x-px" />
-                            </button>
-                          )}
                         </span>
                       </Cell>
                       <Cell>
