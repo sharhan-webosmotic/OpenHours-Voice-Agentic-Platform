@@ -24,7 +24,7 @@ import { clinicToday, formatLongDate, formatTime24 } from '../../lib/clinicTime'
 import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { AppointmentDetail } from './AppointmentDetail';
-import { BookingForm } from './BookingForm';
+import { useBooking } from './BookingProvider';
 import { RescheduleForm } from './RescheduleForm';
 import { useAppointmentsQuery } from './api';
 import { statusBadge, statusLabel } from './status';
@@ -51,16 +51,6 @@ const VIEWS = ['month', 'week', 'day', 'list'] as const;
 type View = (typeof VIEWS)[number];
 
 const PAGE_SIZE = 25;
-
-/** What the booking sheet opens on: a day, and a slot when a free time was picked. */
-type BookingStart = {
-  readonly day?: ClinicDay;
-  readonly slot?: {
-    readonly doctorId: string;
-    readonly serviceId: string;
-    readonly startAt: string;
-  };
-};
 
 type Scope = { readonly kind: 'awaiting' } | { readonly kind: 'ai'; readonly madeOn: ClinicDay };
 
@@ -170,49 +160,11 @@ export const AppointmentsPage = () => {
   const [rescheduling, setRescheduling] = useState<AppointmentView | undefined>(undefined);
 
   /**
-   * The booking sheet opens from a link as well as from the button.
-   *
-   * A patient's profile links here with `?book=1&patientId=`, and the header's New
-   * Appointment with `?book=1`. The parameter is cleared as soon as it is read, so a refresh
-   * does not reopen the sheet.
+   * The booking sheet is the shell's, over every screen (2026-11-30), and a `?book=1` link is
+   * read there. `patientId` stays in the URL for this list, which shows that patient's visits.
    */
-  const bookingFromLink = params.get('book') === '1';
-  /**
-   * A free slot from the overview's "Free slots today" adds `doctorId`, `serviceId` and
-   * `startAt` (and `date`), so the sheet opens on that slot.
-   */
-  const bookingFromParams = (): BookingStart => {
-    const doctorId = params.get('doctorId');
-    const serviceId = params.get('serviceId');
-    const startAt = params.get('startAt');
-    return {
-      ...(isClinicDay(dateParam) ? { day: dateParam } : {}),
-      ...(doctorId !== null && serviceId !== null && startAt !== null
-        ? { slot: { doctorId, serviceId, startAt } }
-        : {}),
-    };
-  };
-  const [booking, setBooking] = useState<BookingStart | undefined>(() =>
-    bookingFromLink ? bookingFromParams() : undefined,
-  );
+  const openBookingSheet = useBooking();
   const initialPatientId = params.get('patientId') ?? undefined;
-
-  /**
-   * READ ON EVERY VISIT OF THE LINK, NOT ONLY THE FIRST (2026-11-30). The top bar's New
-   * Appointment is a link to this page with `?book=1`. Clicked from another page it mounts this
-   * one, and the state above reads it. Clicked while ALREADY here, nothing mounts, so the sheet
-   * never opened and the button looked dead. A sheet already open is left as it is.
-   */
-  if (bookingFromLink) {
-    if (booking === undefined) {
-      setBooking(bookingFromParams());
-    }
-    const next = new URLSearchParams(params);
-    for (const key of ['book', 'doctorId', 'serviceId', 'startAt']) {
-      next.delete(key);
-    }
-    setParams(next, { replace: true });
-  }
 
   useEffect(() => {
     // 300ms, the same as the patient list: below laggy, above the rate a person types.
@@ -290,7 +242,7 @@ export const AppointmentsPage = () => {
 
   const openBooking = canWrite
     ? (date?: ClinicDay) => {
-        setBooking(date === undefined ? {} : { day: date });
+        openBookingSheet(date === undefined ? {} : { day: date });
       }
     : undefined;
 
@@ -513,7 +465,7 @@ export const AppointmentsPage = () => {
                 ) : canWrite ? (
                   <Button
                     onClick={() => {
-                      setBooking({});
+                      openBookingSheet();
                     }}
                   >
                     ＋ New Appointment
@@ -628,17 +580,6 @@ export const AppointmentsPage = () => {
           timeZone={timeZone}
           onClose={() => {
             setRescheduling(undefined);
-          }}
-        />
-      )}
-
-      {booking !== undefined && (
-        <BookingForm
-          initialPatientId={initialPatientId}
-          initialDate={booking.day}
-          initialSlot={booking.slot}
-          onClose={() => {
-            setBooking(undefined);
           }}
         />
       )}

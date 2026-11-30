@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { ApiError, type ApiClient, type CurrentUser, type Session } from '@clinicai/api-client';
 import type { Role } from '@clinicai/shared';
 import { AuthProvider } from '../app/AuthProvider';
+import { BookingProvider } from '../features/appointments/BookingProvider';
 import { createSessionBus, type SessionBus } from '../app/sessionBus';
 import { createAppStore } from '../app/store';
 
@@ -214,7 +215,8 @@ export const renderWith = (
     <Provider store={createAppStore(stub.client)}>
       <MemoryRouter initialEntries={[...initialEntries]}>
         <AuthProvider client={stub.client} sessionLost={stub.bus.subscribe}>
-          {children}
+          {/* As the app shell mounts it, so any screen can open the booking sheet. */}
+          <BookingProvider>{children}</BookingProvider>
         </AuthProvider>
       </MemoryRouter>
     </Provider>,

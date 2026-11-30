@@ -922,7 +922,8 @@ describe('booking from a free slot on the overview (2026-11-27)', () => {
 
     const dialog = await screen.findByRole('dialog');
 
-    expect(within(dialog).getByLabelText('Select service')).toHaveValue(SERVICE_ID);
+    // The sheet opens at once and fills in when the clinic arrives, so the field is awaited.
+    expect(await within(dialog).findByLabelText('Select service')).toHaveValue(SERVICE_ID);
     expect(within(dialog).getByLabelText('Appointment date')).toHaveValue('2026-11-16');
     // The chosen time is already selected once the free times arrive.
     expect(await within(dialog).findByRole('button', { name: '09:00' })).toHaveAttribute(

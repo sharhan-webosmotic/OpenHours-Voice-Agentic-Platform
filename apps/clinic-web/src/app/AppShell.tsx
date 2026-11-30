@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import {
   Activity,
   ChevronDown,
@@ -22,6 +22,7 @@ import {
 import { isUserRole, type Role, type UserRole } from '@clinicai/shared';
 import { Logo } from '../components/ui/Logo';
 import { cn } from '../components/ui/cn';
+import { BookingProvider, useBooking } from '../features/appointments/BookingProvider';
 import { visibleNavigation, type NavItem } from './navigation';
 
 /**
@@ -90,6 +91,24 @@ const Icon = ({ name }: { readonly name: string }) => {
   return Resolved === undefined ? null : <Resolved size={16} aria-hidden="true" />;
 };
 
+/** The top bar's New Appointment: opens the booking sheet over whatever is on screen. */
+const NewAppointmentButton = () => {
+  const openBooking = useBooking();
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        openBooking();
+      }}
+      className="flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
+    >
+      <Plus size={18} aria-hidden="true" />
+      New Appointment
+    </button>
+  );
+};
+
 export const AppShell = ({
   role,
   items,
@@ -124,75 +143,75 @@ export const AppShell = ({
      * right, with the selected item in the accent, as the buttons are. The header sits on the page colour rather than on a white bar, so the cards
      * below read as the surfaces and the chrome recedes.
      */
-    <div className="grid min-h-screen grid-cols-[252px_minmax(0,1fr)] bg-background">
-      {/*
-       * The column stretches with the page (so its white and its edge run the full height
-       * of a long page) and the panel inside it sticks to the window.
-       */}
-      <div className="border-r border-border-chrome bg-surface">
-        <aside className="sticky top-0 flex h-screen flex-col px-4 pb-4">
-          <div className="flex h-[76px] shrink-0 items-center px-2">
-            <Logo subtitle={subtitle} />
-          </div>
+    /*
+     * The booking sheet is mounted here, once, so "New Appointment" and every other way of
+     * booking opens it over the current screen rather than on the appointments page.
+     */
+    <BookingProvider>
+      <div className="grid min-h-screen grid-cols-[252px_minmax(0,1fr)] bg-background">
+        {/*
+         * The column stretches with the page (so its white and its edge run the full height
+         * of a long page) and the panel inside it sticks to the window.
+         */}
+        <div className="border-r border-border-chrome bg-surface">
+          <aside className="sticky top-0 flex h-screen flex-col px-4 pb-4">
+            <div className="flex h-[76px] shrink-0 items-center px-2">
+              <Logo subtitle={subtitle} />
+            </div>
 
-          {/* `aria-label` because there are two navigation landmarks on some pages. */}
-          <nav aria-label="Main" className="flex flex-col gap-5 pt-2">
-            {groupsOf(menu).map((group) => (
-              <div key={group.label} className="flex flex-col gap-1">
-                <span className="px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
-                  {group.label}
-                </span>
-                {group.items.map((item) => (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
-                        isActive
-                          ? 'bg-accent font-semibold text-inverse shadow-accent'
-                          : 'font-medium text-muted hover:bg-surface-muted hover:text-default',
-                      )
-                    }
-                  >
-                    <Icon name={item.icon} />
-                    <span>{item.label}</span>
-                  </NavLink>
-                ))}
-              </div>
-            ))}
-          </nav>
+            {/* `aria-label` because there are two navigation landmarks on some pages. */}
+            <nav aria-label="Main" className="flex flex-col gap-5 pt-2">
+              {groupsOf(menu).map((group) => (
+                <div key={group.label} className="flex flex-col gap-1">
+                  <span className="px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
+                    {group.label}
+                  </span>
+                  {group.items.map((item) => (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      className={({ isActive }) =>
+                        cn(
+                          'flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
+                          isActive
+                            ? 'bg-accent font-semibold text-inverse shadow-accent'
+                            : 'font-medium text-muted hover:bg-surface-muted hover:text-default',
+                        )
+                      }
+                    >
+                      <Icon name={item.icon} />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              ))}
+            </nav>
 
-          <div className="flex-1" />
+            <div className="flex-1" />
 
-          <TodayStamp />
-        </aside>
+            <TodayStamp />
+          </aside>
+        </div>
+
+        <div className="flex min-w-0 flex-col">
+          <header className="sticky top-0 z-30 flex h-[76px] items-center gap-3 bg-background/85 px-8 backdrop-blur-md">
+            <PageTitle items={visible} />
+
+            <div className="flex-1" />
+
+            <GlobalSearch />
+
+            <NewAppointmentButton />
+
+            <PersonMenu role={role} personName={personName} onSignOut={onSignOut} />
+          </header>
+
+          <main className="min-w-0 flex-1 px-8 pt-2 pb-10">
+            <Outlet />
+          </main>
+        </div>
       </div>
-
-      <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-[76px] items-center gap-3 bg-background/85 px-8 backdrop-blur-md">
-          <PageTitle items={visible} />
-
-          <div className="flex-1" />
-
-          <GlobalSearch />
-
-          <Link
-            to="/appointments?book=1"
-            className="flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
-          >
-            <Plus size={18} aria-hidden="true" />
-            New Appointment
-          </Link>
-
-          <PersonMenu role={role} personName={personName} onSignOut={onSignOut} />
-        </header>
-
-        <main className="min-w-0 flex-1 px-8 pt-2 pb-10">
-          <Outlet />
-        </main>
-      </div>
-    </div>
+    </BookingProvider>
   );
 };
 

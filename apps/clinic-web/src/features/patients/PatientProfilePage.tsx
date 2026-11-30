@@ -14,6 +14,7 @@ import { errorMessage, isNotFound } from '../../lib/problem';
 import { ageOn, clinicToday, formatDateOfBirth } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
+import { useBooking } from '../appointments/BookingProvider';
 import { PatientForm } from './PatientForm';
 import { usePatientQuery } from './api';
 import {
@@ -49,6 +50,7 @@ const SEX_LABELS: Record<PatientSex, string> = { FEMALE: 'Female', MALE: 'Male' 
 
 export const PatientProfilePage = () => {
   const { patientId } = useParams<{ patientId: string }>();
+  const openBooking = useBooking();
   /**
    * The clinic is read for its TIME ZONE, and the screen waits for it.
    *
@@ -166,13 +168,17 @@ export const PatientProfilePage = () => {
             )}
             {canWrite && (
               <div className="flex flex-wrap gap-2 pt-2">
-                <Link
-                  to={`/appointments?patientId=${patient.id}&book=1`}
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Over this profile, with the patient chosen (2026-11-30).
+                    openBooking({ patientId: patient.id });
+                  }}
                   className="inline-flex h-10 items-center gap-1.5 rounded-full bg-accent pr-[18px] pl-3.5 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
                 >
                   <Plus size={16} aria-hidden="true" />
                   Create appointment
-                </Link>
+                </button>
                 <Button
                   kind="secondary"
                   onClick={() => {

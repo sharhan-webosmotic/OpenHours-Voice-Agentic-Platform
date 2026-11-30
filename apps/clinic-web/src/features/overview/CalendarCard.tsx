@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ChevronLeft, ChevronRight, Ellipsis, Plus } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
-import { addDays, weekdayOf, type AppointmentStatus } from '@clinicai/shared';
+import { addDays, isClinicDay, weekdayOf, type AppointmentStatus } from '@clinicai/shared';
 import { Button } from '../../components/ui/Button';
 import { CardHeader, Chip } from '../../components/ui/Card';
 import { Spinner } from '../../components/ui/Spinner';
@@ -10,6 +10,7 @@ import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 import { clinicDay, formatTime } from '../../lib/clinicTime';
 import { useAgendaQuery } from '../appointments/api';
+import { useBooking } from '../appointments/BookingProvider';
 import { statusBadge, statusLabel } from '../appointments/status';
 import { Panel } from './cards';
 
@@ -102,6 +103,7 @@ export const CalendarCard = ({
 }) => {
   const [monthStart, setMonthStart] = useState(() => `${today.slice(0, 7)}-01`);
   const [selected, setSelected] = useState(today);
+  const openBooking = useBooking();
 
   const month = useAgendaQuery({ range: 'month', on: monthStart });
   const day = useAgendaQuery({ range: 'day', on: selected });
@@ -148,13 +150,17 @@ export const CalendarCard = ({
             >
               Today
             </Button>
-            <Link
-              to="/appointments?book=1"
+            <button
+              type="button"
+              onClick={() => {
+                // On the day picked in the calendar, which is the day being looked at.
+                openBooking(isClinicDay(selected) && selected >= today ? { day: selected } : {});
+              }}
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent pr-3.5 pl-2.5 font-semibold text-inverse text-xs shadow-accent hover:bg-accent-strong"
             >
               <Plus size={15} aria-hidden="true" />
               New
-            </Link>
+            </button>
           </>
         }
       />

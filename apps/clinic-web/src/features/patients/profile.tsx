@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PatientDetail } from '@clinicai/api-client';
 import { Check, X } from 'lucide-react';
-import { Link } from 'react-router';
+import { useBooking } from '../appointments/BookingProvider';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader, Chip } from '../../components/ui/Card';
 import { MetricRow } from '../../components/ui/Stat';
@@ -42,15 +42,22 @@ const whenChip = (days: number): string =>
   days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : `in ${String(days)} days`;
 
 /** A pill-shaped link that reads as the ghost button beside a primary action. */
-const GhostLink = ({ to, children }: { readonly to: string; readonly children: string }) => (
-  <Link
-    to={to}
+/** A quiet pill action. */
+const GhostButton = ({
+  onClick,
+  children,
+}: {
+  readonly onClick: () => void;
+  readonly children: string;
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
     className="inline-flex h-10 items-center justify-center rounded-full bg-surface-muted px-[18px] font-semibold text-default text-sm transition-colors hover:bg-border"
   >
     {children}
-  </Link>
+  </button>
 );
-
 /**
  * The next appointment, as the redesign's reference draws its "Next booster" card: the day
  * large, the time and doctor under it, how far away it is in a chip, and the two actions as
@@ -68,7 +75,11 @@ export const NextAppointmentCard = ({
   readonly onOpen: (appointmentId: string) => void;
 }) => {
   const next = patient.nextAppointment;
-  const bookAnother = `/appointments?patientId=${patient.id}&book=1`;
+  const openBooking = useBooking();
+  // Over this profile, with the patient chosen (2026-11-30).
+  const bookAnother = (): void => {
+    openBooking({ patientId: patient.id });
+  };
 
   if (next === null) {
     return (
@@ -78,7 +89,7 @@ export const NextAppointmentCard = ({
         <div className="flex-1" />
         {canBook && (
           <div className="pt-5">
-            <GhostLink to={bookAnother}>Book an appointment</GhostLink>
+            <GhostButton onClick={bookAnother}>Book an appointment</GhostButton>
           </div>
         )}
       </Card>
@@ -128,7 +139,7 @@ export const NextAppointmentCard = ({
             View details
           </Button>
         )}
-        {canBook && <GhostLink to={bookAnother}>Book another</GhostLink>}
+        {canBook && <GhostButton onClick={bookAnother}>Book another</GhostButton>}
       </div>
     </Card>
   );

@@ -391,3 +391,23 @@ describe('the patient profile', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });
+
+describe('booking from a patient profile (2026-11-30)', () => {
+  it('opens the booking sheet over the profile, with the patient already chosen', async () => {
+    renderWith(
+      <Routes>
+        <Route path="/patients/:patientId" element={<PatientProfilePage />} />
+      </Routes>,
+      signedIn(),
+      [`/patients/${PATIENT_ID}`],
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: /Create appointment/ }));
+
+    const dialog = await screen.findByRole('dialog', { name: /Book/ });
+    // Chosen already, so the search gives way to the patient with a way to change it.
+    expect(await within(dialog).findByRole('button', { name: /Change/ })).toBeInTheDocument();
+    // The profile is still the page behind the sheet: nothing navigated away.
+    expect(screen.getByRole('button', { name: /Create appointment/ })).toBeInTheDocument();
+  });
+});

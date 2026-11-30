@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { ChevronDown, Clock, Moon, Sun, Sunrise } from 'lucide-react';
 import type { AvailabilityReason, AvailabilitySlot } from '@clinicai/api-client';
 import { CardHeader, Chip } from '../../components/ui/Card';
 import { Spinner } from '../../components/ui/Spinner';
 import { cn } from '../../components/ui/cn';
 import { formatTime } from '../../lib/clinicTime';
+import { isClinicDay } from '@clinicai/shared';
 import { useAvailabilityQuery } from '../appointments/api';
+import { useBooking } from '../appointments/BookingProvider';
 import { useClinic } from '../clinic/api';
 import { Panel } from './cards';
 
@@ -22,8 +23,8 @@ import { Panel } from './cards';
  * A SERVICE IS CHOSEN because free times depend on its length: a 15-minute consultation fits
  * where a 30-minute echo does not. The first active service is the default.
  *
- * Each time opens the booking sheet on that doctor, service and time, so the desk only picks
- * the patient.
+ * Each time opens the booking sheet on that doctor, service and time, over the overview
+ * (2026-11-30), so the desk only picks the patient.
  */
 
 const REFRESH_MS = 60_000;
@@ -110,15 +111,16 @@ export const FreeSlotsCard = ({
   );
   const free = slots.data?.slots ?? [];
 
-  const bookLink = (slot: AvailabilitySlot): string => {
-    const query = new URLSearchParams({
-      book: '1',
-      date: today,
-      doctorId: doctor?.id ?? '',
-      serviceId: service?.id ?? '',
-      startAt: slot.startAt,
+  const openBooking = useBooking();
+  /** Opens the booking sheet on this time, over the overview, so only the patient is left. */
+  const book = (slot: AvailabilitySlot): void => {
+    if (doctor === undefined || service === undefined || !isClinicDay(today)) {
+      return;
+    }
+    openBooking({
+      day: today,
+      slot: { doctorId: doctor.id, serviceId: service.id, startAt: slot.startAt },
     });
-    return `/appointments?${query.toString()}`;
   };
 
   return (
@@ -207,19 +209,22 @@ export const FreeSlotsCard = ({
                   <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 p-0">
                     {inPart.map((slot) => (
                       <li key={slot.startAt}>
-                        <Link
-                          to={bookLink(slot)}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            book(slot);
+                          }}
                           aria-label={`Book ${formatTime(slot.startAt, timeZone)}`}
                           // A time to tap, not a status: white and squared with a green edge, so it
                           // never reads as the green status pills beside it. A light green when pointed at.
                           className={cn(
-                            'flex h-9 items-center justify-center gap-1.5 rounded-lg border border-success/60 bg-surface font-semibold text-[0.8125rem] text-default tabular-nums shadow-card transition-colors',
+                            'flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-success/60 bg-surface font-semibold text-[0.8125rem] text-default tabular-nums shadow-card transition-colors',
                             'hover:border-success hover:bg-success-surface focus-visible:outline-2 focus-visible:outline-accent',
                           )}
                         >
                           <Clock size={13} aria-hidden="true" className="opacity-60" />
                           {formatTime(slot.startAt, timeZone)}
-                        </Link>
+                        </button>
                       </li>
                     ))}
                   </ul>

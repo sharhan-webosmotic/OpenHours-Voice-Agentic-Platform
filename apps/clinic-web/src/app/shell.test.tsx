@@ -64,14 +64,14 @@ describe('the header', () => {
     expect(await screen.findByLabelText('Search patients')).toBeEnabled();
   });
 
-  it('opens the booking form from New Appointment', async () => {
+  it('opens the booking form from New Appointment over the current page (2026-11-30)', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
-    const link = await screen.findByRole('link', { name: 'New Appointment' });
+    await userEvent.click(await screen.findByRole('button', { name: 'New Appointment' }));
 
-    // The appointments screen opens its form from `?book=1`, which is how a profile's
-    // "Create appointment" already reaches it.
-    expect(link).toHaveAttribute('href', '/appointments?book=1');
+    // The sheet is the shell's: it opens here, and the patients page stays behind it.
+    expect(await screen.findByRole('dialog', { name: /Book/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Search patients')).toBeInTheDocument();
   });
 
   it('keeps Logout in the account card behind the name', async () => {

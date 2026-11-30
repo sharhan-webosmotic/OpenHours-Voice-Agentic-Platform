@@ -396,20 +396,22 @@ describe('the overview', () => {
     expect(screen.getAllByRole('link', { name: /^Open Test Patient One/ })).toHaveLength(4);
   });
 
-  it('shows today’s free slots by part of the day, each opening a filled-in booking', async () => {
+  it('shows today’s free slots by part of the day, each opening a filled-in booking in place', async () => {
     renderWith(<OverviewPage />, signedIn());
 
     expect(await screen.findByRole('heading', { name: 'Free slots today' })).toBeInTheDocument();
     // The fixture's two slots are 09:00 and 09:30 in Asia/Kolkata: both in the morning.
     const morning = await screen.findByRole('region', { name: 'Morning, 2 free' });
-    const first = within(morning).getAllByRole('link')[0];
-    const href = new URL(first?.getAttribute('href') ?? '', 'http://x');
+    await userEvent.click(within(morning).getAllByRole('button')[0] as HTMLElement);
 
-    expect(href.pathname).toBe('/appointments');
-    expect(href.searchParams.get('book')).toBe('1');
-    expect(href.searchParams.get('doctorId')).toBe(DOCTOR_ID);
-    expect(href.searchParams.get('serviceId')).toBe(SERVICE_ID);
-    expect(href.searchParams.get('startAt')).toBe('2026-11-16T03:30:00.000Z');
+    // The booking sheet opens over the overview (2026-11-30), on that doctor, service and time.
+    const dialog = await screen.findByRole('dialog', { name: /Book/ });
+    expect(await within(dialog).findByLabelText('Select service')).toHaveValue(SERVICE_ID);
+    expect(await within(dialog).findByRole('button', { name: '09:00' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('heading', { name: 'Free slots today' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Available Slots' })).not.toBeInTheDocument();
   });
 
