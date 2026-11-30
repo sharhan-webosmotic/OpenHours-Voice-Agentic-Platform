@@ -4,7 +4,6 @@ import {
   ArrowDownUp,
   ChevronLeft,
   ChevronRight,
-  ClipboardCheck,
   Play,
   SlidersHorizontal,
   Sparkles,
@@ -34,7 +33,7 @@ import { clinicToday, formatLongDate, formatTime24 } from '../../lib/clinicTime'
 import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { AppointmentDetail } from './AppointmentDetail';
-import { VisitOutcome } from './VisitOutcome';
+import { RowOutcome, VisitOutcome } from './VisitOutcome';
 import { useBooking } from './BookingProvider';
 import { RescheduleForm } from './RescheduleForm';
 import { useAppointmentsQuery } from './api';
@@ -690,19 +689,13 @@ export const AppointmentsPage = () => {
                         {canWrite &&
                           (appointment.status === 'SCHEDULED' ||
                             appointment.status === 'CONFIRMED') && (
-                            <button
-                              type="button"
-                              aria-label={`Visit outcome for ${appointment.patient.fullName ?? 'this patient'}`}
-                              onClick={(event) => {
-                                // Its own modal, not the row's drawer (2026-11-30).
-                                event.stopPropagation();
+                            <RowOutcome
+                              appointment={appointment}
+                              timeZone={timeZone}
+                              onVisited={() => {
                                 setOutcomeFor(appointment);
                               }}
-                              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-border-chrome bg-surface px-3 font-semibold text-default text-xs shadow-control transition-colors hover:border-accent hover:text-accent"
-                            >
-                              <ClipboardCheck size={14} aria-hidden="true" />
-                              Visit outcome
-                            </button>
+                            />
                           )}
                       </Cell>
                     </Row>

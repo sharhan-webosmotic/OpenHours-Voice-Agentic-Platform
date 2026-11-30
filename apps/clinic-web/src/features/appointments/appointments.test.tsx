@@ -16,7 +16,7 @@ import {
 } from '../../test-support/fixtures';
 import { AppointmentDetail } from './AppointmentDetail';
 import { AppointmentsPage } from './AppointmentsPage';
-import { VisitOutcome } from './VisitOutcome';
+import { RowOutcome, VisitOutcome } from './VisitOutcome';
 
 /**
  * The appointments screen, driven as a user drives it.
@@ -356,13 +356,26 @@ describe('the drawer reads a visit (2026-11-30)', () => {
   });
 });
 
-describe('the visit outcome modal (2026-11-30)', () => {
+describe('the visit outcome from the row (2026-11-30)', () => {
   /**
    * RENDERED WITH A FIXED `now`, because whether a no show can be recorded depends on whether
    * the visit has started, and a test reading the real clock would flip on the day the
-   * fixture's date passes. The fixture's visit starts at 03:30Z.
+   * fixture's date passes. The fixture's visit starts at 03:30Z, 9:00 am in Kolkata.
    */
-  const outcomeAt = (now: string, stub = signedIn()) => {
+  const buttonsAt = (now: string, stub = signedIn()) => {
+    renderWith(
+      <RowOutcome
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onVisited={() => undefined}
+        now={new Date(now)}
+      />,
+      stub,
+    );
+    return stub;
+  };
+
+  const visitAt = (now: string, stub = signedIn()) => {
     renderWith(
       <VisitOutcome
         appointment={{ ...appointment, status: 'CONFIRMED' }}
@@ -375,19 +388,39 @@ describe('the visit outcome modal (2026-11-30)', () => {
     return stub;
   };
 
-  it('offers Mark as visited before the start time, and a no show only from it', async () => {
-    outcomeAt('2026-11-01T00:00:00.000Z');
+  it('offers Visited before the start time, and Not visited only from it', async () => {
+    buttonsAt('2026-11-01T00:00:00.000Z');
 
-    const dialog = await screen.findByRole('dialog');
     // No time lock on a visit: a patient seen early is still seen.
-    expect(within(dialog).getByRole('button', { name: /Mark as visited/ })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: /as visited$/ })).toBeEnabled();
     // Nobody can fail to come to a visit that has not begun, and it says when they can.
-    expect(within(dialog).getByRole('button', { name: /Mark as no show/ })).toBeDisabled();
-    expect(within(dialog).getByText(/Available from 9:00 am/)).toBeInTheDocument();
+    const notVisited = screen.getByRole('button', { name: /as not visited$/ });
+    expect(notVisited).toBeDisabled();
+    expect(notVisited).toHaveAttribute('title', expect.stringMatching(/Available from 9:00 am/));
+  });
+
+  it('asks once before a no show, then records it', async () => {
+    const stub = buttonsAt(
+      '2026-11-16T04:00:00.000Z',
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/status`]: { status: 204 },
+      }),
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: /as not visited$/ }));
+    // The first click only asks: a no show cannot be undone.
+    expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: /did not come$/ }));
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
+      expect(sent?.body).toEqual({ status: 'NO_SHOW' });
+    });
   });
 
   it('records the visit with its prescription and follow-up, then opens the follow-up booking', async () => {
-    const stub = outcomeAt(
+    const stub = visitAt(
       '2026-11-16T04:00:00.000Z',
       signedIn({
         ...baseRoutes,
@@ -399,8 +432,7 @@ describe('the visit outcome modal (2026-11-30)', () => {
       }),
     );
 
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: /Mark as visited/ }));
+    // Straight to the form: Visited on the row is the choice already made.
     const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
 
     const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
@@ -427,29 +459,9 @@ describe('the visit outcome modal (2026-11-30)', () => {
     expect(screen.getByLabelText('Appointment date')).toHaveValue('2026-11-23');
   });
 
-  it('records a no show once the visit has started', async () => {
-    const stub = outcomeAt(
-      '2026-11-16T04:00:00.000Z',
-      signedIn({
-        ...baseRoutes,
-        [`POST /api/v1/appointments/${APPOINTMENT_ID}/status`]: { status: 204 },
-      }),
-    );
-
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: /Mark as no show/ }));
-
-    await waitFor(() => {
-      const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
-      expect(sent?.body).toEqual({ status: 'NO_SHOW' });
-    });
-  });
-
   it('will not record a visit without the prescription', async () => {
-    outcomeAt('2026-11-16T04:00:00.000Z');
+    visitAt('2026-11-16T04:00:00.000Z');
 
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: /Mark as visited/ }));
     const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
     await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
 
