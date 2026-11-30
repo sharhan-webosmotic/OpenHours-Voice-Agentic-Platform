@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, UserX } from 'lucide-react';
+import { CalendarCheck, Check, UserX } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { isClinicDay } from '@clinicai/shared';
 import { cn } from '../../components/ui/cn';
@@ -78,6 +78,18 @@ export const RowOutcome = ({
   const who = appointment.patient.fullName ?? 'this patient';
   const started = new Date(appointment.startAt).getTime() <= now.getTime();
 
+  const [failedConfirm, setFailedConfirm] = useState(false);
+
+  const confirm = async (): Promise<void> => {
+    setFailedConfirm(false);
+    try {
+      await changeStatus({ appointmentId: appointment.id, status: 'CONFIRMED' }).unwrap();
+    } catch {
+      // Said on the button itself; the row stays as it was, and a second try is one click.
+      setFailedConfirm(true);
+    }
+  };
+
   const notVisited = async (): Promise<void> => {
     if (!confirming) {
       setConfirming(true);
@@ -101,6 +113,26 @@ export const RowOutcome = ({
      * them. Each takes its colour on hover.
      */
     <span className="inline-flex overflow-hidden rounded-lg border border-border-chrome bg-surface shadow-control">
+      {/*
+       * CONFIRM, while a booking still waits for it (2026-11-30): an AI receptionist's booking,
+       * or a desk booking made before D-027 confirmed those as they are made. One click, as it
+       * loses nothing: the visit still closes as visited or not visited afterwards.
+       */}
+      {appointment.status === 'SCHEDULED' && (
+        <button
+          type="button"
+          aria-label={`Confirm ${who}'s appointment`}
+          disabled={changing.isLoading}
+          onClick={(event) => {
+            event.stopPropagation();
+            void confirm();
+          }}
+          className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap border-border-chrome border-r px-3 font-semibold text-default text-xs transition-colors hover:bg-accent-surface hover:text-accent disabled:opacity-50"
+        >
+          <CalendarCheck size={14} aria-hidden="true" className="text-accent" />
+          {failedConfirm ? 'Not saved, retry' : 'Confirm'}
+        </button>
+      )}
       <button
         type="button"
         aria-label={`Mark ${who} as visited`}

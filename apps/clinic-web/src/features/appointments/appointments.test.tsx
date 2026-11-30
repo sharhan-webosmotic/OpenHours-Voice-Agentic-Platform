@@ -399,6 +399,38 @@ describe('the visit outcome from the row (2026-11-30)', () => {
     expect(notVisited).toHaveAttribute('title', expect.stringMatching(/Available from 9:00 am/));
   });
 
+  it('confirms a booking still waiting for it in one click, and offers it only then', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`POST /api/v1/appointments/${APPOINTMENT_ID}/status`]: { status: 204 },
+    });
+    renderWith(
+      <RowOutcome
+        appointment={{ ...appointment, status: 'SCHEDULED' }}
+        timeZone="Asia/Kolkata"
+        onVisited={() => undefined}
+        now={new Date('2026-11-16T04:00:00.000Z')}
+      />,
+      stub,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Confirm .*appointment$/ }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
+      expect(sent?.body).toEqual({ status: 'CONFIRMED' });
+    });
+  });
+
+  it('offers no Confirm to a booking already confirmed', async () => {
+    buttonsAt('2026-11-16T04:00:00.000Z');
+
+    await screen.findByRole('button', { name: /as visited$/ });
+    expect(
+      screen.queryByRole('button', { name: /^Confirm .*appointment$/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it('asks once before a no show, then records it', async () => {
     const stub = buttonsAt(
       '2026-11-16T04:00:00.000Z',
@@ -456,7 +488,8 @@ describe('the visit outcome from the row (2026-11-30)', () => {
 
     // A follow-up date is a booking to make: the sheet opens on that day.
     expect(await screen.findByText('FOLLOW-UP APPOINTMENT')).toBeInTheDocument();
-    expect(screen.getByLabelText('Appointment date')).toHaveValue('2026-11-23');
+    // Awaited: the sheet's fields appear once the clinic has loaded behind its heading.
+    expect(await screen.findByLabelText('Appointment date')).toHaveValue('2026-11-23');
   });
 
   it('will not record a visit without the prescription', async () => {
