@@ -4,7 +4,6 @@ import {
   Activity,
   ChevronDown,
   Plus,
-  Search,
   BarChart3,
   BellRing,
   Building2,
@@ -23,6 +22,7 @@ import { isUserRole, type Role, type UserRole } from '@clinicai/shared';
 import { Logo } from '../components/ui/Logo';
 import { cn } from '../components/ui/cn';
 import { BookingProvider, useBooking } from '../features/appointments/BookingProvider';
+import { GlobalSearch } from '../features/search/GlobalSearch';
 import { visibleNavigation, type NavItem } from './navigation';
 
 /**
@@ -404,58 +404,6 @@ const initialsOf = (name: string): string => {
 
   return (last === '' ? first.slice(0, 2) : `${first[0] ?? ''}${last[0] ?? ''}`).toUpperCase();
 };
-
-/**
- * The prototype's global search box, rendered and DISABLED.
- *
- * ─── WHY IT IS HERE AT ALL, AND WHY IT DOES NOTHING ─────────────────────────────
- *
- * The capture has a search box across the top of every screen that searches patients,
- * appointments and calls at once. There is no endpoint that does that: the patient list and
- * the appointment list each search their own resource, and calls do not exist yet.
- *
- * Leaving it out is a visible difference from the prototype. Wiring it to something that
- * searched one resource and claimed to search three would be a lie. A disabled control with
- * "Soon" beside it is neither: the chrome matches, and nobody is misled about what it does.
- * `aria-disabled` and `readOnly` rather than `disabled` alone, so a screen reader announces
- * the field and its state instead of skipping it.
- */
-const GlobalSearch = () => (
-  <div className="relative hidden w-[360px] min-w-0 max-w-full xl:block">
-    <label htmlFor="global-search" className="sr-only">
-      Search patients, appointments or calls
-    </label>
-    <Search
-      size={18}
-      aria-hidden="true"
-      className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-3.5 text-subtle"
-    />
-    <input
-      id="global-search"
-      type="search"
-      disabled
-      aria-disabled="true"
-      aria-describedby="global-search-soon"
-      title="Searching everything at once is coming soon."
-      placeholder="Search patients, appointments or calls…"
-      className="h-10 w-full cursor-not-allowed rounded-full border border-border-chrome bg-surface pr-12 pl-[42px] text-sm text-default shadow-control placeholder:text-subtle"
-    />
-    {/*
-     * The reference's ⌘K chip, drawn as it is drawn. It is decoration on a disabled field,
-     * so it is hidden from assistive technology, and the sentence that IS announced says
-     * what is true: this search is not available yet.
-     */}
-    <span
-      aria-hidden="true"
-      className="-translate-y-1/2 absolute top-1/2 right-2.5 grid h-6 min-w-[27px] place-items-center rounded-full bg-surface-muted px-1.5 text-subtle text-xs"
-    >
-      ⌘K
-    </span>
-    <span id="global-search-soon" className="sr-only">
-      Not available yet.
-    </span>
-  </div>
-);
 
 /**
  * The breadcrumb and heading every page carries, rendered ONCE by the shell.
