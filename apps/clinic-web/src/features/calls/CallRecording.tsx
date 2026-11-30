@@ -21,11 +21,14 @@ export const CallRecording = ({
   callId,
   hasRecording,
   autoPlay = false,
+  compact = false,
 }: {
   readonly callId: string;
   readonly hasRecording: boolean;
   /** Open the link and start playing straight away, for a "play" the user already pressed. */
   readonly autoPlay?: boolean;
+  /** One slim line inside another card, such as the appointment's own (2026-11-30). */
+  readonly compact?: boolean;
 }) => {
   const canHearRecording = useCan('recordings', 'read');
   const [mintUrl, minting] = useCallRecordingUrlMutation();
@@ -76,7 +79,23 @@ export const CallRecording = ({
         </p>
       )}
 
-      {canHearRecording && hasRecording && audioUrl === undefined && (
+      {canHearRecording && hasRecording && audioUrl === undefined && compact && (
+        <button
+          type="button"
+          disabled={minting.isLoading}
+          onClick={open}
+          // Every play is logged against the user and the link is short-lived: said on hover.
+          title="Opening a recording is logged against your account."
+          className="inline-flex h-8 w-fit items-center gap-2 rounded-full bg-surface/80 pr-3.5 pl-1 font-semibold text-accent text-xs transition-colors hover:bg-surface"
+        >
+          <span className="grid size-6 place-items-center rounded-full bg-accent text-inverse">
+            <Play size={11} fill="currentColor" className="ml-px" aria-hidden="true" />
+          </span>
+          {minting.isLoading ? 'Opening…' : 'Play the call'}
+        </button>
+      )}
+
+      {canHearRecording && hasRecording && audioUrl === undefined && !compact && (
         <div className="flex flex-wrap items-center gap-3">
           <Button kind="ink" size="sm" disabled={minting.isLoading} onClick={open}>
             <Play size={13} aria-hidden="true" />
@@ -96,6 +115,7 @@ export const CallRecording = ({
         <AudioPlayer
           src={audioUrl}
           label="call recording"
+          compact={compact}
           autoPlay
           onError={() => {
             setAudioError('The recording could not be played. Close this call and try again.');

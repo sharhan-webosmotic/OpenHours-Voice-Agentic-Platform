@@ -87,8 +87,16 @@ export const Overlay = ({
   useEffect(() => {
     const own = id.current;
     stack.push(own);
+    /**
+     * ONE SCROLLBAR (2026-11-30). The page behind stops scrolling while any overlay is open,
+     * so the drawer's own scroll is the only one, and it comes back when the last one closes.
+     */
+    document.documentElement.classList.add('overflow-hidden');
     return () => {
       stack.splice(stack.indexOf(own), 1);
+      if (stack.length === 0) {
+        document.documentElement.classList.remove('overflow-hidden');
+      }
     };
   }, []);
 

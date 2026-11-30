@@ -47,9 +47,20 @@ export type AudioPlayerProps = {
   readonly autoPlay?: boolean | undefined;
   /** The browser could not load or play the file. */
   readonly onError?: (() => void) | undefined;
+  /**
+   * One slim line (2026-11-30): play, the bar and the time, no skip or speed, for a recording
+   * that sits inside another card rather than in a section of its own.
+   */
+  readonly compact?: boolean | undefined;
 };
 
-export const AudioPlayer = ({ src, label, autoPlay = false, onError }: AudioPlayerProps) => {
+export const AudioPlayer = ({
+  src,
+  label,
+  autoPlay = false,
+  onError,
+  compact = false,
+}: AudioPlayerProps) => {
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
@@ -97,7 +108,14 @@ export const AudioPlayer = ({ src, label, autoPlay = false, onError }: AudioPlay
   const progress = known ? Math.min(100, (current / duration) * 100) : 0;
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl bg-surface-muted p-3">
+    <div
+      className={cn(
+        'flex items-center',
+        compact
+          ? 'gap-2.5 rounded-full bg-surface/80 py-1 pr-3.5 pl-1'
+          : 'gap-3 rounded-2xl bg-surface-muted p-3',
+      )}
+    >
       <audio
         ref={audio}
         src={src}
@@ -129,22 +147,35 @@ export const AudioPlayer = ({ src, label, autoPlay = false, onError }: AudioPlay
         type="button"
         onClick={toggle}
         aria-label={playing ? `Pause ${label}` : `Play ${label}`}
-        className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-inverse shadow-accent transition-colors hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-accent-ring focus-visible:outline-offset-2"
+        className={cn(
+          'grid shrink-0 place-items-center rounded-full bg-accent text-inverse shadow-accent transition-colors hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-accent-ring focus-visible:outline-offset-2',
+          compact ? 'size-8' : 'size-11',
+        )}
       >
         {playing ? (
-          <Pause size={18} fill="currentColor" aria-hidden="true" />
+          <Pause size={compact ? 13 : 18} fill="currentColor" aria-hidden="true" />
         ) : (
-          <Play size={18} fill="currentColor" className="ml-0.5" aria-hidden="true" />
+          <Play
+            size={compact ? 13 : 18}
+            fill="currentColor"
+            className="ml-0.5"
+            aria-hidden="true"
+          />
         )}
       </button>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <div
+        className={cn(
+          'flex min-w-0 flex-1',
+          compact ? 'flex-row items-center gap-2.5' : 'flex-col gap-1.5',
+        )}
+      >
         {/*
          * The drawn bar and, over it, the real slider at zero opacity. The ring shows on the
          * bar when the slider has keyboard focus, so focus is never invisible.
          */}
         <div
-          className="relative h-2 rounded-full bg-border has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent-ring has-[:focus-visible]:outline-offset-2"
+          className="relative h-2 min-w-0 flex-1 rounded-full bg-border has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent-ring has-[:focus-visible]:outline-offset-2"
           // The one value no class can hold: how far through the recording playback is. It is
           // passed as a variable, and the classes below do the styling with it.
           style={{ '--progress': `${String(progress)}%` } as CSSProperties}
@@ -167,49 +198,57 @@ export const AudioPlayer = ({ src, label, autoPlay = false, onError }: AudioPlay
           />
         </div>
 
-        <div className="flex items-center justify-between font-medium text-muted text-xs tabular-nums">
-          <span>{clock(current)}</span>
-          <span>{clock(duration)}</span>
-        </div>
+        {compact ? (
+          <span className="shrink-0 font-medium text-muted text-xs tabular-nums">
+            {clock(current)} / {clock(duration)}
+          </span>
+        ) : (
+          <div className="flex items-center justify-between font-medium text-muted text-xs tabular-nums">
+            <span>{clock(current)}</span>
+            <span>{clock(duration)}</span>
+          </div>
+        )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
-        <button
-          type="button"
-          onClick={() => {
-            seekTo(current - SKIP_SECONDS);
-          }}
-          disabled={!known}
-          aria-label={`Back ${String(SKIP_SECONDS)} seconds`}
-          className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-default disabled:opacity-40"
-        >
-          <RotateCcw size={16} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            seekTo(current + SKIP_SECONDS);
-          }}
-          disabled={!known}
-          aria-label={`Forward ${String(SKIP_SECONDS)} seconds`}
-          className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-default disabled:opacity-40"
-        >
-          <RotateCw size={16} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={nextSpeed}
-          aria-label={`Playback speed ${String(speed)} times, change speed`}
-          className={cn(
-            'h-8 min-w-[3.25rem] rounded-full border px-2.5 font-semibold text-xs tabular-nums transition-colors',
-            speed === 1
-              ? 'border-border-chrome bg-surface text-muted hover:text-default'
-              : 'border-ink bg-ink text-inverse',
-          )}
-        >
-          {speed}×
-        </button>
-      </div>
+      {!compact && (
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              seekTo(current - SKIP_SECONDS);
+            }}
+            disabled={!known}
+            aria-label={`Back ${String(SKIP_SECONDS)} seconds`}
+            className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-default disabled:opacity-40"
+          >
+            <RotateCcw size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              seekTo(current + SKIP_SECONDS);
+            }}
+            disabled={!known}
+            aria-label={`Forward ${String(SKIP_SECONDS)} seconds`}
+            className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-default disabled:opacity-40"
+          >
+            <RotateCw size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={nextSpeed}
+            aria-label={`Playback speed ${String(speed)} times, change speed`}
+            className={cn(
+              'h-8 min-w-[3.25rem] rounded-full border px-2.5 font-semibold text-xs tabular-nums transition-colors',
+              speed === 1
+                ? 'border-border-chrome bg-surface text-muted hover:text-default'
+                : 'border-ink bg-ink text-inverse',
+            )}
+          >
+            {speed}×
+          </button>
+        </div>
+      )}
     </div>
   );
 };

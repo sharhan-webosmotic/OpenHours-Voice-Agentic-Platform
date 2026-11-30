@@ -4,6 +4,7 @@ import {
   ArrowDownUp,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Play,
   SlidersHorizontal,
   Sparkles,
@@ -33,6 +34,7 @@ import { clinicToday, formatLongDate, formatTime24 } from '../../lib/clinicTime'
 import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { AppointmentDetail } from './AppointmentDetail';
+import { VisitOutcome } from './VisitOutcome';
 import { useBooking } from './BookingProvider';
 import { RescheduleForm } from './RescheduleForm';
 import { useAppointmentsQuery } from './api';
@@ -189,6 +191,8 @@ export const AppointmentsPage = () => {
   const [doctorFilter, setDoctorFilter] = useState('');
   /** Newest booking first by default: the desk looks for what just came in (2026-11-30). */
   const [sort, setSort] = useState<ListSort>('created_desc');
+  /** The row whose "Visit outcome" modal is open (2026-11-30). */
+  const [outcomeFor, setOutcomeFor] = useState<AppointmentView | undefined>(undefined);
   /** A row's play button opens the sheet already playing the booking call. */
   const [playRecording, setPlayRecording] = useState(false);
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
@@ -562,7 +566,7 @@ export const AppointmentsPage = () => {
             <>
               <Table
                 caption={SORT_CAPTIONS[sort]}
-                head={['When', 'Patient', 'Doctor & service', 'Status']}
+                head={['When', 'Patient', 'Doctor & service', 'Status', '']}
               >
                 {list.data.items.map((appointment) => {
                   const byAgent = appointment.source === 'VOICE_AGENT';
@@ -682,6 +686,25 @@ export const AppointmentsPage = () => {
                           {statusLabel(appointment.status, appointment.source)}
                         </Badge>
                       </Cell>
+                      <Cell className="text-right">
+                        {canWrite &&
+                          (appointment.status === 'SCHEDULED' ||
+                            appointment.status === 'CONFIRMED') && (
+                            <button
+                              type="button"
+                              aria-label={`Visit outcome for ${appointment.patient.fullName ?? 'this patient'}`}
+                              onClick={(event) => {
+                                // Its own modal, not the row's drawer (2026-11-30).
+                                event.stopPropagation();
+                                setOutcomeFor(appointment);
+                              }}
+                              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-border-chrome bg-surface px-3 font-semibold text-default text-xs shadow-control transition-colors hover:border-accent hover:text-accent"
+                            >
+                              <ClipboardCheck size={14} aria-hidden="true" />
+                              Visit outcome
+                            </button>
+                          )}
+                      </Cell>
                     </Row>
                   );
                 })}
@@ -711,6 +734,16 @@ export const AppointmentsPage = () => {
             </>
           )}
         </>
+      )}
+
+      {outcomeFor !== undefined && (
+        <VisitOutcome
+          appointment={outcomeFor}
+          timeZone={timeZone}
+          onClose={() => {
+            setOutcomeFor(undefined);
+          }}
+        />
       )}
 
       {selected !== undefined && (

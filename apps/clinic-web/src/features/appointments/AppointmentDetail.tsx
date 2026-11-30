@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Bot, Check, ChevronRight, FileText, UserX } from 'lucide-react';
+import { Bot, ChevronRight, FileText } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { CallRecording } from '../calls/CallRecording';
-import { useBooking } from './BookingProvider';
-import { canTransition, isClinicDay } from '@clinicai/shared';
+import { canTransition } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Avatar } from '../../components/ui/Avatar';
@@ -17,7 +16,6 @@ import { errorMessage } from '../../lib/problem';
 import { formatIsoDay, formatLongDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCancelMutation, useChangeStatusMutation, usePrescriptionFileUrlMutation } from './api';
-import { VisitForm } from './VisitForm';
 import { sourceLabel, statusBadge, statusLabel } from './status';
 
 /**
@@ -62,7 +60,6 @@ export const AppointmentDetail = ({
   timeZone,
   onClose,
   onReschedule,
-  now = new Date(),
   playRecording = false,
 }: {
   readonly appointment: AppointmentView;
@@ -71,16 +68,12 @@ export const AppointmentDetail = ({
   readonly onReschedule: () => void;
   /** Opened from a row's play button: start the booking call's recording at once. */
   readonly playRecording?: boolean | undefined;
-  /** The moment the dialog judges "has this visit started" against. A prop, for tests. */
-  readonly now?: Date | undefined;
 }) => {
   const canWrite = useCan('appointments', 'write');
-  const openBooking = useBooking();
   const [cancel, cancelling] = useCancelMutation();
   const [changeStatus, changing] = useChangeStatusMutation();
 
   const [confirming, setConfirming] = useState(false);
-  const [recordingVisit, setRecordingVisit] = useState(false);
   const [mintFileUrl, minting] = usePrescriptionFileUrlMutation();
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -119,10 +112,7 @@ export const AppointmentDetail = ({
     }
   };
 
-  const offersCompleted = canTransition(appointment.status, 'COMPLETED');
-  const offersNoShow = canTransition(appointment.status, 'NO_SHOW');
   const offersCancel = canWrite && canTransition(appointment.status, 'CANCELLED');
-  const started = new Date(appointment.startAt).getTime() <= now.getTime();
 
   /**
    * The pinned footer: the everyday actions, the destructive one on the far side of the safe
@@ -195,16 +185,6 @@ export const AppointmentDetail = ({
       : [['Cancellation reason', appointment.cancellationReason] as const]),
   ];
 
-  /**
-   * NO TIME LOCK ON A VISIT (2026-11-30). "Mark as visited" is offered whatever the time: the
-   * clinic asked for it, because a patient seen early is still seen, and the visit is recorded
-   * at the moment the desk marks it. It replaces the start-time rule of 2026-11-27, which the
-   * server never enforced. A no show still waits for the start time: nobody can fail to come to
-   * a visit that has not begun.
-   */
-  const offersNoShowNow = offersNoShow && started;
-  const offersOutcome =
-    canWrite && !confirming && !recordingVisit && (offersCompleted || offersNoShowNow);
   const completed = appointment.status === 'COMPLETED';
   const awaitsConfirmation =
     canWrite &&
@@ -228,7 +208,7 @@ export const AppointmentDetail = ({
       <div className="flex flex-col gap-5">
         <div className="flex min-w-0 flex-col gap-4">
           {/* The visit at a glance: the date tile, the service, the clinic's day and time. */}
-          <div className="flex items-center gap-4 rounded-2xl bg-accent-surface p-4">
+          <div className="flex items-start gap-4 rounded-2xl bg-accent-surface p-4">
             <span
               className="flex size-[60px] shrink-0 flex-col items-center justify-center rounded-2xl bg-[image:var(--ca-gradient-brand)] text-inverse shadow-accent-strong"
               aria-hidden="true"
@@ -239,7 +219,7 @@ export const AppointmentDetail = ({
               </span>
             </span>
 
-            <span className="flex min-w-0 flex-col gap-1.5">
+            <span className="flex min-w-0 flex-1 flex-col gap-1.5">
               <strong className="font-semibold text-default text-md tracking-[-0.2px]">
                 {appointment.service?.name ?? 'No service recorded'}
               </strong>
@@ -252,6 +232,25 @@ export const AppointmentDetail = ({
                   {statusLabel(appointment.status, appointment.source)}
                 </Badge>
               </span>
+              {/*
+               * THE CALL IT WAS BOOKED ON, inside the visit's own card (2026-11-30): an AI
+               * booking whose call the server matched, for a role that reads the clinic's
+               * calls. Hearing it is checked again when the link is minted.
+               */}
+              {appointment.bookingCall !== undefined && appointment.bookingCall !== null && (
+                <span className="flex flex-col gap-1.5 pt-1">
+                  <span className="flex items-center gap-1.5 font-semibold text-muted text-xs">
+                    <Bot size={13} aria-hidden="true" className="text-accent" />
+                    Booked on a call with the AI receptionist
+                  </span>
+                  <CallRecording
+                    callId={appointment.bookingCall.id}
+                    hasRecording={appointment.bookingCall.hasRecording}
+                    autoPlay={playRecording}
+                    compact
+                  />
+                </span>
+              )}
             </span>
           </div>
 
@@ -268,28 +267,6 @@ export const AppointmentDetail = ({
               </div>
             ))}
           </dl>
-
-          {/*
-           * THE CALL THIS WAS BOOKED ON (2026-11-30), for an AI booking whose call the server
-           * matched, and only for a role that reads the clinic's calls. Hearing it is checked
-           * again when the link is minted.
-           */}
-          {appointment.bookingCall !== undefined && appointment.bookingCall !== null && (
-            <section
-              aria-label="Booking call"
-              className="flex flex-col gap-2.5 rounded-2xl border border-accent/25 bg-accent-surface/40 p-4"
-            >
-              <span className="flex items-center gap-2 font-semibold text-default text-sm">
-                <Bot size={15} aria-hidden="true" className="text-accent" />
-                Booked on a call with the AI receptionist
-              </span>
-              <CallRecording
-                callId={appointment.bookingCall.id}
-                hasRecording={appointment.bookingCall.hasRecording}
-                autoPlay={playRecording}
-              />
-            </section>
-          )}
 
           {appointment.notes !== null && (
             <div className="flex flex-col gap-1.5 rounded-2xl bg-surface-muted px-4 py-3.5">
@@ -355,47 +332,6 @@ export const AppointmentDetail = ({
                 Confirm appointment
               </Button>
             </div>
-          )}
-
-          {offersOutcome && (
-            <section
-              className="flex flex-col gap-2.5 rounded-2xl border border-border-chrome p-4"
-              aria-labelledby="visit-outcome"
-            >
-              <h3
-                id="visit-outcome"
-                className="m-0 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
-              >
-                Visit outcome
-              </h3>
-              {offersCompleted && (
-                <Button
-                  fullWidth
-                  disabled={busy}
-                  onClick={() => {
-                    setRecordingVisit(true);
-                  }}
-                >
-                  <Check size={16} aria-hidden="true" />
-                  Mark as visited
-                </Button>
-              )}
-              {offersNoShowNow && (
-                <Button
-                  kind="ghost"
-                  fullWidth
-                  disabled={busy}
-                  onClick={() => {
-                    void act(() =>
-                      changeStatus({ appointmentId: appointment.id, status: 'NO_SHOW' }).unwrap(),
-                    );
-                  }}
-                >
-                  <UserX size={16} aria-hidden="true" className="text-danger" />
-                  Mark as no show
-                </Button>
-              )}
-            </section>
           )}
 
           {(completed || appointment.prescription !== null || appointment.followUp !== null) && (
@@ -468,32 +404,6 @@ export const AppointmentDetail = ({
           )}
         </aside>
       </div>
-
-      {recordingVisit && (
-        <VisitForm
-          appointmentId={appointment.id}
-          today={formatIsoDay(now.toISOString(), timeZone)}
-          onDone={(followUpOn) => {
-            onClose();
-            /**
-             * A FOLLOW-UP DATE IS A BOOKING TO MAKE (2026-11-30): the sheet opens on that day,
-             * with the patient and the doctor chosen, and the desk picks the time. A day is all
-             * a follow-up date says, so the time is never guessed.
-             */
-            if (followUpOn !== undefined && isClinicDay(followUpOn)) {
-              openBooking({
-                purpose: 'follow-up',
-                patientId: appointment.patient.id,
-                doctorId: appointment.doctor.id,
-                day: followUpOn,
-              });
-            }
-          }}
-          onCancel={() => {
-            setRecordingVisit(false);
-          }}
-        />
-      )}
 
       {confirming && (
         /**

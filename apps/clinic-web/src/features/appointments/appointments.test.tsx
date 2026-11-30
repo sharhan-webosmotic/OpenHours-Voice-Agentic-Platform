@@ -16,6 +16,7 @@ import {
 } from '../../test-support/fixtures';
 import { AppointmentDetail } from './AppointmentDetail';
 import { AppointmentsPage } from './AppointmentsPage';
+import { VisitOutcome } from './VisitOutcome';
 
 /**
  * The appointments screen, driven as a user drives it.
@@ -252,25 +253,7 @@ describe('the appointment detail drawer', () => {
   });
 });
 
-describe('the visit outcome in the drawer', () => {
-  /**
-   * RENDERED DIRECTLY WITH A FIXED `now`, because whether the outcome is offered depends on
-   * whether the visit has started, and a test reading the real clock would flip on the day
-   * the fixture's date passes.
-   */
-  const drawerWith = (stub: ReturnType<typeof signedIn>) => {
-    renderWith(
-      <AppointmentDetail
-        appointment={{ ...appointment, status: 'CONFIRMED' }}
-        timeZone="Asia/Kolkata"
-        onClose={() => undefined}
-        onReschedule={() => undefined}
-        now={new Date('2026-11-16T04:00:00.000Z')}
-      />,
-      stub,
-    );
-  };
-
+describe('the drawer reads a visit (2026-11-30)', () => {
   it('shows a completed visit’s record, and says what it does not have', async () => {
     renderWith(
       <AppointmentDetail
@@ -278,7 +261,6 @@ describe('the visit outcome in the drawer', () => {
         timeZone="Asia/Kolkata"
         onClose={() => undefined}
         onReschedule={() => undefined}
-        now={new Date('2026-11-16T06:00:00.000Z')}
       />,
       signedIn(),
     );
@@ -292,116 +274,6 @@ describe('the visit outcome in the drawer', () => {
     expect(within(dialog).getByText('No follow-up was set at this visit.')).toBeInTheDocument();
     // Closed, so the outcome buttons are not offered.
     expect(within(dialog).queryByText('Visit outcome')).not.toBeInTheDocument();
-  });
-
-  const drawerAt = (now: string, status: 'SCHEDULED' | 'CONFIRMED' = 'SCHEDULED') => {
-    renderWith(
-      <AppointmentDetail
-        appointment={{ ...appointment, status }}
-        timeZone="Asia/Kolkata"
-        onClose={() => undefined}
-        onReschedule={() => undefined}
-        now={new Date(now)}
-      />,
-      signedIn(),
-    );
-  };
-
-  it('offers Mark as visited before the start time, but not a no show (2026-11-30)', async () => {
-    drawerAt('2026-11-01T00:00:00.000Z');
-
-    const dialog = await screen.findByRole('dialog');
-
-    // No time lock on a visit: a patient seen early is still seen.
-    expect(within(dialog).getByRole('button', { name: 'Mark as visited' })).toBeInTheDocument();
-    // Nobody can fail to come to a visit that has not begun.
-    expect(
-      within(dialog).queryByRole('button', { name: 'Mark as no show' }),
-    ).not.toBeInTheDocument();
-    expect(within(dialog).queryByText(/when the appointment starts/)).not.toBeInTheDocument();
-  });
-
-  it('is offered once the visit has started, and records the prescription and follow-up', async () => {
-    const stub = signedIn({
-      ...baseRoutes,
-      [`POST /api/v1/appointments/${APPOINTMENT_ID}/prescription`]: {
-        status: 201,
-        body: { prescriptionId: PRESCRIPTION_ID },
-      },
-      [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: { status: 204 },
-    });
-    renderWith(
-      <AppointmentDetail
-        appointment={{ ...appointment, status: 'CONFIRMED' }}
-        timeZone="Asia/Kolkata"
-        onClose={() => undefined}
-        onReschedule={() => undefined}
-        now={new Date('2026-11-16T04:00:00.000Z')}
-      />,
-      stub,
-    );
-
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Visit outcome')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Mark as no show' })).toBeInTheDocument();
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as visited' }));
-    // Its own modal over the drawer (2026-11-30).
-    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
-
-    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
-    await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
-    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
-    await userEvent.type(within(visit).getByLabelText('Follow-up note'), 'Review the ECG.');
-    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
-
-    await waitFor(() => {
-      const visit = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
-      expect(visit?.body).toEqual({
-        prescriptionId: PRESCRIPTION_ID,
-        followUp: { dueOn: '2026-11-23', notes: 'Review the ECG.' },
-      });
-    });
-    // The file went as itself, before the visit was closed with it.
-    const uploaded = stub.calls.requests.find((request) => request.path.endsWith('/prescription'));
-    expect(uploaded?.body).toBe(photo);
-    // D-024: never the plain status route.
-    expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
-
-    // A follow-up date is a booking to make: the sheet opens on that day (2026-11-30).
-    expect(await screen.findByText('FOLLOW-UP APPOINTMENT')).toBeInTheDocument();
-    expect(screen.getByLabelText('Appointment date')).toHaveValue('2026-11-23');
-  });
-
-  it('closes only the visit modal on Escape, leaving the drawer open', async () => {
-    drawerWith(signedIn());
-
-    const drawer = await screen.findByRole('dialog');
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Mark as visited' }));
-    await screen.findByRole('dialog', { name: 'Mark as visited' });
-
-    await userEvent.keyboard('{Escape}');
-
-    expect(screen.queryByRole('dialog', { name: 'Mark as visited' })).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-  });
-
-  it('will not record a visit without the prescription', async () => {
-    const stub = signedIn();
-    drawerWith(stub);
-
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as visited' }));
-    // Its own modal over the drawer (2026-11-30).
-    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
-    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
-
-    expect(
-      await within(visit).findByText(
-        'Add the prescription: a photo or a PDF of what the doctor wrote.',
-      ),
-    ).toBeInTheDocument();
-    expect(stub.calls.requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
   it('opens a recorded prescription from a link fetched at the click', async () => {
@@ -427,7 +299,6 @@ describe('the visit outcome in the drawer', () => {
         timeZone="Asia/Kolkata"
         onClose={() => undefined}
         onReschedule={() => undefined}
-        now={new Date('2026-11-16T06:00:00.000Z')}
       />,
       stub,
     );
@@ -447,7 +318,15 @@ describe('the visit outcome in the drawer', () => {
   });
 
   it('asks a confirmed booking for nothing more than its outcome', async () => {
-    drawerAt('2026-11-16T04:00:00.000Z', 'CONFIRMED');
+    renderWith(
+      <AppointmentDetail
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn(),
+    );
 
     const dialog = await screen.findByRole('dialog');
 
@@ -456,6 +335,129 @@ describe('the visit outcome in the drawer', () => {
     expect(
       within(dialog).queryByRole('button', { name: 'Confirm appointment' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('offers no outcome, which is the row’s own Visit outcome modal now', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn(),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).queryByRole('button', { name: 'Mark as visited' }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /no show/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('the visit outcome modal (2026-11-30)', () => {
+  /**
+   * RENDERED WITH A FIXED `now`, because whether a no show can be recorded depends on whether
+   * the visit has started, and a test reading the real clock would flip on the day the
+   * fixture's date passes. The fixture's visit starts at 03:30Z.
+   */
+  const outcomeAt = (now: string, stub = signedIn()) => {
+    renderWith(
+      <VisitOutcome
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        now={new Date(now)}
+      />,
+      stub,
+    );
+    return stub;
+  };
+
+  it('offers Mark as visited before the start time, and a no show only from it', async () => {
+    outcomeAt('2026-11-01T00:00:00.000Z');
+
+    const dialog = await screen.findByRole('dialog');
+    // No time lock on a visit: a patient seen early is still seen.
+    expect(within(dialog).getByRole('button', { name: /Mark as visited/ })).toBeEnabled();
+    // Nobody can fail to come to a visit that has not begun, and it says when they can.
+    expect(within(dialog).getByRole('button', { name: /Mark as no show/ })).toBeDisabled();
+    expect(within(dialog).getByText(/Available from 9:00 am/)).toBeInTheDocument();
+  });
+
+  it('records the visit with its prescription and follow-up, then opens the follow-up booking', async () => {
+    const stub = outcomeAt(
+      '2026-11-16T04:00:00.000Z',
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/prescription`]: {
+          status: 201,
+          body: { prescriptionId: PRESCRIPTION_ID },
+        },
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: { status: 204 },
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Mark as visited/ }));
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
+    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
+    await userEvent.type(within(visit).getByLabelText('Follow-up note'), 'Review the ECG.');
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    await waitFor(() => {
+      const closed = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
+      expect(closed?.body).toEqual({
+        prescriptionId: PRESCRIPTION_ID,
+        followUp: { dueOn: '2026-11-23', notes: 'Review the ECG.' },
+      });
+    });
+    // The file went as itself, before the visit was closed with it.
+    const uploaded = stub.calls.requests.find((request) => request.path.endsWith('/prescription'));
+    expect(uploaded?.body).toBe(photo);
+    // D-024: never the plain status route.
+    expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
+
+    // A follow-up date is a booking to make: the sheet opens on that day.
+    expect(await screen.findByText('FOLLOW-UP APPOINTMENT')).toBeInTheDocument();
+    expect(screen.getByLabelText('Appointment date')).toHaveValue('2026-11-23');
+  });
+
+  it('records a no show once the visit has started', async () => {
+    const stub = outcomeAt(
+      '2026-11-16T04:00:00.000Z',
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/status`]: { status: 204 },
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Mark as no show/ }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
+      expect(sent?.body).toEqual({ status: 'NO_SHOW' });
+    });
+  });
+
+  it('will not record a visit without the prescription', async () => {
+    outcomeAt('2026-11-16T04:00:00.000Z');
+
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Mark as visited/ }));
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    expect(
+      await within(visit).findByText(
+        'Add the prescription: a photo or a PDF of what the doctor wrote.',
+      ),
+    ).toBeInTheDocument();
   });
 });
 
@@ -1165,7 +1167,10 @@ describe('the appointments list page (2026-11-30)', () => {
     await userEvent.click(within(row).getByRole('button', { name: /Play the booking call/ }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('region', { name: 'Booking call' })).toBeInTheDocument();
+    // Inside the visit's own card (2026-11-30).
+    expect(
+      within(dialog).getByText('Booked on a call with the AI receptionist'),
+    ).toBeInTheDocument();
   });
 });
 
