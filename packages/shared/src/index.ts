@@ -86,6 +86,14 @@ export {
 } from './report.js';
 
 export {
+  PATIENT_IMPORT_COLUMNS,
+  PATIENT_IMPORT_CONTENT_TYPE,
+  PATIENT_IMPORT_MAX_BYTES,
+  PATIENT_IMPORT_MAX_ROWS,
+  type PatientImportField,
+} from './patient-import.js';
+
+export {
   AGENDA_RANGES,
   APPOINTMENT_SOURCES,
   APPOINTMENT_STATUSES,

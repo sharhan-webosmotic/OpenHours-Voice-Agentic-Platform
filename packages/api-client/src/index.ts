@@ -81,6 +81,8 @@ export {
   type PatientDetail,
   type PatientListPage,
   type PatientDirectorySummary,
+  type PatientImportSummary,
+  type PatientImportTemplate,
   type PatientListQuery,
   type PatientReport,
   type PatientReportFileUrl,

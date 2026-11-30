@@ -32,6 +32,7 @@ import {
   patientReportFilesRouter,
   patientReportsRouter,
 } from './modules/patient-reports/patient-reports.routes.js';
+import { patientImportRouter } from './modules/patient-import/patient-import.routes.js';
 import { patientsRouter } from './modules/patients/patients.routes.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
 import { appointmentsRouter } from './modules/appointments/appointments.routes.js';
@@ -102,6 +103,8 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   ['/api/v1/support-sessions', supportSessionsRouter],
   ['/api/v1/audit-logs', auditRouter],
   ['/api/v1/organisations', organisationsRouter],
+  // Before the patients router, so `/import-template` is not taken for a patient id (D-030).
+  ['/api/v1/patients', patientImportRouter],
   ['/api/v1/patients', patientsRouter],
   // The same prefix: a patient's previous reports are a patient sub-resource (D-028).
   ['/api/v1/patients', patientReportsRouter],

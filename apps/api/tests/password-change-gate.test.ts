@@ -325,6 +325,13 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
       registered: '/api/v1/patient-reports/:reportId/file-url',
       path: () => `/api/v1/patient-reports/${patientId()}/file-url`,
     },
+    // Importing patients (D-030): a temporary password adds nobody and reads no template.
+    { method: 'post', registered: `${patients}/import`, path: () => `${patients}/import` },
+    {
+      method: 'get',
+      registered: `${patients}/import-template`,
+      path: () => `${patients}/import-template`,
+    },
     // Reports (D-029): a temporary password reads no report and exports none.
     {
       method: 'get',

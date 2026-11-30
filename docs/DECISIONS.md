@@ -882,3 +882,32 @@ object storage. Switching is configuration only.
 
 **Why:** the clinic asked for exportable reports; storage is not settled for every environment,
 and a feature that only works once it is would not work today.
+
+## D-030 Patients are imported from an Excel file, checked before they are added
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** the Patients page imports patients from an `.xlsx` workbook with the same fields as the
+Add Patient form (Full name and Phone required; Date of birth, Sex, Email, Contact number and Notes
+optional). Columns are found by their heading in row 1, ignoring case and spacing, with common
+other names accepted (Name, Mobile, DOB, Gender). A template with the headings and a sheet of
+instructions is offered for download. Up to 1,000 patients and 2 MB per file; only the first sheet
+is read; the older `.xls` format is not.
+
+**How:** every row goes through the shared `patientSchema`, the form's own rules, and every new
+patient is created by the same `createWithin` the form uses, so each is audited as one typed in.
+The import runs twice: a dry run that writes nothing and reports by row number what would be added,
+skipped or refused, then the import itself, which repeats every check on the file sent again and
+creates the new patients in one transaction. An import is audited with counts only.
+
+**Duplicates:** a row with the same phone AND the same name (ignoring case and spacing) as a patient
+already registered, or as an earlier row of the file, is skipped. The same phone with a different
+name is added, because families share a number (as the patient phone index already allows).
+
+**Who:** governed by `patients:write`, as adding a patient is.
+
+**Errors never echo the file:** a problem names the row and the column, never what was in the cell.
+
+**Also decided:** the patient directory's number column is headed Phone rather than Contact.
+
+**Dependency:** exceljs, pinned at 4.4.0, reads and writes the workbook on the API.

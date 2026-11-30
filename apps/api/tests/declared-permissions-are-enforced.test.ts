@@ -20,6 +20,7 @@ import { createOrganisationGraph, type OrganisationGraph } from './support/fixtu
 import { markHoursCollected, nextBookableStart } from './support/clinic-schedule.js';
 import { recordVisit, uploadPrescription } from './support/visit-requests.js';
 import { addReport, uploadReport } from './support/report-requests.js';
+import { importPatients, patientWorkbook } from './support/import-requests.js';
 import {
   AGENT_PROFILE_BODY,
   BOOKING_POLICY_BODY,
@@ -451,6 +452,22 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       return response.status;
     },
   ],
+  // D-030: importing patients is writing patients, checked as a dry run so it adds nobody.
+  [
+    'POST /api/v1/patients/import',
+    async (token) =>
+      (await importPatients(app, token, await patientWorkbook([['Guard Synthetic', '9800000001']])))
+        .status,
+  ],
+  [
+    'GET /api/v1/patients/import-template',
+    async (token) => {
+      const response = await request(app)
+        .get('/api/v1/patients/import-template')
+        .set('Authorization', `Bearer ${token}`);
+      return response.status;
+    },
+  ],
   // D-029: reports name patients, so they are the clinic owner's alone.
   [
     'GET /api/v1/reports/:type',
@@ -749,6 +766,8 @@ const parsePermission = (
 const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/analytics/overview': 'analytics:read',
   'GET /api/v1/reports/:type': 'reports:read',
+  'POST /api/v1/patients/import': 'patients:write',
+  'GET /api/v1/patients/import-template': 'patients:write',
   'GET /api/v1/reports/:type/pdf': 'reports:read',
   'GET /api/v1/appointments': 'appointments:read',
   'POST /api/v1/appointments': 'appointments:write',

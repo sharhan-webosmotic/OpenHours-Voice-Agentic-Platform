@@ -16,6 +16,7 @@ import { inboundCallFinished } from '../src/voice/providers/__fixtures__/inbound
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
 import { recordVisit, uploadPrescription } from './support/visit-requests.js';
 import { addReport, uploadReport } from './support/report-requests.js';
+import { importPatients, patientWorkbook } from './support/import-requests.js';
 import {
   markHoursCollected,
   nextBookableLocal,
@@ -389,6 +390,18 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
         .post(`/api/v1/appointments/${id}/visit`)
         .set('Authorization', `Bearer ${token}`)
         .send({ prescriptionId });
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'POST /api/v1/patients/import',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await importPatients(
+        app,
+        token,
+        await patientWorkbook([['Audit Synthetic', '9800000002']]),
+      );
       return { status: response.status, actorUserId: ownerUserId };
     },
   ],

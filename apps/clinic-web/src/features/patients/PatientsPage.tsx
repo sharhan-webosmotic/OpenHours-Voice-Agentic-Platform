@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Plus } from 'lucide-react';
+import { FileSpreadsheet, Plus } from 'lucide-react';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Spinner } from '../../components/ui/Spinner';
 import { Table } from '../../components/ui/Table';
@@ -10,6 +10,7 @@ import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday } from '../../lib/clinicTime';
 import { useClinicTimeZone } from '../clinic/api';
+import { ImportPatientsDialog } from './ImportPatientsDialog';
 import { PatientForm } from './PatientForm';
 import { usePatientsQuery } from './api';
 import { DIRECTORY_COLUMNS, DirectoryHeader, PatientRow } from './directory';
@@ -48,6 +49,7 @@ export const PatientsPage = () => {
   /** Cursors already used, so "previous" can walk back. The first page has none. */
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     // 300ms: below the point at which typing feels laggy, above the rate a person types.
@@ -86,14 +88,25 @@ export const PatientsPage = () => {
               onChange={setSearch}
             />
             {canWrite && (
-              <Button
-                onClick={() => {
-                  setAdding(true);
-                }}
-              >
-                <Plus size={16} aria-hidden="true" />
-                Add Patient
-              </Button>
+              <>
+                <Button
+                  kind="secondary"
+                  onClick={() => {
+                    setImporting(true);
+                  }}
+                >
+                  <FileSpreadsheet size={16} aria-hidden="true" />
+                  Import Patients
+                </Button>
+                <Button
+                  onClick={() => {
+                    setAdding(true);
+                  }}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  Add Patient
+                </Button>
+              </>
             )}
           </>
         }
@@ -176,6 +189,14 @@ export const PatientsPage = () => {
             />
           )}
         </>
+      )}
+
+      {importing && (
+        <ImportPatientsDialog
+          onClose={() => {
+            setImporting(false);
+          }}
+        />
       )}
 
       {adding && (

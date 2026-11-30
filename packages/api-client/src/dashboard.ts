@@ -40,6 +40,9 @@ export const DASHBOARD_PATHS = {
   /** A patient's previous medical reports (D-028): list, and upload one file per request. */
   patientReports: (patientId: string) => `/api/v1/patients/${patientId}/reports`,
   patientReportFileUrl: (reportId: string) => `/api/v1/patient-reports/${reportId}/file-url`,
+  /** Importing patients from Excel (D-030): the file, and the template to fill in. */
+  patientImport: '/api/v1/patients/import',
+  patientImportTemplate: '/api/v1/patients/import-template',
   /** Reports (D-029): the preview as data, and the same report as a PDF. */
   report: (type: string) => `/api/v1/reports/${type}`,
   reportPdf: (type: string) => `/api/v1/reports/${type}/pdf`,
@@ -173,6 +176,29 @@ export type PatientReportList = { readonly items: readonly PatientReport[] };
 export type PatientReportUploadResult = { readonly reportId: string };
 
 export type PatientReportFileUrl = { readonly url: string; readonly expiresInSeconds: number };
+
+// ─── Importing patients ─────────────────────────────────────────────────────────
+
+/**
+ * What an import did, or on a dry run would do, row by row (D-030). Rows are the sheet's own
+ * row numbers; a problem names the column and the rule, never what was in the cell.
+ */
+export type PatientImportSummary = {
+  readonly dryRun: boolean;
+  readonly totalRows: number;
+  readonly toCreate: number;
+  readonly created: number;
+  readonly skipped: readonly {
+    readonly row: number;
+    readonly reason: 'ALREADY_REGISTERED' | 'DUPLICATE_IN_FILE';
+  }[];
+  readonly invalid: readonly {
+    readonly row: number;
+    readonly errors: readonly { readonly field: string; readonly message: string }[];
+  }[];
+};
+
+export type PatientImportTemplate = { readonly fileName: string; readonly contentBase64: string };
 
 // ─── Reports ────────────────────────────────────────────────────────────────────
 
