@@ -824,3 +824,32 @@ confirmation" is for, and now all it lists.
 
 **Unchanged:** a reschedule keeps the status of the booking it replaces. Bookings the desk made
 before this change and left SCHEDULED stay so until someone confirms them; nothing is rewritten.
+
+## D-028 A patient's previous reports are kept as a prescription file is
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** a patient may have previous medical reports attached: photos or PDFs of earlier test
+results and records the patient brings. They can be added when the patient is registered or later
+from the profile. Each file is a JPEG, PNG or PDF of up to 10 MB, the type checked from the
+file's own bytes, up to five chosen at a time and each uploaded as its own request. The original
+file name is not stored, because it often carries the patient's name.
+
+**Who:** governed by the `prescriptions` permission, so every clinic role may add and read them and
+a Doctor only for patients they have an appointment with. Platform roles and the voice agent may
+not. No new row in the matrix.
+
+**How the file is stored:** as D-024 stores a prescription. A private object at
+`patient-reports/<organisation>/<report>` in the recordings bucket, served only as a five-minute
+presigned URL, uploaded BETWEEN two database transactions. Each upload, each list and each file
+link is audited with ids, format and size only.
+
+**Why:** the clinic wanted the reports with the record, and the prescription upload already solved
+every hard part of it (file checks, storage, access). A second arrangement for the same kind of
+file would be two things to keep secure.
+
+**Also decided:** a new patient is no longer asked for a contact number. The field stays on the
+edit form, and the API and the column are unchanged.
+
+**Unchanged:** reports are never read, summarised or acted on by the voice agent (rule 9), and
+nothing about a report's contents is stored outside the file.

@@ -41,6 +41,8 @@ export const api = createApi({
     'Clinic',
     /** One doctor's working week, keyed by doctor, read and replaced on its own endpoint. */
     'DoctorHours',
+    /** A patient's previous medical reports (D-028), keyed by the patient. */
+    'PatientReport',
   ],
 
   endpoints: () => ({}),

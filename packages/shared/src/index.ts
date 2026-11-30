@@ -71,6 +71,12 @@ export {
 } from './visit.js';
 
 export {
+  PATIENT_REPORT_FILE_MAX_BYTES,
+  PATIENT_REPORT_FILE_TYPES,
+  PATIENT_REPORTS_PER_SELECTION,
+} from './patient-report.js';
+
+export {
   AGENDA_RANGES,
   APPOINTMENT_SOURCES,
   APPOINTMENT_STATUSES,

@@ -37,6 +37,9 @@ export const DASHBOARD_PATHS = {
   visit: (appointmentId: string) => `/api/v1/appointments/${appointmentId}/visit`,
   prescriptionFileUrl: (prescriptionId: string) =>
     `/api/v1/prescriptions/${prescriptionId}/file-url`,
+  /** A patient's previous medical reports (D-028): list, and upload one file per request. */
+  patientReports: (patientId: string) => `/api/v1/patients/${patientId}/reports`,
+  patientReportFileUrl: (reportId: string) => `/api/v1/patient-reports/${reportId}/file-url`,
   calls: '/api/v1/calls',
   call: (callId: string) => `/api/v1/calls/${callId}`,
   callRecordingUrl: (callId: string) => `/api/v1/calls/${callId}/recording-url`,
@@ -148,6 +151,25 @@ export type AppointmentView = {
 export type PrescriptionUploadResult = { readonly prescriptionId: string };
 
 export type PrescriptionFileUrl = { readonly url: string; readonly expiresInSeconds: number };
+
+/**
+ * One previous medical report (D-028): what it is and who added it, never what it says.
+ * There is no file name, because a file name often carries the patient's name.
+ */
+export type PatientReport = {
+  readonly id: string;
+  readonly contentType: 'image/jpeg' | 'image/png' | 'application/pdf';
+  readonly sizeBytes: number;
+  /** Null only when the login that uploaded it has since been removed. */
+  readonly uploadedBy: string | null;
+  readonly createdAt: string;
+};
+
+export type PatientReportList = { readonly items: readonly PatientReport[] };
+
+export type PatientReportUploadResult = { readonly reportId: string };
+
+export type PatientReportFileUrl = { readonly url: string; readonly expiresInSeconds: number };
 
 export type AppointmentListPage = {
   readonly items: readonly AppointmentView[];

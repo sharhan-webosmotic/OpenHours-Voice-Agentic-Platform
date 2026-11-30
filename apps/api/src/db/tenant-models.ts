@@ -29,6 +29,7 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'OutboundCall',
   'PairingCode',
   'Patient',
+  'PatientReport',
   'PhoneNumber',
   'Prescription',
   'PrescriptionItem',

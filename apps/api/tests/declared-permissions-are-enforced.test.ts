@@ -19,6 +19,7 @@ import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
 import { markHoursCollected, nextBookableStart } from './support/clinic-schedule.js';
 import { recordVisit, uploadPrescription } from './support/visit-requests.js';
+import { addReport, uploadReport } from './support/report-requests.js';
 import {
   AGENT_PROFILE_BODY,
   BOOKING_POLICY_BODY,
@@ -610,6 +611,38 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       return response.status;
     },
   ],
+  /**
+   * A patient's previous reports (D-028). The fixture patient may not be a DOCTOR's own, so a
+   * 404 is a granted answer for that role, as it is for closing a visit.
+   */
+  [
+    'POST /api/v1/patients/:patientId/reports',
+    async (token) => (await uploadReport(app, token, org.ids.patients ?? '')).status,
+  ],
+  [
+    'GET /api/v1/patients/:patientId/reports',
+    async (token) => {
+      const response = await request(app)
+        .get(`/api/v1/patients/${org.ids.patients ?? ''}/reports`)
+        .set('Authorization', `Bearer ${token}`);
+      return response.status;
+    },
+  ],
+  [
+    'GET /api/v1/patient-reports/:reportId/file-url',
+    async (token) => {
+      // A read: one uploaded report serves every role.
+      sharedReportId ??= await addReport(
+        app,
+        await tokenFor('CLINIC_OWNER'),
+        org.ids.patients ?? '',
+      );
+      const response = await request(app)
+        .get(`/api/v1/patient-reports/${sharedReportId}/file-url`)
+        .set('Authorization', `Bearer ${token}`);
+      return response.status;
+    },
+  ],
   [
     'GET /api/v1/prescriptions/:prescriptionId/file-url',
     async (token) => {
@@ -633,6 +666,8 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
  */
 let sharedAppointmentId: string | undefined;
 let sharedPrescriptionId: string | undefined;
+/** One uploaded report, read by every role (D-028). */
+let sharedReportId: string | undefined;
 
 const sharedOpenAppointment = async (): Promise<string> => {
   sharedAppointmentId ??= await bookAsOwner();
@@ -704,6 +739,10 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'POST /api/v1/appointments/:appointmentId/prescription': 'prescriptions:write',
   'POST /api/v1/appointments/:appointmentId/visit': 'prescriptions:write',
   'GET /api/v1/prescriptions/:prescriptionId/file-url': 'prescriptions:read',
+  // D-028: a patient's previous reports are handled as a prescription file is.
+  'POST /api/v1/patients/:patientId/reports': 'prescriptions:write',
+  'GET /api/v1/patients/:patientId/reports': 'prescriptions:read',
+  'GET /api/v1/patient-reports/:reportId/file-url': 'prescriptions:read',
   'GET /api/v1/appointments/agenda': 'appointments:read',
   'GET /api/v1/appointments/availability': 'appointments:read',
   'GET /api/v1/audit-logs': 'audit_log:read',
