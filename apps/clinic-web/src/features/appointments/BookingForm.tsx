@@ -212,7 +212,7 @@ export const BookingForm = ({
   };
 
   /**
-   * The instant to book. "Seeing now" is read at the moment of booking, to the minute, so a
+   * The instant to book. "Walk-in now" is read at the moment of booking, to the minute, so a
    * sheet left open a while still books the time the patient was actually seen.
    */
   const chosenStartAt = (): string | undefined => {
@@ -390,7 +390,7 @@ export const BookingForm = ({
                     <input
                       type="date"
                       value={date}
-                      // "Seeing now" is today, whatever was picked before.
+                      // "Walk-in now" is today, whatever was picked before.
                       disabled={timeMode === 'now'}
                       onChange={(event) => {
                         setDate(event.target.value);
@@ -575,7 +575,7 @@ type TimeMode = 'slot' | 'now' | 'other';
 
 const TIME_MODES: readonly (readonly [TimeMode, string])[] = [
   ['slot', 'Free slots'],
-  ['now', 'Seeing now'],
+  ['now', 'Walk-in now'],
   ['other', 'Other time'],
 ];
 

@@ -1037,7 +1037,7 @@ describe('the desk books any time (D-026, 2026-11-30)', () => {
   it('books a walk-in seen now, to the minute', async () => {
     const stub = await openWithPatient();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Seeing now' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Walk-in now' }));
     await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     await waitFor(() => {
