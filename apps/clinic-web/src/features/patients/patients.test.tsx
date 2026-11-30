@@ -332,6 +332,10 @@ describe('the patient profile', () => {
     const month = screen.getByRole('region', { name: 'November 2026' });
     expect(within(month).getByText('16 Nov')).toBeInTheDocument();
     expect(within(month).getByText('Mon · 09:00')).toBeInTheDocument();
+    // The marker replaced the status chip, so it names the status in words (2026-11-30).
+    expect(
+      within(month).getByRole('img', { name: /^(Pending|AI Booking|Confirmed)$/ }),
+    ).toBeInTheDocument();
   });
 
   it('leads with the next appointment, naming its doctor', async () => {

@@ -183,27 +183,63 @@ export const VisitSummaryCard = ({
   );
 };
 
-/** The marker on the line: what became of the visit, at a glance. */
-const Marker = ({ status }: { readonly status: string }) => {
-  if (status === 'COMPLETED') {
+/** The ring and centre of an open visit's marker, in its status's own colour. */
+const OPEN_MARKER: Readonly<Record<string, { readonly ring: string; readonly dot: string }>> = {
+  success: { ring: 'border-success', dot: 'bg-success' },
+  warning: { ring: 'border-warning', dot: 'bg-warning' },
+  info: { ring: 'border-accent', dot: 'bg-accent' },
+  neutral: { ring: 'border-border-strong', dot: 'bg-border-strong' },
+};
+
+/**
+ * The marker on the line, coloured as the status (2026-11-30): it replaced the status chip, so
+ * it carries the status in words too, as its accessible name and its tooltip. Colour is never
+ * the only signal: a tick is a visit that happened, a cross one that did not, a ring one still
+ * to come.
+ */
+const Marker = ({ item }: { readonly item: HistoryItem }) => {
+  const label = statusLabel(item.status, item.source);
+  const kind = statusBadge(item.status, item.source);
+
+  if (item.status === 'COMPLETED') {
     return (
-      <span className="grid size-5 place-items-center rounded-full bg-ink text-inverse ring-4 ring-surface">
-        <Check size={11} strokeWidth={3} />
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        className="grid size-5 place-items-center rounded-full bg-ink text-inverse ring-4 ring-surface"
+      >
+        <Check size={11} strokeWidth={3} aria-hidden="true" />
       </span>
     );
   }
 
-  if (MISSED.has(status)) {
+  if (MISSED.has(item.status)) {
     return (
-      <span className="grid size-5 place-items-center rounded-full border border-border-chrome bg-surface-muted text-subtle ring-4 ring-surface">
-        <X size={10} strokeWidth={2.5} />
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        className="grid size-5 place-items-center rounded-full border border-danger/40 bg-danger-surface text-danger ring-4 ring-surface"
+      >
+        <X size={10} strokeWidth={2.75} aria-hidden="true" />
       </span>
     );
   }
+
+  const colour = OPEN_MARKER[kind] ?? OPEN_MARKER.neutral;
 
   return (
-    <span className="grid size-5 place-items-center rounded-full border-2 border-accent bg-surface ring-4 ring-surface">
-      <span className="size-1.5 rounded-full bg-accent" />
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={cn(
+        'grid size-5 place-items-center rounded-full border-2 bg-surface ring-4 ring-surface',
+        colour?.ring,
+      )}
+    >
+      <span className={cn('size-1.5 rounded-full', colour?.dot)} />
     </span>
   );
 };
@@ -250,9 +286,8 @@ const TimelineEntry = ({
     <li className="grid grid-cols-[72px_20px_minmax(0,1fr)] items-center gap-x-4 pb-3 last:pb-0">
       <WhenColumn startAt={item.startAt} timeZone={timeZone} />
 
-      {/* Decoration: the badge in the card says the status in words. */}
-      <span aria-hidden="true" className="relative z-10 flex justify-center">
-        <Marker status={item.status} />
+      <span className="relative z-10 flex justify-center">
+        <Marker item={item} />
       </span>
 
       <div
@@ -276,10 +311,6 @@ const TimelineEntry = ({
             {`${item.doctorName} · ${sourceLabel(item.source)}`}
           </span>
         </span>
-
-        <Badge kind={statusBadge(item.status, item.source)}>
-          {statusLabel(item.status, item.source)}
-        </Badge>
 
         <Button
           kind="ghost"
