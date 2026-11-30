@@ -108,7 +108,9 @@ const CallsPage = page(async () => ({
   default: (await import('../features/calls/CallsPage')).CallsPage,
 }));
 const RemindersPage = page(async () => ({ default: (await placeholders()).RemindersPage }));
-const ReportsPage = page(async () => ({ default: (await placeholders()).ReportsPage }));
+const ReportsPage = page(async () => ({
+  default: (await import('../features/reports/ReportsPage')).ReportsPage,
+}));
 
 /**
  * The element for each navigation path.

@@ -1,0 +1,207 @@
+import { useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { CalendarRange, Download, Eye } from 'lucide-react';
+import type { ReportKind } from '@clinicai/api-client';
+import { REPORT_TYPES, addDays, reportRangeSchema } from '@clinicai/shared';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { Spinner } from '../../components/ui/Spinner';
+import { DateInput } from '../../components/ui/Toolbar';
+import { cn } from '../../components/ui/cn';
+import { clinicToday } from '../../lib/clinicTime';
+import { errorMessage } from '../../lib/problem';
+import { useClinicTimeZone } from '../clinic/api';
+import { useReportPdfMutation, useReportQuery } from './api';
+import { saveReportPdf } from './download';
+import { ReportPreview } from './ReportPreview';
+
+/**
+ * Reports (D-029): pick a report and a period, preview it, download it as a PDF.
+ *
+ * THE PREVIEWED REPORT LIVES IN THE ADDRESS (`?type=&from=&to=`), as every screen's filters
+ * do, so a reload or a shared link shows the same report. Days and a report type only, never
+ * patient data. The inputs above it are a draft until "Preview" is pressed.
+ *
+ * THE PDF IS THE PREVIEWED REPORT. "Download PDF" asks for exactly the type and period on
+ * screen, so the file cannot be a different report from the one the person checked.
+ */
+
+const LABELS: Readonly<Record<ReportKind, string>> = {
+  patients: 'Patients',
+  appointments: 'Appointments',
+  calls: 'Call logs',
+};
+
+const DESCRIPTIONS: Readonly<Record<ReportKind, string>> = {
+  patients: 'Everyone registered in the period, with their contact details and visit history.',
+  appointments: 'Every appointment in the period, marked as a first visit or a follow-up.',
+  calls: 'Every call the AI receptionist made or took in the period.',
+};
+
+const isReportKind = (value: string | null): value is ReportKind =>
+  REPORT_TYPES.some((type) => type === value);
+
+type Range = { readonly from: string; readonly to: string };
+
+/** The quick periods, each as clinic-local days ending today or at the end of last month. */
+const presets = (today: string): readonly { readonly label: string; readonly range: Range }[] => {
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const lastMonthEnd = addDays(monthStart, -1);
+  return [
+    { label: 'Today', range: { from: today, to: today } },
+    { label: 'Last 7 days', range: { from: addDays(today, -6), to: today } },
+    { label: 'This month', range: { from: monthStart, to: today } },
+    { label: 'Last month', range: { from: `${lastMonthEnd.slice(0, 7)}-01`, to: lastMonthEnd } },
+    { label: 'Last 30 days', range: { from: addDays(today, -29), to: today } },
+  ];
+};
+
+export const ReportsPage = () => {
+  const timeZone = useClinicTimeZone();
+  const today = clinicToday(timeZone);
+  const [params, setParams] = useSearchParams();
+
+  const shownType = params.get('type');
+  const shownFrom = params.get('from') ?? '';
+  const shownTo = params.get('to') ?? '';
+  const shown =
+    isReportKind(shownType) && reportRangeSchema.safeParse({ from: shownFrom, to: shownTo }).success
+      ? { type: shownType, from: shownFrom, to: shownTo }
+      : undefined;
+
+  const [type, setType] = useState<ReportKind>(shown?.type ?? 'appointments');
+  const [from, setFrom] = useState(shown?.from ?? `${today.slice(0, 7)}-01`);
+  const [to, setTo] = useState(shown?.to ?? today);
+  const [rangeError, setRangeError] = useState<string | undefined>(undefined);
+
+  const report = useReportQuery(shown ?? { type, from, to }, { skip: shown === undefined });
+  const [fetchPdf, pdf] = useReportPdfMutation();
+  const [pdfError, setPdfError] = useState<string | undefined>(undefined);
+
+  const preview = (): void => {
+    const parsed = reportRangeSchema.safeParse({ from, to });
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const field = issue?.path[0] === 'from' ? 'The start date' : 'The end date';
+      setRangeError(issue === undefined ? 'Choose a valid period.' : `${field} ${issue.message}.`);
+      return;
+    }
+    setRangeError(undefined);
+    setPdfError(undefined);
+    setParams({ type, from, to }, { replace: true });
+  };
+
+  const download = async (): Promise<void> => {
+    if (shown === undefined) {
+      return;
+    }
+    setPdfError(undefined);
+    try {
+      saveReportPdf(await fetchPdf(shown).unwrap());
+    } catch (error) {
+      setPdfError(errorMessage(error, 'The PDF could not be made. Try again.'));
+    }
+  };
+
+  const draftDiffers =
+    shown !== undefined && (shown.type !== type || shown.from !== from || shown.to !== to);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Card className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <span className="font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
+            Report
+          </span>
+          <div role="radiogroup" aria-label="Report" className="flex flex-wrap gap-2">
+            {REPORT_TYPES.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                role="radio"
+                aria-checked={type === kind}
+                onClick={() => {
+                  setType(kind);
+                }}
+                className={cn(
+                  'h-10 rounded-full border px-5 font-semibold text-sm transition-colors',
+                  type === kind
+                    ? 'border-ink bg-ink text-inverse'
+                    : 'border-border-chrome bg-surface text-muted hover:border-border-strong hover:text-default',
+                )}
+              >
+                {LABELS[kind]}
+              </button>
+            ))}
+          </div>
+          <span className="text-muted text-xs">{DESCRIPTIONS[type]}</span>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <DateInput label="From" value={from} onChange={setFrom} />
+          <DateInput label="To" value={to} min={from} onChange={setTo} />
+          <div className="flex flex-wrap gap-1.5" aria-label="Quick periods" role="group">
+            {presets(today).map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setFrom(preset.range.from);
+                  setTo(preset.range.to);
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 font-semibold text-muted text-xs hover:bg-surface-muted hover:text-default"
+              >
+                <CalendarRange size={14} aria-hidden="true" />
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {rangeError !== undefined && <Alert kind="danger">{rangeError}</Alert>}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={preview} loading={report.isFetching}>
+            <Eye size={16} aria-hidden="true" />
+            Preview
+          </Button>
+          <Button
+            kind="secondary"
+            disabled={shown === undefined || report.data === undefined || draftDiffers}
+            loading={pdf.isLoading}
+            onClick={() => void download()}
+          >
+            <Download size={16} aria-hidden="true" />
+            Download PDF
+          </Button>
+          <span className="text-muted text-xs" role="status">
+            {shown === undefined
+              ? 'Preview the report first, then download it.'
+              : draftDiffers
+                ? 'The choices above have changed. Preview again before downloading.'
+                : 'The PDF is exactly the report previewed below.'}
+          </span>
+        </div>
+
+        {pdfError !== undefined && <Alert kind="danger">{pdfError}</Alert>}
+      </Card>
+
+      {shown !== undefined &&
+        (report.isLoading ? (
+          <Spinner />
+        ) : report.isError ? (
+          <div className="flex flex-col items-start gap-3">
+            <Alert kind="danger">
+              {errorMessage(report.error, 'The report could not be made.')}
+            </Alert>
+            <Button kind="secondary" size="sm" onClick={() => void report.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : report.data === undefined ? null : (
+          <ReportPreview report={report.data} />
+        ))}
+    </div>
+  );
+};

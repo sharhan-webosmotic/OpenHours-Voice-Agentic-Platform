@@ -87,4 +87,9 @@ export {
   type PatientReportList,
   type PatientReportUploadResult,
   type PatientSummary,
+  type ReportColumn,
+  type ReportDocument,
+  type ReportKind,
+  type ReportPdf,
+  type ReportQuery,
 } from './dashboard.js';

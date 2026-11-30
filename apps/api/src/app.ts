@@ -33,6 +33,7 @@ import {
   patientReportsRouter,
 } from './modules/patient-reports/patient-reports.routes.js';
 import { patientsRouter } from './modules/patients/patients.routes.js';
+import { reportsRouter } from './modules/reports/reports.routes.js';
 import { appointmentsRouter } from './modules/appointments/appointments.routes.js';
 import { callsRouter } from './modules/calls/calls.routes.js';
 import { prescriptionsRouter, visitsRouter } from './modules/visits/visits.routes.js';
@@ -111,6 +112,7 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   ['/api/v1/patient-reports', patientReportFilesRouter],
   ['/api/v1/calls', callsRouter],
   ['/api/v1/analytics', analyticsRouter],
+  ['/api/v1/reports', reportsRouter],
   /**
    * Deliberately NOT under `/api/v1`: a provider-facing surface authenticated by a
    * per-clinic secret rather than a session. See the note in `voice/tools.routes.ts`.

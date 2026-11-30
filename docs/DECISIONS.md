@@ -853,3 +853,32 @@ edit form, and the API and the column are unchanged.
 
 **Unchanged:** reports are never read, summarised or acted on by the voice agent (rule 9), and
 nothing about a report's contents is stored outside the file.
+
+## D-029 Reports are the owner's, built on the server, and work with or without storage
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** a Reports page produces a patients, appointments or call logs report over a range of
+clinic-local days (both ends included, at most 366 days, at most 5,000 rows, past which the
+report says it was cut short). It is shown as a preview and downloaded as a PDF. The API writes
+every cell, in the clinic's time zone, and the preview and the PDF are drawn from that one
+document, so the file never says something the screen did not.
+
+**Who:** a new `reports` resource, read by the CLINIC_OWNER only. The clinic is moving to one
+owner login shared with the front desk, and a report names patients and leaves the platform as a
+file, so no other role and no platform role reads one. The preview and the export are each
+audited (`report.generated`, `report.exported`) with the report type, the period and the row
+count, never a value from a row.
+
+**First visit or follow-up:** a patient's earliest appointment that was not cancelled, at any
+time, is their first visit, and every one after it a follow-up. A cancelled booking before it,
+or for a patient with nothing else, is still a first visit, because they have not been seen.
+
+**How the PDF is delivered:** built on the server with pdfkit, whole in memory, never streamed
+(D-007). `REPORT_PDF_DELIVERY=storage` puts it in the recordings bucket under
+`reports/<organisation>/<id>.pdf` and returns a presigned URL, as D-007 wants for large files.
+The default, `inline`, returns the file in the response, so reports work on a machine with no
+object storage. Switching is configuration only.
+
+**Why:** the clinic asked for exportable reports; storage is not settled for every environment,
+and a feature that only works once it is would not work today.

@@ -325,6 +325,17 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
       registered: '/api/v1/patient-reports/:reportId/file-url',
       path: () => `/api/v1/patient-reports/${patientId()}/file-url`,
     },
+    // Reports (D-029): a temporary password reads no report and exports none.
+    {
+      method: 'get',
+      registered: '/api/v1/reports/:type',
+      path: () => '/api/v1/reports/patients?from=2026-11-01&to=2026-11-30',
+    },
+    {
+      method: 'get',
+      registered: '/api/v1/reports/:type/pdf',
+      path: () => '/api/v1/reports/patients/pdf?from=2026-11-01&to=2026-11-30',
+    },
     {
       method: 'get',
       registered: '/api/v1/analytics/overview',

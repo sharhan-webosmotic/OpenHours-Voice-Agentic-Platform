@@ -77,6 +77,15 @@ export {
 } from './patient-report.js';
 
 export {
+  REPORT_MAX_RANGE_DAYS,
+  REPORT_MAX_ROWS,
+  REPORT_TYPES,
+  reportRangeSchema,
+  type ReportRange,
+  type ReportType,
+} from './report.js';
+
+export {
   AGENDA_RANGES,
   APPOINTMENT_SOURCES,
   APPOINTMENT_STATUSES,

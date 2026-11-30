@@ -17,7 +17,7 @@ const signedIn = () =>
   stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes: baseRoutes });
 
 describe('the sidebar', () => {
-  it('has the six items, the day’s work first and the clinic’s setup after', async () => {
+  it('has the seven items, the day’s work first and the clinic’s setup after', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
     const menu = await screen.findByRole('navigation', { name: 'Main' });
@@ -30,6 +30,7 @@ describe('the sidebar', () => {
       'Appointments',
       'Patients',
       'Call History',
+      'Reports',
       'Services',
       'Clinic Settings',
     ]);

@@ -1,0 +1,272 @@
+import { describe, expect, it } from 'vitest';
+import { reportRangeSchema } from '@clinicai/shared';
+import {
+  FIRST_VISIT,
+  FOLLOW_UP,
+  buildAppointments,
+  buildCalls,
+  buildPatients,
+  visitType,
+} from './reports.documents.js';
+import {
+  formatClock,
+  formatDateOfBirth,
+  formatDay,
+  formatDuration,
+  formatPhone,
+} from './reports.format.js';
+import { renderReportPdf } from './reports.pdf.js';
+import type { ReportDocument } from './reports.schemas.js';
+
+/**
+ * Reports (D-029), without a database: the wording, the first-visit rule and the PDF itself.
+ * The queries, the permission and the audit row are covered in tests/reports.test.ts.
+ */
+
+const ZONE = 'Asia/Kolkata';
+const at = (iso: string): Date => new Date(iso);
+
+describe('report formatting', () => {
+  it('writes days and times in the clinic zone, not UTC', () => {
+    // 04:30 UTC is 10:00 in Kolkata: the five and a half hour gap the dashboard once showed.
+    expect(formatDay(at('2026-11-30T04:30:00Z'), ZONE)).toBe('30 Nov 2026');
+    expect(formatClock(at('2026-11-30T04:30:00Z'), ZONE)).toBe('10:00 am');
+    // Late evening UTC is already the next day in the clinic.
+    expect(formatDay(at('2026-11-30T20:00:00Z'), ZONE)).toBe('01 Dec 2026');
+  });
+
+  it('spaces an Indian mobile and leaves any other number as stored', () => {
+    expect(formatPhone('+919876543210')).toBe('+91 98765 43210');
+    expect(formatPhone('+14155550100')).toBe('+14155550100');
+    expect(formatPhone(null)).toBe('');
+  });
+
+  it('writes a duration as minutes and seconds', () => {
+    expect(formatDuration(245)).toBe('4:05');
+    expect(formatDuration(0)).toBe('0:00');
+    expect(formatDuration(null)).toBe('');
+  });
+
+  it('gives the age a birthday has reached, not the year difference', () => {
+    expect(formatDateOfBirth(at('1990-12-15T00:00:00Z'), '2026-11-30')).toBe(
+      '15 Dec 1990 (35 yrs)',
+    );
+    expect(formatDateOfBirth(at('1990-11-30T00:00:00Z'), '2026-11-30')).toBe(
+      '30 Nov 1990 (36 yrs)',
+    );
+  });
+});
+
+describe('the report range', () => {
+  it('takes a range of up to a year, both days included', () => {
+    expect(reportRangeSchema.safeParse({ from: '2026-01-01', to: '2026-12-31' }).success).toBe(
+      true,
+    );
+    expect(reportRangeSchema.safeParse({ from: '2026-11-30', to: '2026-11-30' }).success).toBe(
+      true,
+    );
+  });
+
+  it('refuses an end before the start, a range over a year, and a non-date', () => {
+    expect(reportRangeSchema.safeParse({ from: '2026-11-30', to: '2026-11-01' }).success).toBe(
+      false,
+    );
+    expect(reportRangeSchema.safeParse({ from: '2025-01-01', to: '2026-01-02' }).success).toBe(
+      false,
+    );
+    expect(reportRangeSchema.safeParse({ from: 'yesterday', to: '2026-11-01' }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('first visit or follow-up', () => {
+  const first = { id: 'a1', startAt: at('2026-10-01T04:30:00Z') };
+
+  it('calls the earliest appointment that was not cancelled the first visit', () => {
+    expect(visitType(first, first)).toBe(FIRST_VISIT);
+  });
+
+  it('calls every later appointment a follow-up', () => {
+    expect(visitType({ id: 'a2', startAt: at('2026-11-01T04:30:00Z') }, first)).toBe(FOLLOW_UP);
+  });
+
+  it('calls a cancelled booking before the first visit a first visit, as they were not yet seen', () => {
+    expect(visitType({ id: 'a0', startAt: at('2026-09-01T04:30:00Z') }, first)).toBe(FIRST_VISIT);
+  });
+
+  it('calls it a first visit when the patient has nothing but cancelled bookings', () => {
+    expect(visitType({ id: 'a9', startAt: at('2026-11-01T04:30:00Z') }, undefined)).toBe(
+      FIRST_VISIT,
+    );
+  });
+});
+
+describe('building the reports', () => {
+  it('writes an appointment row with its visit type and who booked it', () => {
+    const built = buildAppointments(
+      [
+        {
+          id: 'a1',
+          patientId: 'p1',
+          startAt: at('2026-11-30T04:30:00Z'),
+          endAt: at('2026-11-30T05:00:00Z'),
+          status: 'COMPLETED',
+          source: 'VOICE_AGENT',
+          createdAt: at('2026-11-29T06:00:00Z'),
+          cancellationReason: null,
+          rescheduledFromId: null,
+          patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
+          doctor: { fullName: 'Dr Synthetic' },
+          service: { name: 'Consultation' },
+          prescriptions: [{ id: 'rx1' }],
+        },
+        {
+          id: 'a2',
+          patientId: 'p1',
+          startAt: at('2026-11-30T08:30:00Z'),
+          endAt: at('2026-11-30T09:00:00Z'),
+          status: 'CANCELLED',
+          source: 'DASHBOARD',
+          createdAt: at('2026-11-29T06:00:00Z'),
+          cancellationReason: 'Patient travelling',
+          rescheduledFromId: null,
+          patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
+          doctor: { fullName: 'Dr Synthetic' },
+          service: null,
+          prescriptions: [],
+        },
+      ],
+      new Map([['p1', { id: 'a1', startAt: at('2026-11-30T04:30:00Z') }]]),
+      ZONE,
+    );
+
+    expect(built.rows[0]).toMatchObject({
+      date: '30 Nov 2026',
+      time: '10:00 am',
+      status: 'Visited',
+      visitType: FIRST_VISIT,
+      bookedBy: 'AI receptionist',
+      prescription: 'Yes',
+      phone: '+91 98765 43210',
+    });
+    expect(built.rows[1]).toMatchObject({
+      visitType: FOLLOW_UP,
+      status: 'Cancelled',
+      notes: 'Cancelled: Patient travelling',
+    });
+    expect(built.summary).toContainEqual({ label: 'First visits', value: '1' });
+    expect(built.summary).toContainEqual({ label: 'Follow-ups', value: '1' });
+  });
+
+  it('counts a patient with no visits as not yet seen', () => {
+    const built = buildPatients(
+      [
+        {
+          id: 'p1',
+          fullName: 'Synthetic Patient',
+          phone: '+919876543210',
+          contactPhone: null,
+          email: null,
+          sex: 'FEMALE',
+          dateOfBirth: null,
+          createdAt: at('2026-11-02T06:00:00Z'),
+        },
+      ],
+      { booked: [], attended: [] },
+      ZONE,
+      '2026-11-30',
+    );
+
+    expect(built.rows[0]).toMatchObject({
+      bookings: '0',
+      visits: '0',
+      sex: 'Female',
+      firstVisit: '',
+    });
+    expect(built.summary).toContainEqual({ label: 'Not yet seen', value: '1' });
+  });
+
+  it('shows the other party of a call, and an answered call as answered', () => {
+    const built = buildCalls(
+      [
+        {
+          id: 'c1',
+          direction: 'OUTBOUND',
+          status: 'COMPLETED',
+          outcome: 'BOOKED',
+          fromE164: '+918000000000',
+          toE164: '+919876543210',
+          startedAt: at('2026-11-30T04:30:00Z'),
+          endedAt: at('2026-11-30T04:34:05Z'),
+          durationSeconds: 245,
+          hasRecording: true,
+          createdAt: at('2026-11-30T04:30:00Z'),
+          appointmentId: null,
+          patient: null,
+        },
+      ],
+      ZONE,
+    );
+
+    expect(built.rows[0]).toMatchObject({
+      direction: 'Outgoing',
+      phone: '+91 98765 43210',
+      contact: 'Unknown caller',
+      status: 'Answered',
+      duration: '4:05',
+      recording: 'Yes',
+    });
+    expect(built.summary).toContainEqual({ label: 'Average answered call', value: '4:05' });
+  });
+});
+
+describe('the PDF', () => {
+  const document = (rows: number): ReportDocument => ({
+    type: 'appointments',
+    title: 'Appointments report',
+    clinicName: 'Synthetic Clinic',
+    from: '2026-11-01',
+    to: '2026-11-30',
+    rangeLabel: '01 Nov 2026 to 30 Nov 2026',
+    timeZone: ZONE,
+    generatedAt: '2026-11-30T06:00:00.000Z',
+    generatedAtLabel: '30 Nov 2026, 11:30 am',
+    summary: [{ label: 'Appointments', value: String(rows) }],
+    columns: [
+      { key: 'patient', label: 'Patient', width: 2 },
+      { key: 'visitType', label: 'Visit type', width: 1 },
+    ],
+    rows: Array.from({ length: rows }, (_, index) => ({
+      patient: `Synthetic Patient ${String(index)}`,
+      visitType: index % 2 === 0 ? FIRST_VISIT : FOLLOW_UP,
+    })),
+    rowCount: rows,
+    truncated: false,
+  });
+
+  it('is a real PDF', async () => {
+    const pdf = await renderReportPdf(document(3));
+    expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  });
+
+  const pageCount = (pdf: Buffer): number =>
+    pdf.toString('latin1').match(/\/Type \/Page\b/g)?.length ?? 0;
+
+  it('fits a short report on one page, footer included', async () => {
+    // The footer once made pdfkit add two blank pages behind every page.
+    expect(pageCount(await renderReportPdf(document(3)))).toBe(1);
+  });
+
+  it('runs onto more pages when the rows do, and only as many as the rows need', async () => {
+    const pages = pageCount(await renderReportPdf(document(200)));
+    // About 25 rows a page: 200 rows is eight or nine pages, never three times that.
+    expect(pages).toBeGreaterThan(5);
+    expect(pages).toBeLessThan(12);
+  });
+
+  it('still renders a report with no rows', async () => {
+    const pdf = await renderReportPdf(document(0));
+    expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  });
+});
