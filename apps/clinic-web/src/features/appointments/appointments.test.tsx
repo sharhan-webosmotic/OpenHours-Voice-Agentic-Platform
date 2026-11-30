@@ -65,11 +65,10 @@ describe('the appointment list', () => {
 
     expect(await screen.findByText('No appointments this month')).toBeInTheDocument();
     /**
-     * TWO of them, and that is the design: the toolbar keeps its action and the empty state
-     * names the next step, which is the house rule for an empty state. The assertion counts
-     * rather than expecting one, because expecting one would be asserting the rule away.
+     * ONE, in the empty state, which names the next step as the house rule for an empty state
+     * asks. The toolbar's was removed (2026-11-30): the top bar's is on every screen.
      */
-    expect(screen.getAllByRole('button', { name: /New Appointment/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /New Appointment/ })).toHaveLength(1);
   });
 
   it('distinguishes an empty filter from an empty book', async () => {
@@ -441,9 +440,10 @@ describe('the visit outcome in the drawer', () => {
 describe('the booking sheet', () => {
   const openSheet = async (routes = baseRoutes) => {
     const stub = stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes });
-    renderWith(<AppointmentsPage />, stub);
+    // Opened as the top bar's New Appointment opens it, which is the way in from this page.
+    renderWith(<AppointmentsPage />, stub, ['/appointments?book=1']);
 
-    await userEvent.click(await screen.findByRole('button', { name: /New Appointment/ }));
+    await screen.findByRole('dialog', { name: /Book/ });
     return stub;
   };
 

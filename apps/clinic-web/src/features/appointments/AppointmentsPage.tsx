@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import {
   APPOINTMENT_STATUSES,
@@ -437,18 +437,10 @@ export const AppointmentsPage = () => {
                 }}
                 options={STATUS_OPTIONS}
               />
-              {canWrite && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBooking({});
-                  }}
-                  className="flex h-10 items-center gap-1.5 rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent hover:bg-accent-strong"
-                >
-                  <Plus size={16} aria-hidden="true" />
-                  New Appointment
-                </button>
-              )}
+              {/*
+               * No "New Appointment" here (2026-11-30): the top bar's is on every screen, and a
+               * second one a few pixels below it was the same action twice.
+               */}
             </div>
           </Card>
 
