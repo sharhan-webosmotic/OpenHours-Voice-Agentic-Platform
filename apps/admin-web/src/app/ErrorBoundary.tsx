@@ -49,7 +49,7 @@ export class ErrorBoundary extends Component<Props, State> {
       <main className="flex min-h-screen items-center justify-center bg-background p-6">
         <div className="flex w-full max-w-[460px] flex-col items-center gap-6">
           <Logo />
-          <div className="flex w-full flex-col items-center gap-5 rounded-[24px] border border-border-chrome bg-surface px-8 py-9 text-center shadow-card">
+          <div className="flex w-full flex-col items-center gap-5 rounded-[24px] border border-border bg-surface px-8 py-9 text-center shadow-card">
             <span
               aria-hidden="true"
               className="grid size-14 place-items-center rounded-2xl bg-warning-surface text-warning"
@@ -76,7 +76,7 @@ export class ErrorBoundary extends Component<Props, State> {
               </Button>
               <a
                 href="/"
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-border-chrome bg-surface px-5 font-semibold text-default text-sm hover:bg-surface-muted"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-border bg-surface px-5 font-semibold text-default text-sm hover:bg-background"
               >
                 <House size={15} aria-hidden="true" />
                 Back to the console
