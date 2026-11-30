@@ -15,6 +15,7 @@ import {
 import { inboundCallFinished } from '../src/voice/providers/__fixtures__/inbound-call-finished.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
 import { recordVisit, uploadPrescription } from './support/visit-requests.js';
+import { addReport, uploadReport } from './support/report-requests.js';
 import {
   markHoursCollected,
   nextBookableLocal,
@@ -388,6 +389,35 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
         .post(`/api/v1/appointments/${id}/visit`)
         .set('Authorization', `Bearer ${token}`)
         .send({ prescriptionId });
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'POST /api/v1/patients/:patientId/reports',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await uploadReport(app, token, org.ids.patients ?? '');
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'GET /api/v1/patients/:patientId/reports',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await request(app)
+        .get(`/api/v1/patients/${org.ids.patients ?? ''}/reports`)
+        .set('Authorization', `Bearer ${token}`);
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'GET /api/v1/patient-reports/:reportId/file-url',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const reportId = await addReport(app, token, org.ids.patients ?? '');
+      const response = await request(app)
+        .get(`/api/v1/patient-reports/${reportId}/file-url`)
+        .set('Authorization', `Bearer ${token}`);
       return { status: response.status, actorUserId: ownerUserId };
     },
   ],

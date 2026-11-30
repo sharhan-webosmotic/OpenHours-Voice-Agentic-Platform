@@ -4,7 +4,6 @@ import {
   PRESCRIPTION_FILE_MAX_BYTES,
   startOfClinicDay,
   type CompleteVisitInput,
-  type PrescriptionFileType,
 } from '@clinicai/shared';
 import { config } from '../../config.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../common/errors.js';
@@ -13,6 +12,7 @@ import { requirePermission, type Principal } from '../../common/permissions.js';
 import { uuidV7 } from '../../common/uuid.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
+import { sniffedFileType } from '../../storage/file-type.js';
 import { createObjectStorage, type StorageClient } from '../../storage/object-storage.js';
 import { record } from '../audit/audit.service.js';
 import * as appointmentRepository from '../appointments/appointments.repository.js';
@@ -29,27 +29,6 @@ import * as repository from './visits.repository.js';
  * prescription or half-recorded. A draft whose visit was never marked is harmless: it is
  * shown nowhere and can be replaced by another upload.
  */
-
-/**
- * The file's type, from its own first bytes, or undefined.
- *
- * NOT FROM THE HEADER ALONE. A label is whatever the sender wrote, and the file is later
- * opened in a browser from a URL this platform signed. Only the three formats a phone camera
- * or a scanner produces are accepted, and each must start the way that format starts.
- */
-const sniffedType = (bytes: Uint8Array): PrescriptionFileType | undefined => {
-  const starts = (...prefix: number[]): boolean => prefix.every((value, at) => bytes[at] === value);
-
-  if (starts(0xff, 0xd8, 0xff)) {
-    return 'image/jpeg';
-  }
-
-  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) {
-    return 'image/png';
-  }
-
-  return starts(0x25, 0x50, 0x44, 0x46, 0x2d) ? 'application/pdf' : undefined;
-};
 
 /** Ids only, organisation first, as every object key (see `object-storage.ts`). */
 const prescriptionKey = (organisationId: string, prescriptionId: string): string =>
@@ -92,7 +71,7 @@ export const uploadPrescription = async (
     );
   }
 
-  const contentType = sniffedType(bytes);
+  const contentType = sniffedFileType(bytes);
 
   if (contentType === undefined) {
     throw new ValidationError(

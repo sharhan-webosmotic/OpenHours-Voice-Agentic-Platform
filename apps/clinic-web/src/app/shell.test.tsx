@@ -10,7 +10,7 @@ import { AppRoutes } from './routes';
  * a search box, today's date, a New Appointment button and the signed-in person.
  *
  * What is asserted is what would quietly decay: the menu growing back to nine, a page
- * vanishing because it left the menu, and a search box that looks live without being so.
+ * vanishing because it left the menu, and the header's controls going missing.
  */
 
 const signedIn = () =>
@@ -47,15 +47,13 @@ describe('the sidebar', () => {
 });
 
 describe('the header', () => {
-  it('has a search box that looks as drawn and says it is not available', async () => {
+  it('has a working search box, as drawn (its behaviour is in features/search)', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
     const search = await screen.findByLabelText('Search patients, appointments or calls');
 
-    expect(search).toBeDisabled();
+    expect(search).toBeEnabled();
     expect(search).toHaveAttribute('placeholder', 'Search patients, appointments or calls…');
-    // The sentence a screen reader hears, since the ⌘K chip is decoration.
-    expect(search).toHaveAccessibleDescription('Not available yet.');
   });
 
   it('is not the patient search, which is on the page and works', async () => {

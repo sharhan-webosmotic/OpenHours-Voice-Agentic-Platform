@@ -309,6 +309,22 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
       registered: '/api/v1/prescriptions/:prescriptionId/file-url',
       path: () => `/api/v1/prescriptions/${appointmentId()}/file-url`,
     },
+    // A patient's previous reports (D-028): gated exactly as a prescription file is.
+    {
+      method: 'post',
+      registered: `${patients}/:patientId/reports`,
+      path: () => `${patients}/${patientId()}/reports`,
+    },
+    {
+      method: 'get',
+      registered: `${patients}/:patientId/reports`,
+      path: () => `${patients}/${patientId()}/reports`,
+    },
+    {
+      method: 'get',
+      registered: '/api/v1/patient-reports/:reportId/file-url',
+      path: () => `/api/v1/patient-reports/${patientId()}/file-url`,
+    },
     {
       method: 'get',
       registered: '/api/v1/analytics/overview',

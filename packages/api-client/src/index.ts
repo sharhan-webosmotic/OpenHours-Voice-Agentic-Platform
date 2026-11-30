@@ -82,5 +82,9 @@ export {
   type PatientListPage,
   type PatientDirectorySummary,
   type PatientListQuery,
+  type PatientReport,
+  type PatientReportFileUrl,
+  type PatientReportList,
+  type PatientReportUploadResult,
   type PatientSummary,
 } from './dashboard.js';

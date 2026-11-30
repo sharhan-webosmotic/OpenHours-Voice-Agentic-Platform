@@ -18,7 +18,7 @@ import { useCan } from '../../lib/useCan';
 import { useClinic } from '../clinic/api';
 import { useOverviewQuery } from '../overview/api';
 import { AgentCard, VoiceMetrics } from './dashboard';
-import { useCallsQuery } from './api';
+import { useCallQuery, useCallsQuery } from './api';
 import { CallDetail } from './CallDetail';
 import { PillSelect } from '../../components/ui/PillSelect';
 import {
@@ -80,7 +80,7 @@ export const CallsPage = () => {
    * Read once as the filters' starting values, each checked, so a hand-edited link that names
    * no real value is ignored rather than sent.
    */
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const dayParam = params.get('day') ?? '';
   const directionParam = params.get('direction') ?? '';
   const statusParam = params.get('status') ?? '';
@@ -96,6 +96,20 @@ export const CallsPage = () => {
   );
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [selected, setSelected] = useState<CallView | undefined>(undefined);
+
+  /** `?open=<id>` opens one call, which is how the top bar's search lands here. ID only. */
+  const openParam = params.get('open') ?? '';
+  const linked = useCallQuery(openParam, { skip: openParam === '' });
+  const shown = selected ?? (openParam === '' ? undefined : linked.data?.call);
+
+  const closeDetail = (): void => {
+    setSelected(undefined);
+    if (openParam !== '') {
+      const next = new URLSearchParams(params);
+      next.delete('open');
+      setParams(next, { replace: true });
+    }
+  };
   const [range, setRange] = useState<OverviewRange>('7d');
 
   /**
@@ -369,15 +383,11 @@ export const CallsPage = () => {
         </>
       )}
 
-      {selected !== undefined && (
-        <CallDetail
-          call={selected}
-          timeZone={timeZone}
-          onClose={() => {
-            setSelected(undefined);
-          }}
-        />
+      {openParam !== '' && linked.isError && (
+        <Alert kind="danger">{errorMessage(linked.error, 'That call could not be opened.')}</Alert>
       )}
+
+      {shown !== undefined && <CallDetail call={shown} timeZone={timeZone} onClose={closeDetail} />}
     </>
   );
 };

@@ -16,6 +16,7 @@ import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { useBooking } from '../appointments/BookingProvider';
 import { PatientForm } from './PatientForm';
+import { PatientReportsCard } from './PatientReportsCard';
 import { usePatientQuery } from './api';
 import {
   AppointmentOverlay,
@@ -62,6 +63,8 @@ export const PatientProfilePage = () => {
   const { data: clinic, isLoading: clinicLoading } = useClinic();
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
   const canWrite = useCan('patients', 'write');
+  /** Previous reports follow the prescription permission (D-028). */
+  const canReadReports = useCan('prescriptions', 'read');
   const [editing, setEditing] = useState(false);
   const [openAppointmentId, setOpenAppointmentId] = useState<string | undefined>(undefined);
 
@@ -224,6 +227,11 @@ export const PatientProfilePage = () => {
             {patient.notes ?? 'No notes recorded.'}
           </p>
         </Card>
+        {canReadReports && (
+          <div className="lg:col-span-3">
+            <PatientReportsCard patientId={patient.id} timeZone={timeZone} />
+          </div>
+        )}
         <div className="lg:col-span-3">
           <PatientTimeline patient={patient} timeZone={timeZone} onOpen={setOpenAppointmentId} />
         </div>
