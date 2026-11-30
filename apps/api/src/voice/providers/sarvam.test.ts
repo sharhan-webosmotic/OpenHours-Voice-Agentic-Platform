@@ -130,6 +130,48 @@ describe('parsing the inbound call-finished webhook', () => {
   });
 });
 
+describe('the agent output variables (2026-11-30)', () => {
+  it('reads the summary and the name the caller gave from output_agent_variables', () => {
+    const event = sarvamProvider.parseWebhook({
+      ...inboundCallFinished,
+      output_agent_variables: {
+        call_summary: '  Caller asked to   book a follow-up for Monday. ',
+        user_name: 'Test Caller',
+      },
+    });
+
+    expect(event.outputs).toEqual({
+      summary: 'Caller asked to book a follow-up for Monday.',
+      callerName: 'Test Caller',
+    });
+  });
+
+  it('falls back to final_agent_variables, and to caller_name', () => {
+    const event = sarvamProvider.parseWebhook({
+      ...inboundCallFinished,
+      output_agent_variables: null,
+      final_agent_variables: { call_summary: 'Asked about timings.', caller_name: 'Test Other' },
+    });
+
+    expect(event.outputs).toEqual({ summary: 'Asked about timings.', callerName: 'Test Other' });
+  });
+
+  it('treats a missing, empty or non-text value as absent, and bounds a long one', () => {
+    const event = sarvamProvider.parseWebhook({
+      ...inboundCallFinished,
+      output_agent_variables: { call_summary: 'x'.repeat(5000), user_name: { first: 'no' } },
+      final_agent_variables: { user_name: '   ' },
+    });
+
+    expect(event.outputs.summary).toHaveLength(2000);
+    expect(event.outputs.callerName).toBeNull();
+    expect(sarvamProvider.parseWebhook(inboundCallFinished).outputs).toEqual({
+      summary: null,
+      callerName: null,
+    });
+  });
+});
+
 describe('the awkward values a real payload will carry', () => {
   it('reads a duration sent as a string', () => {
     expect(internals.seconds('92')).toBe(92);

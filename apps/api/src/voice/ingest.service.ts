@@ -167,6 +167,8 @@ export const processWebhookEvent = async (
       endedAt: authoritative.endedAt,
       durationSeconds: authoritative.durationSeconds,
       patientId,
+      summary: authoritative.outputs.summary,
+      callerName: authoritative.outputs.callerName,
     });
 
     if (call.claimedElsewhere === true) {
@@ -537,4 +539,48 @@ export const catchUpInteractions = async (
   }
 
   return { clinicsChecked: agents.length, interactionsSeen, callsCreated };
+};
+
+/**
+ * Fills the summary and the caller's name on calls already ingested, from their stored
+ * webhook events (2026-11-30). Every call-finished payload is kept for replay, and before this
+ * change the output variables in it were accepted and dropped, so the values are there to read.
+ *
+ * Idempotent and safe to run twice: it only fills empty fields. Each clinic's calls are
+ * written in that clinic's own scope. A payload that no longer parses is counted and left; the
+ * count, never the payload, is what is reported, because a payload is patient data.
+ */
+export const backfillCallOutputs = async (
+  provider: VoiceProvider = sarvamProvider,
+  take = 10_000,
+): Promise<{ readonly events: number; readonly filled: number; readonly unreadable: number }> => {
+  const events = await asSystem('voice-backfill-call-outputs', (db) =>
+    repository.processedEventPayloads(db, take),
+  );
+
+  let filled = 0;
+  let unreadable = 0;
+
+  for (const event of events) {
+    let parsed: CallEvent;
+    try {
+      parsed = provider.parseWebhook(event.payload);
+    } catch (error) {
+      if (!(error instanceof ProviderContractError)) {
+        throw error;
+      }
+      unreadable += 1;
+      continue;
+    }
+
+    if (parsed.outputs.summary === null && parsed.outputs.callerName === null) {
+      continue;
+    }
+
+    filled += await withTenant({ organisationId: event.organisationId }, (db) =>
+      calls.fillOutputs(db, event.organisationId, parsed.externalCallId, parsed.outputs),
+    );
+  }
+
+  return { events: events.length, filled, unreadable };
 };

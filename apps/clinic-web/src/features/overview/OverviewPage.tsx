@@ -17,6 +17,7 @@ import { useCallsQuery } from '../calls/api';
 import { CallDetail } from '../calls/CallDetail';
 import {
   callerLabel,
+  saidOnTheCall,
   directionLabel,
   durationLabel,
   statusBadge as callBadge,
@@ -273,7 +274,7 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
                         </strong>
                         <span className="truncate text-muted text-xs tabular-nums">
                           {number !== null && number !== callerLabel(call)
-                            ? number
+                            ? `${number}${saidOnTheCall(call) ? ' · said on the call' : ''}`
                             : directionLabel(call.direction)}
                         </span>
                       </span>

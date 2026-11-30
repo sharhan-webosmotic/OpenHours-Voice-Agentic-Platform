@@ -99,9 +99,22 @@ export const durationLabel = (seconds: number | null): string => {
     : `${String(minutes)}m ${String(remainder).padStart(2, '0')}s`;
 };
 
-/** The caller, as a clinic reads one: their name if we know it, else their number. */
+/**
+ * The caller, as a clinic reads one: the patient record's name when the call is linked to
+ * one; else the name they gave on the call (2026-11-30), which `saidOnTheCall` marks as such;
+ * else their number.
+ */
 export const callerLabel = (call: CallView): string =>
-  call.patient?.fullName ?? (call.fromE164 === null ? 'Number hidden' : call.fromE164);
+  call.patient?.fullName ??
+  call.callerName ??
+  (call.fromE164 === null ? 'Number hidden' : call.fromE164);
+
+/**
+ * True when the label is only the name the caller gave, as Sarvam's model heard it: no record
+ * backs it and speech recognition mishears names, so the screen says where it came from.
+ */
+export const saidOnTheCall = (call: CallView): boolean =>
+  call.patient === null && call.callerName !== null;
 
 /**
  * An outcome's badge. Only a cancellation is tinted as a loss, and "Not classified" stays

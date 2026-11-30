@@ -125,6 +125,39 @@ const inboundWebhookSchema = z.object({
 const issueKind = (issue: z.core.$ZodIssue): string =>
   issue.code === 'invalid_type' ? `expected ${issue.expected}` : issue.code;
 
+/** How much of an output variable is kept: enough for its purpose, never a whole transcript. */
+const OUTPUT_LIMITS = { summary: 2000, name: 120 } as const;
+
+/**
+ * One of the agent's output variables as text, or null (2026-11-30).
+ *
+ * Sarvam puts them in `output_agent_variables`; `final_agent_variables` is read as well, since
+ * which of the two carries them is not documented. The first of `keys` that holds text wins.
+ * UNTRUSTED: a model wrote it from the conversation, so only a string is taken, its whitespace
+ * collapsed and its length bounded, and anything else is treated as absent.
+ */
+const outputText = (
+  body: {
+    readonly output_agent_variables?: Record<string, unknown> | null | undefined;
+    readonly final_agent_variables?: Record<string, unknown> | null | undefined;
+  },
+  keys: readonly string[],
+  max: number,
+): string | null => {
+  for (const source of [body.output_agent_variables, body.final_agent_variables]) {
+    for (const key of keys) {
+      const value = source?.[key];
+      if (typeof value === 'string') {
+        const text = value.replace(/\s+/g, ' ').trim().slice(0, max);
+        if (text !== '') {
+          return text;
+        }
+      }
+    }
+  }
+  return null;
+};
+
 /** An instant Sarvam sent as a string, or null. Never a wrong date: unparseable is null. */
 const instant = (value: string | undefined): Date | null => {
   if (value === undefined || value.trim() === '') {
@@ -257,6 +290,10 @@ const parseWebhook = (raw: unknown): CallEvent => {
       claimedClinicId: typeof claimed === 'string' ? claimed : null,
     },
     transcript: turns(body.interaction_transcript),
+    outputs: {
+      summary: outputText(body, ['call_summary'], OUTPUT_LIMITS.summary),
+      callerName: outputText(body, ['user_name', 'caller_name'], OUTPUT_LIMITS.name),
+    },
   };
 };
 

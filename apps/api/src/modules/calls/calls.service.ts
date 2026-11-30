@@ -54,6 +54,12 @@ export type CallView = {
   readonly appointmentId: string | null;
   readonly hasRecording: boolean;
   readonly verification: 'UNCHECKED' | 'VERIFIED' | 'NOT_FOUND';
+  /**
+   * Sarvam's summary of the call and the name the caller gave, from the agent's output
+   * variables (2026-11-30). PHI, so null for a platform role, as the numbers are.
+   */
+  readonly summary: string | null;
+  readonly callerName: string | null;
   readonly createdAt: string;
 };
 
@@ -78,6 +84,8 @@ const toView = (row: repository.CallRow): CallView => ({
   // Whether Sarvam's own records hold the call (D-006, after the fact). Independent of the
   // recording: a clinic that does not record has real calls with no audio.
   verification: row.verification,
+  summary: row.summary,
+  callerName: row.callerName,
   createdAt: row.createdAt.toISOString(),
 });
 
@@ -87,6 +95,8 @@ const toMetadataView = (view: CallView): CallView => ({
   fromE164: null,
   toE164: null,
   patient: null,
+  summary: null,
+  callerName: null,
 });
 
 /**

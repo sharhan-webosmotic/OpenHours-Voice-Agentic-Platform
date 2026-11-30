@@ -15,6 +15,7 @@ import { useCallQuery } from './api';
 import { CallRecording } from './CallRecording';
 import {
   callerLabel,
+  saidOnTheCall,
   directionLabel,
   durationLabel,
   outcomeBadge,
@@ -168,14 +169,36 @@ export const CallDetail = ({
               <strong className="font-semibold text-default text-sm">Conversation summary</strong>
               <Badge kind={statusBadge(call.status)}>{statusLabel(call.status)}</Badge>
             </div>
-            <p className="m-0 text-muted text-xs leading-relaxed">
-              {/*
-               * Not a summary, and not an empty box pretending to be one. The prototype's own
-               * banner admits its summaries are fictional; this says what exists instead.
-               */}
-              No summary is generated for a call. The transcript below is what was said, as the
-              provider recorded it.
-            </p>
+            {call.summary === null ? (
+              <p className="m-0 text-muted text-xs leading-relaxed">
+                {/*
+                 * Not a summary, and not an empty box pretending to be one: a call from before
+                 * the agent had the variable, or one it returned nothing for.
+                 */}
+                No summary came back for this call. The transcript beside it is what was said, as
+                the provider recorded it.
+              </p>
+            ) : (
+              <>
+                <p className="m-0 whitespace-pre-line text-default text-sm leading-relaxed">
+                  {call.summary}
+                </p>
+                {/*
+                 * SAID WHERE IT CAME FROM (2026-11-30): Sarvam's model wrote it after the call,
+                 * so it is a pointer to the transcript, never a clinical record.
+                 */}
+                <p className="m-0 text-subtle text-xs">
+                  Written by the AI receptionist after the call. Check the transcript before acting
+                  on it.
+                </p>
+              </>
+            )}
+            {saidOnTheCall(call) && (
+              <p className="m-0 text-muted text-xs">
+                Name said on the call: <strong className="font-semibold">{call.callerName}</strong>.
+                It is not linked to a patient record.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col">

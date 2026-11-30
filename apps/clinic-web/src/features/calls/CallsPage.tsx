@@ -23,6 +23,7 @@ import { CallDetail } from './CallDetail';
 import { PillSelect } from '../../components/ui/PillSelect';
 import {
   callerLabel,
+  saidOnTheCall,
   directionLabel,
   durationLabel,
   outcomeBadge,
@@ -318,11 +319,13 @@ export const CallsPage = () => {
                         <span className="truncate font-semibold text-default">
                           {callerLabel(call)}
                         </span>
-                        {call.patient !== null && call.fromE164 !== null && (
-                          <small className="text-muted text-xs tabular-nums">
-                            {formatPhone(call.fromE164)}
-                          </small>
-                        )}
+                        {(call.patient !== null || saidOnTheCall(call)) &&
+                          call.fromE164 !== null && (
+                            <small className="text-muted text-xs tabular-nums">
+                              {formatPhone(call.fromE164)}
+                              {saidOnTheCall(call) && ' · name said on the call'}
+                            </small>
+                          )}
                       </span>
                     </span>
                   </Cell>
