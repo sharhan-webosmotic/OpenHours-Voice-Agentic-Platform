@@ -103,8 +103,19 @@ export const resetBookableCursor = (): void => {
  * pair. Derived from the same counter, so a voice recipe and an HTTP recipe in one file
  * cannot be handed the same slot.
  */
-export const nextBookableLocal = (now?: Date): { readonly date: string; readonly time: string } => {
-  const parts = zonedParts(new Date(nextBookableStart(now)), TIME_ZONE);
+export const nextBookableLocal = (now?: Date): { readonly date: string; readonly time: string } =>
+  bookableLocal(cursor++, now);
+
+/**
+ * `bookableStart` as the clinic's day and time, for a test on a clinic of its own: it books
+ * against a different doctor, so it needs no share of the file's counter, and taking one would
+ * move every later test's slot.
+ */
+export const bookableLocal = (
+  index: number,
+  now?: Date,
+): { readonly date: string; readonly time: string } => {
+  const parts = zonedParts(new Date(bookableStart(index, now)), TIME_ZONE);
 
   return { date: parts.day, time: formatMinuteOfDay(parts.minuteOfDay) };
 };

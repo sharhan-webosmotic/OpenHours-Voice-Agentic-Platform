@@ -352,45 +352,6 @@ export const changeStatus = async (
     })
   ).count;
 
-/**
- * Whether an error is the no-overlap exclusion constraint refusing a double booking.
- *
- * HERE RATHER THAN IN THE SERVICE because recognising it means knowing the driver's error
- * shape, which apps/api/CLAUDE.md keeps inside the repository.
- *
- * SEVERAL PLACES ARE CHECKED ON PURPOSE. Prisma maps unique violations to `P2002` and does
- * not map exclusion violations at all, so a `23P01` arrives as an unmapped known-request
- * error, as an unknown-request error, or wrapped with the SQLSTATE only in the message,
- * depending on the driver path. Matching one of those shapes and missing the others would
- * turn a double booking into a 500, which is exactly the outcome the feature brief forbids.
- */
-export const isSlotTakenError = (error: unknown): boolean => {
-  if (typeof error !== 'object' || error === null) {
-    return false;
-  }
-
-  const candidate = error as {
-    readonly code?: unknown;
-    readonly message?: unknown;
-    readonly meta?: { readonly code?: unknown; readonly message?: unknown };
-    readonly cause?: unknown;
-  };
-
-  if (candidate.code === '23P01' || candidate.meta?.code === '23P01') {
-    return true;
-  }
-
-  const text = [candidate.message, candidate.meta?.message]
-    .filter((value): value is string => typeof value === 'string')
-    .join(' ');
-
-  if (text.includes('23P01') || text.includes('appointments_no_overlap')) {
-    return true;
-  }
-
-  return candidate.cause === undefined ? false : isSlotTakenError(candidate.cause);
-};
-
 // ─── What the slot engine needs loaded ──────────────────────────────────────────
 
 export type SlotInputs = {

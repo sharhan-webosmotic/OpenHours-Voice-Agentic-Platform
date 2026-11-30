@@ -242,73 +242,57 @@ describe('booking an appointment', () => {
     ).not.toContain(startAt);
   }, 120_000);
 
-  it('refuses a time outside the clinic hours with a reason a person can read', async () => {
+  /**
+   * THE DESK MAY BOOK ANY TIME (D-026, 2026-11-30). A walk-in seen now, at a minute off the
+   * grid, or a patient seen in an emergency and recorded afterwards. What keeps a slot within
+   * its patients per slot is the voice agent's path, proved in voice-tools.test.ts.
+   */
+  it('books a walk-in at a minute off the grid, as the desk', async () => {
     const token = await tokenFor(ownerEmail);
-    // 03:00 Kolkata on the same Monday: the clinic opens at 09:00.
-    const startAt = nextBookableStart();
-    const midnightish = `${startAt.slice(0, 10)}T20:00:00.000Z`;
+    const onGrid = new Date(nextBookableStart());
+    const offGrid = new Date(onGrid.getTime() + 60_000).toISOString();
 
-    const response = await request(app)
-      .post('/api/v1/appointments')
-      .set('Authorization', `Bearer ${token}`)
-      .send({
-        patientId: clinic.ids.patients,
-        doctorId: clinic.ids.doctors,
-        serviceId: clinic.ids.services,
-        startAt: midnightish,
-      });
+    const response = await book(token, { startAt: offGrid });
+
+    expect(response.status).toBe(201);
+    expect((response.body as Booking).startAt).toBe(offGrid);
+  }, 120_000);
+
+  it('books outside the clinic hours, as the desk', async () => {
+    const token = await tokenFor(ownerEmail);
+    // 01:30 Kolkata on a working day: the clinic opens at 09:00.
+    const lateNight = `${nextBookableStart().slice(0, 10)}T20:00:00.000Z`;
+
+    expect((await book(token, { startAt: lateNight })).status).toBe(201);
+  }, 120_000);
+
+  it('records a visit at a time already past, on an earlier date', async () => {
+    const token = await tokenFor(ownerEmail);
+    const lastMonth = new Date(Date.now() - 30 * 24 * 60 * 60_000);
+    lastMonth.setUTCHours(5, 7, 0, 0);
+
+    const response = await book(token, { startAt: lastMonth.toISOString() });
+
+    expect(response.status).toBe(201);
+  }, 120_000);
+
+  it('lets the desk add patients to a full slot, all at once, and never answers 500', async () => {
+    const token = await tokenFor(ownerEmail);
+    const startAt = nextBookableStart();
+
+    const results = await Promise.all(Array.from({ length: 3 }, () => book(token, { startAt })));
+
+    expect(results.map((result) => result.status)).toEqual([201, 201, 201]);
+  }, 120_000);
+
+  it('refuses a desk booking further ahead than anything may be booked', async () => {
+    const token = await tokenFor(ownerEmail);
+    const tooFar = new Date(Date.now() + 400 * 24 * 60 * 60_000).toISOString();
+
+    const response = await book(token, { startAt: tooFar });
 
     expect(response.status).toBe(409);
-    // The message is read out by the voice agent in M3, so it says what is wrong in words.
-    expect(problemBody(response).detail).toMatch(/available|closed|opening/i);
-  }, 120_000);
-
-  /**
-   * THE CONCURRENCY TEST THE FEATURE BRIEF ASKS FOR.
-   *
-   * Two bookings for one slot, sent together. One must win, the other must be told the slot
-   * was taken, and NEITHER may produce a 500. The engine's check cannot deliver this on its
-   * own: both requests read the slot as free before either wrote, which is precisely why the
-   * `appointments_no_overlap` exclusion constraint exists and why the service recognises its
-   * SQLSTATE rather than letting it surface as an unhandled driver error.
-   */
-  it('lets exactly one of two simultaneous bookings win, and never answers 500', async () => {
-    const token = await tokenFor(ownerEmail);
-    const startAt = nextBookableStart();
-
-    const [first, second] = await Promise.all([book(token, { startAt }), book(token, { startAt })]);
-
-    const statuses = [first.status, second.status].toSorted((a, b) => a - b);
-
-    expect(statuses).toEqual([201, 409]);
-    expect(statuses).not.toContain(500);
-
-    /**
-     * EITHER REFUSAL IS CORRECT, and the test says which two it will accept rather than
-     * pinning the one it happened to see.
-     *
-     * If the second request's slot check runs after the first has committed, the engine
-     * refuses it: "that time is no longer available". If the two interleave past the check,
-     * the exclusion constraint refuses the insert and the service says "that time was just
-     * taken". Both are a 409 with a sentence a receptionist can act on, and which one a given
-     * run produces is a matter of commit timing. What must never happen is a 500, and that is
-     * asserted above.
-     */
-    const loser = first.status === 409 ? first : second;
-    expect((loser.body as { detail?: string }).detail).toMatch(/just taken|no longer available/);
-  }, 120_000);
-
-  it('survives five simultaneous bookings for one slot with one winner', async () => {
-    // Five rather than two, because a two-way race can be won by luck in a connection pool
-    // while a wider one exercises the constraint repeatedly within one transaction window.
-    const token = await tokenFor(ownerEmail);
-    const startAt = nextBookableStart();
-
-    const results = await Promise.all(Array.from({ length: 5 }, () => book(token, { startAt })));
-
-    expect(results.filter((result) => result.status === 201)).toHaveLength(1);
-    expect(results.filter((result) => result.status === 409)).toHaveLength(4);
-    expect(results.filter((result) => result.status >= 500)).toHaveLength(0);
+    expect((response.body as { detail?: string }).detail).toMatch(/further ahead|too far/i);
   }, 120_000);
 
   it('returns the original booking when an Idempotency-Key is replayed', async () => {

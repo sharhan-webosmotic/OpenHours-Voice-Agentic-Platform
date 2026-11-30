@@ -759,3 +759,53 @@ the named record's bookings, was declined because it fails exactly the way the "
 with nothing booked, or an `appointmentId` that is not one of its bookings, is answered with a
 call back. An `appointmentId` that is not a uuid is treated as absent, since the model only
 ever invents one. The prompt that sends `currentDate` is v7.
+
+## D-026 Patients per slot is enforced by the server, and the desk may book any time
+
+Decided 2026-11-30 with the clinic, for the pilot. Supersedes the database's no-overlap rule
+(`appointments_no_overlap`) and the cap of one patient per slot (Feature 3 review, I5).
+
+**What:**
+
+- **Patients per slot works, up to 10.** A doctor may hold as many live appointments (SCHEDULED
+  or CONFIRMED) overlapping one time as the clinic's `max_per_slot` allows, 1 when it is not
+  set. The slot engine offers a time while fewer than that overlap it, so the voice agent and
+  the desk's slot list both follow it.
+- **The desk may book any time.** A booking made from the dashboard (source DASHBOARD) may start
+  at any minute, off the slot grid, in the past on any date, and over a full slot. This is how
+  the clinic records a walk-in seen now, or a patient already seen in an emergency. Nothing
+  marks these apart: the source already says AI or desk.
+- **The voice agent is unchanged in kind.** It books only times the slot engine offers: on the
+  grid, in the future, within the notice and advance limits, and within patients per slot.
+
+**Why:** a clinic sees walk-ins and emergencies, and a doctor may see several patients in one
+slot. The no-overlap rule could only say "one at a time", so it refused the second patient a
+clinic set "two per slot" for, and it refused a walk-in at 1:16 because of a 1:30 booking.
+
+**How double booking stays safe without the constraint:** an exclusion constraint can express
+only a capacity of one. It is replaced by a check inside the booking transaction:
+
+1. The transaction takes a lock on the doctor (`pg_advisory_xact_lock`, keyed on the doctor's
+   id), so two bookings for one doctor are decided one after the other, never both against the
+   same count. It is released when the transaction ends.
+2. It counts the live appointments for that doctor overlapping the new one's time, with the
+   same `[)` rule as before, so 09:00 to 09:30 and 09:30 to 10:00 still do not collide.
+3. A voice-agent booking is refused when the count has reached patients per slot. A desk
+   booking is not counted against it.
+
+The same applies to a reschedule, whose new time is checked the same way. A test runs ten
+concurrent agent bookings into a slot with room for four and requires exactly four.
+
+**The migration, and the rule it bends:** the constraint is dropped by a new hand-written file,
+`prisma/sql/005_appointments_capacity.sql` (`001` is applied and is not edited). Dropping is not
+additive, which the database rules ask for. It is accepted here because the code that relies on
+the constraint and the code that replaces it ship together, the pilot runs one API instance (D-020), so
+there is no window where old code runs without the constraint, and the advisory lock is in
+place before the constraint goes. Like every migration it is reviewed by a second person.
+
+**Unchanged:**
+
+- Cancelling a booking still frees its place.
+- An idempotency key still makes a retried booking one booking (project rule 8).
+- A doctor's working hours and time off still bound what the slot engine offers. The desk may
+  book outside them only by choosing a time directly.

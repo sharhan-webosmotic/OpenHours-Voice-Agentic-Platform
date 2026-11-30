@@ -328,10 +328,11 @@ describe('bookingPolicySchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('accepts one appointment per slot and refuses overbooking until it exists', () => {
-    // The database allows one live appointment per doctor at a time (review I5).
+  it('accepts from one to ten patients per slot, and refuses more (D-026)', () => {
     expect(bookingPolicySchema.safeParse({ ...base, maxPerSlot: 1 }).success).toBe(true);
-    expect(bookingPolicySchema.safeParse({ ...base, maxPerSlot: 2 }).success).toBe(false);
+    expect(bookingPolicySchema.safeParse({ ...base, maxPerSlot: 10 }).success).toBe(true);
+    expect(bookingPolicySchema.safeParse({ ...base, maxPerSlot: 11 }).success).toBe(false);
+    expect(bookingPolicySchema.safeParse({ ...base, maxPerSlot: 0 }).success).toBe(false);
   });
 });
 

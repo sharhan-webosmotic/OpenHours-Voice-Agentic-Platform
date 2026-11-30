@@ -6,7 +6,7 @@ import { logger } from '../src/common/logger.js';
 import { jsonBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, mintToolSecret, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
-import { markHoursCollected, nextBookableLocal } from './support/clinic-schedule.js';
+import { bookableLocal, markHoursCollected, nextBookableLocal } from './support/clinic-schedule.js';
 import { clinicDayOf } from '@clinicai/shared';
 import { spokenDay, spokenTime } from '../src/voice/spoken-day.js';
 
@@ -1034,27 +1034,109 @@ describe('the audit trail names the agent, since the actor column cannot', () =>
  * second patient a time and then said it had just been taken. The stored value is written
  * straight to the table here, because the settings form can no longer save it.
  */
-describe('a clinic with more than one per slot stored', () => {
-  it('is never offered a time the database will refuse', async () => {
-    await asPlatform(ownerClient(), (tx) =>
-      tx.clinicBookingPolicy.update({
-        where: { organisationId: other.organisationId },
-        data: { maxPerSlot: 2 },
+/**
+ * PATIENTS PER SLOT ON A CALL (D-026, 2026-11-30). The agent books a time while fewer than the
+ * clinic's patients per slot hold it, and the per-doctor lock keeps a race inside that number.
+ * A clinic of its own, so the setting reaches no other test.
+ */
+describe('patients per slot on a call (D-026)', () => {
+  let roomy: OrganisationGraph;
+  let roomySecret: string;
+
+  beforeAll(async () => {
+    await asPlatform(ownerClient(), async (tx) => {
+      roomy = await createOrganisationGraph(tx, 'VoiceCapacity');
+      await markHoursCollected(tx, roomy.organisationId);
+      roomySecret = await mintToolSecret(tx, roomy.organisationId);
+      await tx.clinicBookingPolicy.update({
+        where: { organisationId: roomy.organisationId },
+        data: { maxPerSlot: 4 },
+      });
+    });
+  }, 120_000);
+
+  const offeredTimes = async (date: string): Promise<readonly string[]> => {
+    const offered = envelopeOf(await tool('check-availability', roomySecret).send({ date }));
+    return ((offered.data?.['slots'] ?? []) as readonly { readonly label: string }[]).map(
+      (slot) => slot.label,
+    );
+  };
+
+  it('offers a time until its four places are booked, then not', async () => {
+    const when = bookableLocal(0);
+
+    for (const index of [1, 2, 3]) {
+      const booked = envelopeOf(
+        await tool('book', roomySecret).send({
+          callerNumber: `+9198124001${String(10 + index)}`,
+          fullName: `Sharing Caller ${String(index)}`,
+          ...when,
+        }),
+      );
+      expect(booked.ok).toBe(true);
+    }
+    expect(await offeredTimes(when.date)).toContain(when.time);
+
+    const fourth = envelopeOf(
+      await tool('book', roomySecret).send({
+        callerNumber: '+919812400120',
+        fullName: 'Sharing Caller 4',
+        ...when,
+      }),
+    );
+    expect(fourth.ok).toBe(true);
+    expect(await offeredTimes(when.date)).not.toContain(when.time);
+  });
+
+  it('ten new callers at once into four places: four booked, six told, four records', async () => {
+    const when = bookableLocal(1);
+    const lines = Array.from({ length: 10 }, (_, index) => `+9198124002${String(10 + index)}`);
+
+    const responses = await Promise.all(
+      lines.map((line, index) =>
+        tool('book', roomySecret).send({
+          callerNumber: line,
+          fullName: `Crowding Caller ${String(index)}`,
+          ...when,
+        }),
+      ),
+    );
+
+    const rows = await asPlatform(ownerClient(), async (tx) => ({
+      patients: await tx.patient.count({
+        where: { organisationId: roomy.organisationId, phone: { in: lines } },
+      }),
+      appointments: await tx.appointment.count({
+        where: { organisationId: roomy.organisationId, patient: { phone: { in: lines } } },
+      }),
+    }));
+
+    expect({
+      statuses: [...new Set(responses.map((response) => response.status))],
+      booked: responses.filter((response) => envelopeOf(response).ok).length,
+      ...rows,
+    }).toEqual({ statuses: [200], booked: 4, patients: 4, appointments: 4 });
+  });
+
+  it('a caller retried ten times into a roomy slot is still one booking', async () => {
+    const when = bookableLocal(2);
+    const line = '+919812400399';
+
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        tool('book', roomySecret).send({ callerNumber: line, fullName: 'Retried Roomy', ...when }),
+      ),
+    );
+
+    const appointments = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.count({
+        where: { organisationId: roomy.organisationId, patient: { phone: line } },
       }),
     );
 
-    const when = nextBookableLocal();
-    const booked = envelopeOf(
-      await tool('book', otherSecret).send({ callerNumber: other.patientPhone, ...when }),
-    );
-    expect(booked.ok).toBe(true);
-
-    const offered = envelopeOf(
-      await tool('check-availability', otherSecret).send({ date: when.date }),
-    );
-    const slots = (offered.data?.['slots'] ?? []) as readonly { readonly label: string }[];
-
-    expect(slots.map((slot) => slot.label)).not.toContain(when.time);
+    // Room for four does not make four copies of one request into four bookings.
+    expect(responses.every((response) => envelopeOf(response).ok)).toBe(true);
+    expect(appointments).toBe(1);
   });
 });
 

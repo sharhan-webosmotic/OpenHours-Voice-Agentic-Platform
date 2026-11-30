@@ -612,18 +612,24 @@ describe('the operations that need special handling', () => {
     };
 
     /**
-     * ALL OF `src`, not only the modules, with an allowlist of the two places raw SQL is
-     * legitimate and neither of which reads a tenant table:
+     * ALL OF `src`, not only the modules, with an allowlist of the three places raw SQL is
+     * legitimate and none of which reads a tenant table:
      *
      *   db/tenant-client.ts   the `set_config` statements that ESTABLISH a scope. They
      *                         cannot go through the extension, because they are what the
      *                         extension's injection is checked against.
      *   health/              `SELECT 1`, which touches no table at all.
+     *   db/advisory-lock.ts  the per-doctor booking lock (D-026), a lock on a hashed key.
      *
      * Scanning only the modules would have missed a repository added under `src/voice/` or
      * `src/jobs/`, both of which are coming, and both of which will read tenant tables.
      */
-    const ALLOWED = new Set(['src/db/tenant-client.ts', 'src/health/health.repository.ts']);
+    const ALLOWED = new Set([
+      'src/db/tenant-client.ts',
+      'src/health/health.repository.ts',
+      // D-026: `pg_advisory_xact_lock`, a lock on a hashed key. It reads and writes no table.
+      'src/db/advisory-lock.ts',
+    ]);
 
     await walk(path.join(process.cwd(), 'src'));
 

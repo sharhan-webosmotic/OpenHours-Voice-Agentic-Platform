@@ -276,7 +276,7 @@ describe('bookableSlots, existing appointments', () => {
 
   it('allows a back-to-back booking when there is no buffer', () => {
     // 09:00-09:30 taken, so 09:30 is still free: the end instant is exclusive, which is
-    // the same rule the appointments_no_overlap constraint uses.
+    // the same rule the booking transaction's count uses (D-026).
     const result = bookableSlots(
       input({
         appointments: [
@@ -349,49 +349,55 @@ describe('bookableSlots, existing appointments', () => {
     expect(labels(doctorOverride).filter((label) => label < '11:15')).toEqual(['09:00', '11:00']);
   });
 
-  it('does not offer a taken start even when the stored policy asks for two per slot', () => {
-    /**
-     * The database allows one live appointment per doctor at a time, so a second patient at
-     * 09:00 would be offered the time and then refused it (review I5). A clinic that saved
-     * "two per slot" before the cap existed still has 2 stored, which is why the engine
-     * clamps rather than relying on the settings form alone.
-     */
-    const taken = {
+  it('offers a taken start while patients per slot has room, and not once it is full (D-026)', () => {
+    const at0900 = {
+      startAt: new Date('2026-11-02T03:30:00.000Z'),
+      endAt: new Date('2026-11-02T04:00:00.000Z'),
+    };
+    const withTwo = (taken: number) =>
+      bookableSlots(
+        input({
+          policy: { ...input().policy, maxPerSlot: 2 },
+          appointments: Array.from({ length: taken }, () => at0900),
+        }),
+      );
+
+    expect(labels(withTwo(1))).toContain('09:00');
+    expect(labels(withTwo(2))).not.toContain('09:00');
+  });
+
+  it('never offers more than ten per slot, whatever is stored', () => {
+    const at0900 = {
       startAt: new Date('2026-11-02T03:30:00.000Z'),
       endAt: new Date('2026-11-02T04:00:00.000Z'),
     };
 
-    const storedTwo = bookableSlots(
-      input({ policy: { ...input().policy, maxPerSlot: 2 }, appointments: [taken] }),
-    );
-    const storedTen = bookableSlots(
-      input({ policy: { ...input().policy, maxPerSlot: 10 }, appointments: [taken] }),
-    );
-
-    expect(labels(storedTwo)).toEqual(FULL_DAY.filter((label) => label !== '09:00'));
-    expect(labels(storedTen)).not.toContain('09:00');
-  });
-
-  it('does not let an overlapping appointment from elsewhere use up the allowance', () => {
-    /**
-     * `maxPerSlot: 2` and a 45-minute appointment at 09:15 that runs over 09:30. The 09:30
-     * slot is NOT offered: the clinic overbooks by taking two patients at the same time,
-     * not by stacking appointments that happen to overlap, and the exclusion constraint
-     * would refuse this write anyway.
-     */
     const result = bookableSlots(
       input({
-        policy: { ...input().policy, maxPerSlot: 2 },
-        appointments: [
-          {
-            startAt: new Date('2026-11-02T03:45:00.000Z'),
-            endAt: new Date('2026-11-02T04:30:00.000Z'),
-          },
-        ],
+        policy: { ...input().policy, maxPerSlot: 50 },
+        appointments: Array.from({ length: 10 }, () => at0900),
       }),
     );
 
-    expect(labels(result)).not.toContain('09:30');
+    expect(labels(result)).not.toContain('09:00');
+  });
+
+  it('counts an appointment overlapping from elsewhere against the allowance (D-026)', () => {
+    /**
+     * A 45-minute appointment at 09:15 runs over the 09:30 slot. It takes one of that slot's
+     * places: with two per slot one is left, and with one per slot none is.
+     */
+    const overlapping = {
+      startAt: new Date('2026-11-02T03:45:00.000Z'),
+      endAt: new Date('2026-11-02T04:30:00.000Z'),
+    };
+    const withCapacity = (maxPerSlot: number) =>
+      bookableSlots(
+        input({ policy: { ...input().policy, maxPerSlot }, appointments: [overlapping] }),
+      );
+
+    expect(labels(withCapacity(2))).toContain('09:30');
+    expect(labels(withCapacity(1))).not.toContain('09:30');
   });
 
   it('reports a fully booked day rather than an empty list with no reason', () => {

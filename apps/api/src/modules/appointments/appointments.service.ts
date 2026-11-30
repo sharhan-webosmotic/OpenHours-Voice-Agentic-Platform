@@ -27,29 +27,34 @@ import {
   shouldMask,
   type Principal,
 } from '../../common/permissions.js';
+import { lockDoctorTimeline } from '../../db/advisory-lock.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
 import { record, recordRead } from '../audit/audit.service.js';
-import { bookableSlots, type Slot } from '../availability/availability.engine.js';
+import {
+  bookableSlots,
+  MAXIMUM_ADVANCE_DAYS_CEILING,
+  type Slot,
+} from '../availability/availability.engine.js';
 import { findDoctorIdForUser } from '../patients/patients.repository.js';
 import * as repository from './appointments.repository.js';
 
 /**
  * Appointments: booking, rescheduling, cancelling, and the status machine.
  *
- * ─── THE DATABASE IS WHAT MAKES DOUBLE BOOKING IMPOSSIBLE, NOT THIS FILE ────────
+ * ─── A LOCK AND A COUNT DECIDE A PLACE, AND WHO IS BOOKING DECIDES THE RULES ─────
  *
- * The slot engine is consulted before a write, and it is NOT the control. Two bookings for
- * one slot arriving together both see the slot free, because both read before either wrote:
- * no amount of checking first can fix that, which is why `appointments_no_overlap`, a GiST
- * exclusion constraint over `(doctor_id, tstzrange(start_at, end_at))` where the status
- * still holds the slot, is the thing that decides. This file's job is to turn the
- * constraint's refusal into a 409 that says "that time was just taken" instead of the 500 an
- * unrecognised driver error would produce.
+ * D-026 (2026-11-30). A doctor may see up to "patients per slot" at once, and the desk may book
+ * any time. Two bookings for one doctor arriving together would both count the same free
+ * places before either wrote, so every booking and reschedule first takes the doctor's
+ * transaction lock (`lockDoctorTimeline`): the second waits for the first, then counts what it
+ * wrote. That lock replaced the `appointments_no_overlap` exclusion constraint, which could
+ * only ever say "one at a time".
  *
- * The engine check is still worth running first, because it is what produces a USEFUL
- * refusal: outside opening hours, the doctor is not working, the notice period, the
- * maximum advance. Those are things the constraint knows nothing about.
+ *   the voice agent  only a time the slot engine offers: on the grid, in the future, inside
+ *                    the notice and advance limits, and with a place left in the slot
+ *   the desk         any minute, any date past or future, a full slot included: a walk-in
+ *                    seen now, or a patient already seen in an emergency
  *
  * ─── WHY THE STATUS CHANGE IS A COMPARE-AND-SET ─────────────────────────────────
  *
@@ -364,6 +369,73 @@ const assertSlotIsOfferable = async (
   return { endAt: offered.endAt, timeZone, priceMinor: inputs.service.priceMinor };
 };
 
+/**
+ * Where the desk places an appointment (D-026): any minute, past or future, over a full slot.
+ * The doctor and the service must still be the clinic's, and the date must not be further ahead
+ * than anything may be booked.
+ */
+const placeByDesk = async (
+  db: TenantDb,
+  organisationId: string,
+  input: {
+    readonly doctorId: string;
+    readonly serviceId: string;
+    readonly startAt: Date;
+    readonly now: Date;
+  },
+): Promise<{ readonly endAt: Date; readonly priceMinor: number | null }> => {
+  const inputs = await repository.slotInputs(db, organisationId, input.doctorId, input.serviceId);
+
+  if (inputs.service === null) {
+    throw new NotFoundError(
+      `service ${input.serviceId} not reachable`,
+      'That service was not found.',
+    );
+  }
+  if (inputs.doctor === null) {
+    throw new NotFoundError(`doctor ${input.doctorId} not reachable`, 'That doctor was not found.');
+  }
+
+  const latest = input.now.getTime() + MAXIMUM_ADVANCE_DAYS_CEILING * 24 * 60 * 60_000;
+
+  if (input.startAt.getTime() > latest) {
+    throw new SlotUnavailableError(
+      `desk booking at ${input.startAt.toISOString()} is beyond the ceiling`,
+      SLOT_REFUSALS.BEYOND_MAXIMUM_ADVANCE ?? 'That date is too far ahead.',
+    );
+  }
+
+  return {
+    endAt: new Date(input.startAt.getTime() + inputs.service.durationMinutes * 60_000),
+    priceMinor: inputs.service.priceMinor,
+  };
+};
+
+/**
+ * Locks the doctor, then places the appointment by the rules of whoever is booking (D-026).
+ *
+ * The lock comes FIRST, before anything is read, so the count the slot engine makes is of
+ * every booking already committed for this doctor and of none still in flight.
+ */
+const placeAppointment = async (
+  db: TenantDb,
+  organisationId: string,
+  input: {
+    readonly by: 'DESK' | 'AGENT';
+    readonly doctorId: string;
+    readonly serviceId: string;
+    readonly startAt: Date;
+    readonly excludeAppointmentId?: string;
+    readonly now: Date;
+  },
+): Promise<{ readonly endAt: Date; readonly priceMinor: number | null }> => {
+  await lockDoctorTimeline(db, organisationId, input.doctorId);
+
+  return input.by === 'DESK'
+    ? placeByDesk(db, organisationId, input)
+    : assertSlotIsOfferable(db, organisationId, input);
+};
+
 const SLOT_REFUSALS: Readonly<Record<string, string>> = {
   HOURS_NOT_COLLECTED: "This clinic's opening hours have not been recorded yet.",
   DAY_IN_THE_PAST: 'That date has already passed.',
@@ -386,8 +458,8 @@ export type BookingResult = {
  *
  * Exported for the voice agent's booking of a NEW caller, whose patient record must be created
  * in the same transaction so that a refused booking takes the record with it (Feature 3
- * review, I4). A slot taken concurrently raises the exclusion constraint, which aborts the
- * whole transaction, so nothing written before it in that transaction survives.
+ * review, I4). A refused time throws, which aborts the whole transaction, so nothing written
+ * before it in that transaction survives.
  */
 export const bookWithin = async (
   db: TenantDb,
@@ -445,63 +517,45 @@ export const bookWithin = async (
     );
   }
 
-  const { endAt, priceMinor } = await assertSlotIsOfferable(db, organisationId, {
+  const { endAt, priceMinor } = await placeAppointment(db, organisationId, {
+    by: options.source === 'DASHBOARD' ? 'DESK' : 'AGENT',
     doctorId: input.doctorId,
     serviceId: input.serviceId,
     startAt,
     now,
   });
 
-  try {
-    const appointmentId = await repository.create(db, organisationId, {
-      patientId: input.patientId,
-      doctorId: input.doctorId,
-      serviceId: input.serviceId,
-      startAt,
-      endAt,
-      status: 'SCHEDULED',
+  const appointmentId = await repository.create(db, organisationId, {
+    patientId: input.patientId,
+    doctorId: input.doctorId,
+    serviceId: input.serviceId,
+    startAt,
+    endAt,
+    status: 'SCHEDULED',
+    source: options.source,
+    ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+    notes: input.notes ?? null,
+    priceMinor,
+  });
+
+  await record(db, {
+    action: 'appointment.created',
+    entityType: 'appointment',
+    entityId: appointmentId,
+    // WHETHER a note was written, never the note: it is patient data (rule 5).
+    metadata: {
       source: options.source,
-      ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
-      notes: input.notes ?? null,
-      priceMinor,
-    });
+      doctorId: input.doctorId,
+      hasNotes: (input.notes ?? null) !== null,
+    },
+  });
 
-    await record(db, {
-      action: 'appointment.created',
-      entityType: 'appointment',
-      entityId: appointmentId,
-      // WHETHER a note was written, never the note: it is patient data (rule 5).
-      metadata: {
-        source: options.source,
-        doctorId: input.doctorId,
-        hasNotes: (input.notes ?? null) !== null,
-      },
-    });
-
-    return {
-      appointmentId,
-      startAt: startAt.toISOString(),
-      endAt: endAt.toISOString(),
-      replayed: false,
-    };
-  } catch (error) {
-    if (repository.isSlotTakenError(error)) {
-      /**
-       * THE RACE THIS EXISTS FOR, and the only correct answer to it.
-       *
-       * Another booking for the same doctor and the same range committed between the
-       * engine's check and this insert. The constraint refused it, which is the system
-       * working: the alternative, a check that was somehow trusted, is a clinic with two
-       * patients in one chair.
-       */
-      throw new SlotUnavailableError(
-        `slot ${startAt.toISOString()} was taken concurrently for doctor ${input.doctorId}`,
-        'That time was just taken by another booking. Please choose another.',
-      );
-    }
-
-    throw error;
-  }
+  return {
+    appointmentId,
+    startAt: startAt.toISOString(),
+    endAt: endAt.toISOString(),
+    replayed: false,
+  };
 };
 
 const rescheduleWithin = async (
@@ -544,7 +598,9 @@ const rescheduleWithin = async (
 
   const startAt = new Date(input.startAt);
 
-  const offerable = await assertSlotIsOfferable(db, organisationId, {
+  const offerable = await placeAppointment(db, organisationId, {
+    // The voice agent names itself; every other mover is the desk (D-026).
+    by: actorSource === 'VOICE_AGENT' ? 'AGENT' : 'DESK',
     doctorId,
     serviceId,
     startAt,
@@ -564,86 +620,75 @@ const rescheduleWithin = async (
    * Both writes are in one transaction, so there is never a moment with two live rows for
    * one slot, nor one with neither.
    */
-  try {
-    const newId = await db.$transaction(async (tx) => {
-      const cancelled = await repository.changeStatus(
-        tx,
-        organisationId,
-        appointmentId,
-        existing.status,
-        'CANCELLED',
-        {
-          cancelledAt: now,
-          reason: input.reason ?? 'Rescheduled',
-        },
-      );
-
-      if (cancelled === 0) {
-        throw new ConflictError(
-          `appointment ${appointmentId} changed status during the reschedule`,
-          'That appointment was changed by someone else. Reload and try again.',
-        );
-      }
-
-      return repository.create(tx, organisationId, {
-        patientId: existing.patientId,
-        doctorId,
-        serviceId,
-        startAt,
-        endAt: offerable.endAt,
-        status: existing.status,
-        source: existing.source,
-        rescheduledFromId: appointmentId,
-        /**
-         * The note travels with the appointment. A reschedule makes a NEW row, and a note
-         * that stayed on the cancelled one would vanish from every screen that shows the
-         * appointment, lost without anybody deleting it.
-         */
-        notes: existing.notes,
-        /**
-         * A move keeps the price it was booked at: it is the same visit at another time. A
-         * change of SERVICE is a different visit, so it takes that service's price now.
-         */
-        priceMinor: serviceId === existing.serviceId ? existing.priceMinor : offerable.priceMinor,
-      });
-    });
-
-    await record(db, {
-      action: 'appointment.rescheduled',
-      entityType: 'appointment',
-      entityId: newId,
-      /**
-       * `actorSource` is how a voice-initiated move names its actor.
-       *
-       * `audit_logs.actor_role` is the database's six-value `role` enum, so the voice
-       * agent cannot be written there, and a row with no actor at all would leave a
-       * regulated trail unable to answer who moved an appointment. The appointment's own
-       * `source` column is not the answer either: a reschedule inherits the source of the
-       * booking it replaces, which is correct and says nothing about who moved it.
-       */
-      metadata: {
-        from: appointmentId,
-        doctorId,
-        ...(actorSource === undefined ? {} : { actorSource }),
+  const newId = await db.$transaction(async (tx) => {
+    const cancelled = await repository.changeStatus(
+      tx,
+      organisationId,
+      appointmentId,
+      existing.status,
+      'CANCELLED',
+      {
+        cancelledAt: now,
+        reason: input.reason ?? 'Rescheduled',
       },
-    });
+    );
 
-    return {
-      appointmentId: newId,
-      startAt: startAt.toISOString(),
-      endAt: offerable.endAt.toISOString(),
-      replayed: false,
-    };
-  } catch (error) {
-    if (repository.isSlotTakenError(error)) {
-      throw new SlotUnavailableError(
-        `slot ${startAt.toISOString()} was taken concurrently during a reschedule`,
-        'That time was just taken by another booking. Please choose another.',
+    if (cancelled === 0) {
+      throw new ConflictError(
+        `appointment ${appointmentId} changed status during the reschedule`,
+        'That appointment was changed by someone else. Reload and try again.',
       );
     }
 
-    throw error;
-  }
+    return repository.create(tx, organisationId, {
+      patientId: existing.patientId,
+      doctorId,
+      serviceId,
+      startAt,
+      endAt: offerable.endAt,
+      status: existing.status,
+      source: existing.source,
+      rescheduledFromId: appointmentId,
+      /**
+       * The note travels with the appointment. A reschedule makes a NEW row, and a note
+       * that stayed on the cancelled one would vanish from every screen that shows the
+       * appointment, lost without anybody deleting it.
+       */
+      notes: existing.notes,
+      /**
+       * A move keeps the price it was booked at: it is the same visit at another time. A
+       * change of SERVICE is a different visit, so it takes that service's price now.
+       */
+      priceMinor: serviceId === existing.serviceId ? existing.priceMinor : offerable.priceMinor,
+    });
+  });
+
+  await record(db, {
+    action: 'appointment.rescheduled',
+    entityType: 'appointment',
+    entityId: newId,
+    /**
+     * `actorSource` is how a voice-initiated move names its actor.
+     *
+     * `audit_logs.actor_role` is the database's six-value `role` enum, so the voice
+     * agent cannot be written there, and a row with no actor at all would leave a
+     * regulated trail unable to answer who moved an appointment. The appointment's own
+     * `source` column is not the answer either: a reschedule inherits the source of the
+     * booking it replaces, which is correct and says nothing about who moved it.
+     */
+    metadata: {
+      from: appointmentId,
+      doctorId,
+      ...(actorSource === undefined ? {} : { actorSource }),
+    },
+  });
+
+  return {
+    appointmentId: newId,
+    startAt: startAt.toISOString(),
+    endAt: offerable.endAt.toISOString(),
+    replayed: false,
+  };
 };
 
 const cancelWithin = async (
