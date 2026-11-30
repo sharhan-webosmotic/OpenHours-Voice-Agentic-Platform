@@ -588,7 +588,7 @@ export const SettingsPage = () => {
               />
               <Field
                 label="Patients per slot"
-                hint="One per slot. Overbooking is not available yet."
+                hint="Up to 10. The AI receptionist books a time until this many hold it. The desk can always add more."
                 type="number"
                 min={1}
                 max={MAX_PER_SLOT_SUPPORTED}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AvailabilityReason } from '@clinicai/api-client';
-import { APPOINTMENT_NOTES_MAX } from '@clinicai/shared';
+import { APPOINTMENT_NOTES_MAX, isClinicDay, zonedTimeToUtc } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
@@ -8,7 +8,13 @@ import { SelectField, TextAreaField } from '../../components/ui/Input';
 import { Spinner } from '../../components/ui/Spinner';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
-import { clinicToday, formatDate, formatDuration, formatMoney } from '../../lib/clinicTime';
+import {
+  clinicToday,
+  formatDate,
+  formatDuration,
+  formatMoney,
+  formatTime,
+} from '../../lib/clinicTime';
 import { useClinic } from '../clinic/api';
 import { usePatientQuery } from '../patients/api';
 import { PatientPicker } from '../patients/PatientPicker';
@@ -102,6 +108,14 @@ export const BookingForm = ({
   const [serviceId, setServiceId] = useState(initialSlot?.serviceId ?? '');
   const [date, setDate] = useState(initialDate ?? '');
   const [startAt, setStartAt] = useState(initialSlot?.startAt ?? '');
+  /**
+   * HOW THE TIME IS CHOSEN (D-026, 2026-11-30). A free slot, as the AI receptionist books; or,
+   * because the desk may book any time, the patient being seen now (a walk-in) or another time
+   * typed in, past or future (a patient seen in an emergency and recorded afterwards). The
+   * last two may share a time with other bookings.
+   */
+  const [timeMode, setTimeMode] = useState<TimeMode>('slot');
+  const [otherTime, setOtherTime] = useState('');
   const [notes, setNotes] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [addingPatient, setAddingPatient] = useState(false);
@@ -188,16 +202,51 @@ export const BookingForm = ({
     if (serviceId === '') {
       return 'Select a service.';
     }
-    if (startAt === '') {
+    if (timeMode === 'slot' && startAt === '') {
       return 'Choose an available time.';
+    }
+    if (timeMode === 'other' && chosenStartAt() === undefined) {
+      return 'Enter the date and the time.';
     }
     return undefined;
   };
 
+  /**
+   * The instant to book. "Seeing now" is read at the moment of booking, to the minute, so a
+   * sheet left open a while still books the time the patient was actually seen.
+   */
+  const chosenStartAt = (): string | undefined => {
+    if (timeMode === 'slot') {
+      return startAt === '' ? undefined : startAt;
+    }
+    if (timeMode === 'now') {
+      const now = new Date();
+      now.setSeconds(0, 0);
+      return now.toISOString();
+    }
+    const match = /^(\d{2}):(\d{2})$/.exec(otherTime);
+    return match === null || !isClinicDay(date)
+      ? undefined
+      : zonedTimeToUtc(date, Number(match[1]) * 60 + Number(match[2]), timeZone).toISOString();
+  };
+
+  /** What the summary says for the time, in every mode. */
+  const timeLabel = (): string | undefined => {
+    if (timeMode === 'slot') {
+      return slot?.label;
+    }
+    if (timeMode === 'now') {
+      return `Now, ${formatTime(new Date().toISOString(), timeZone)}`;
+    }
+    const chosen = chosenStartAt();
+    return chosen === undefined ? undefined : formatTime(chosen, timeZone);
+  };
+
   const confirm = async (): Promise<void> => {
     const missing = missingChoice();
+    const chosen = chosenStartAt();
     setProblem(missing);
-    if (missing !== undefined) {
+    if (missing !== undefined || chosen === undefined) {
       return;
     }
 
@@ -207,7 +256,7 @@ export const BookingForm = ({
           patientId,
           doctorId,
           serviceId,
-          startAt,
+          startAt: chosen,
           ...(notes.trim() === '' ? {} : { notes: notes.trim() }),
         },
         idempotencyKey,
@@ -341,6 +390,8 @@ export const BookingForm = ({
                     <input
                       type="date"
                       value={date}
+                      // "Seeing now" is today, whatever was picked before.
+                      disabled={timeMode === 'now'}
                       onChange={(event) => {
                         setDate(event.target.value);
                         resetTime();
@@ -352,56 +403,118 @@ export const BookingForm = ({
               </Step>
 
               <Step number={3} title="Time">
-                <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
-                  <legend className="sr-only">Available time slots</legend>
+                <div
+                  role="group"
+                  aria-label="How to choose the time"
+                  className="flex w-fit gap-1 rounded-full bg-surface-muted p-1"
+                >
+                  {TIME_MODES.map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={timeMode === mode}
+                      onClick={() => {
+                        setTimeMode(mode);
+                        setProblem(undefined);
+                        if (mode === 'now') {
+                          setDate(clinicToday(timeZone));
+                        }
+                      }}
+                      className={cn(
+                        'h-8 rounded-full px-3.5 font-semibold text-xs transition-colors',
+                        timeMode === mode
+                          ? 'bg-surface text-default shadow-card'
+                          : 'text-muted hover:text-default',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
 
-                  {(doctorId === '' || serviceId === '') && (
+                {timeMode === 'now' && (
+                  <p className="m-0 text-muted text-xs">
+                    Books the patient in front of you from{' '}
+                    <strong className="font-semibold text-default">
+                      {formatTime(new Date().toISOString(), timeZone)}
+                    </strong>{' '}
+                    today. It may share the doctor's time with other bookings.
+                  </p>
+                )}
+
+                {timeMode === 'other' && (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="flex w-[180px] flex-col gap-1.5">
+                      <span className="font-semibold text-default text-xs">Time of the visit</span>
+                      <input
+                        type="time"
+                        value={otherTime}
+                        onChange={(event) => {
+                          setOtherTime(event.target.value);
+                          setProblem(undefined);
+                        }}
+                        className="h-10 rounded-control border border-border bg-surface px-3.5 text-default text-sm"
+                      />
+                    </label>
                     <p className="m-0 text-muted text-xs">
-                      Choose a doctor and a service to see the free times.
+                      Any time on the date above, past or future: a walk-in, or a patient already
+                      seen. It may share the doctor's time with other bookings.
                     </p>
-                  )}
+                  </div>
+                )}
 
-                  {availability.isFetching && availability.data === undefined && <Spinner />}
+                {timeMode === 'slot' && (
+                  <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
+                    <legend className="sr-only">Available time slots</legend>
 
-                  {availability.data !== undefined && availability.data.slots.length === 0 && (
-                    <p className="m-0 text-muted text-xs">
-                      {availability.data.reason === null
-                        ? 'No times are free that day.'
-                        : NO_SLOTS[availability.data.reason]}
-                    </p>
-                  )}
+                    {(doctorId === '' || serviceId === '') && (
+                      <p className="m-0 text-muted text-xs">
+                        Choose a doctor and a service to see the free times.
+                      </p>
+                    )}
 
-                  {availability.data !== undefined && availability.data.slots.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {availability.data.slots.map((candidate) => (
-                        <button
-                          key={candidate.startAt}
-                          type="button"
-                          aria-pressed={startAt === candidate.startAt}
-                          onClick={() => {
-                            setStartAt(candidate.startAt);
-                            setProblem(undefined);
-                          }}
-                          className={cn(
-                            'h-9 min-w-[74px] rounded-full border px-3.5 font-semibold text-[0.8125rem] tabular-nums transition-colors',
-                            startAt === candidate.startAt
-                              ? 'border-accent bg-accent text-inverse shadow-accent'
-                              : 'border-border-chrome bg-surface text-default hover:border-accent hover:text-accent',
-                          )}
-                        >
-                          {candidate.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                    {availability.isFetching && availability.data === undefined && <Spinner />}
 
-                  {doctor !== undefined && (
-                    <p className="m-0 text-muted text-xs">
-                      Calculated from {possessive(doctor.fullName)} hours for this weekday, break
-                      times, service duration, and existing bookings.
-                    </p>
-                  )}
-                </fieldset>
+                    {availability.data !== undefined && availability.data.slots.length === 0 && (
+                      <p className="m-0 text-muted text-xs">
+                        {availability.data.reason === null
+                          ? 'No times are free that day.'
+                          : NO_SLOTS[availability.data.reason]}
+                      </p>
+                    )}
+
+                    {availability.data !== undefined && availability.data.slots.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {availability.data.slots.map((candidate) => (
+                          <button
+                            key={candidate.startAt}
+                            type="button"
+                            aria-pressed={startAt === candidate.startAt}
+                            onClick={() => {
+                              setStartAt(candidate.startAt);
+                              setProblem(undefined);
+                            }}
+                            className={cn(
+                              'h-9 min-w-[74px] rounded-full border px-3.5 font-semibold text-[0.8125rem] tabular-nums transition-colors',
+                              startAt === candidate.startAt
+                                ? 'border-accent bg-accent text-inverse shadow-accent'
+                                : 'border-border-chrome bg-surface text-default hover:border-accent hover:text-accent',
+                            )}
+                          >
+                            {candidate.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {doctor !== undefined && (
+                      <p className="m-0 text-muted text-xs">
+                        Calculated from {possessive(doctor.fullName)} hours for this weekday, break
+                        times, service duration, and existing bookings.
+                      </p>
+                    )}
+                  </fieldset>
+                )}
               </Step>
 
               <Step number={4} title="Notes">
@@ -424,7 +537,7 @@ export const BookingForm = ({
                 ['Doctor', doctor?.fullName],
                 ['Service', service?.name],
                 ['Date', date === '' ? undefined : formatDate(`${date}T06:00:00.000Z`, 'UTC')],
-                ['Time', slot?.label],
+                ['Time', timeLabel()],
                 [
                   'Duration',
                   service === undefined ? undefined : formatDuration(service.durationMinutes),
@@ -457,6 +570,14 @@ export const BookingForm = ({
     </>
   );
 };
+
+type TimeMode = 'slot' | 'now' | 'other';
+
+const TIME_MODES: readonly (readonly [TimeMode, string])[] = [
+  ['slot', 'Free slots'],
+  ['now', 'Seeing now'],
+  ['other', 'Other time'],
+];
 
 /** One numbered group of the booking form: the number in a disc, then its title. */
 const Step = ({

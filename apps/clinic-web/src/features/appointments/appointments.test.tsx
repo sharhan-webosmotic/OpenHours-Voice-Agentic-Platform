@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link } from 'react-router';
 import { renderWith, stubClient, user } from '../../test-support/harness';
@@ -1000,5 +1000,79 @@ describe('the top bar New Appointment while already on this page (2026-11-30)', 
     await userEvent.click(screen.getByRole('link', { name: 'New Appointment' }));
 
     expect(await screen.findByRole('dialog', { name: /Book/ })).toBeInTheDocument();
+  });
+});
+
+describe('the desk books any time (D-026, 2026-11-30)', () => {
+  const booked201 = {
+    ...baseRoutes,
+    'POST /api/v1/appointments': {
+      status: 201,
+      body: {
+        appointmentId: APPOINTMENT_ID,
+        startAt: '2026-11-16T03:30:00.000Z',
+        endAt: '2026-11-16T04:00:00.000Z',
+        replayed: false,
+      },
+    },
+  };
+
+  const openWithPatient = async () => {
+    const stub = stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes: booked201 });
+    renderWith(<AppointmentsPage />, stub, ['/appointments?book=1']);
+    await screen.findByRole('dialog', { name: /Book/ });
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Select patient' }), '98765');
+    await userEvent.click(await screen.findByRole('option', { name: /Test Patient One/ }));
+    await screen.findByRole('button', { name: /Change/ });
+    return stub;
+  };
+
+  const sentStartAt = (stub: Awaited<ReturnType<typeof openWithPatient>>) =>
+    (
+      stub.calls.requests.find(
+        (request) => request.method === 'POST' && request.path === '/api/v1/appointments',
+      )?.body as { startAt?: string } | undefined
+    )?.startAt;
+
+  it('books a walk-in seen now, to the minute', async () => {
+    const stub = await openWithPatient();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Seeing now' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
+
+    await waitFor(() => {
+      expect(sentStartAt(stub)).toBeDefined();
+    });
+    const sent = new Date(sentStartAt(stub) ?? '');
+    // Now, to the minute: off the slot grid, and no seconds.
+    expect(Math.abs(sent.getTime() - Date.now())).toBeLessThan(2 * 60_000);
+    expect(sent.getUTCSeconds()).toBe(0);
+  });
+
+  it('books another time typed in, on the chosen date, in the clinic’s own clock', async () => {
+    const stub = await openWithPatient();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Other time' }));
+    // jsdom's date input takes no typing, so the value is set as a picker would set it.
+    fireEvent.change(screen.getByLabelText('Appointment date'), {
+      target: { value: '2026-11-02' },
+    });
+    await userEvent.type(screen.getByLabelText('Time of the visit'), '13:16');
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
+
+    // 13:16 in Asia/Kolkata is 07:46 UTC: a past minute, off the grid, sent as it was typed.
+    await waitFor(() => {
+      expect(sentStartAt(stub)).toBe('2026-11-02T07:46:00.000Z');
+    });
+  });
+
+  it('asks for the time before booking another time', async () => {
+    const stub = await openWithPatient();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Other time' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
+
+    expect(await screen.findByText('Enter the date and the time.')).toBeInTheDocument();
+    expect(sentStartAt(stub)).toBeUndefined();
   });
 });
