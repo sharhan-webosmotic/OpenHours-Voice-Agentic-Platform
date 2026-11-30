@@ -200,7 +200,8 @@ describe('closing a visit', () => {
 
     expect(response.status).toBe(400);
     expect(problemBody(response).detail).toBe('Upload the prescription for this visit first.');
-    expect((await appointment(token, id)).status).toBe('SCHEDULED');
+    // Left open: a desk booking is confirmed as it is made (D-027).
+    expect((await appointment(token, id)).status).toBe('CONFIRMED');
   }, 120_000);
 
   it('refuses a follow-up in the past, and leaves the visit open', async () => {
@@ -216,7 +217,8 @@ describe('closing a visit', () => {
     });
 
     expect(response.status).toBe(400);
-    expect((await appointment(token, id)).status).toBe('SCHEDULED');
+    // Left open: a desk booking is confirmed as it is made (D-027).
+    expect((await appointment(token, id)).status).toBe('CONFIRMED');
   }, 120_000);
 
   it('records a visit once, however often it is submitted', async () => {

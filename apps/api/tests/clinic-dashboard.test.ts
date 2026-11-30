@@ -334,15 +334,18 @@ describe('the appointment status machine', () => {
     return (created.body as Booking).appointmentId;
   };
 
-  it('allows SCHEDULED to CONFIRMED, and completes only as a visit with its prescription', async () => {
+  it('confirms a desk booking as it is made, and completes only as a visit with its prescription', async () => {
     const token = await tokenFor(ownerEmail);
     const id = await bookOne(token);
 
-    const confirm = await request(app)
-      .post(`/api/v1/appointments/${id}/status`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ status: 'CONFIRMED' });
-    expect(confirm.status).toBe(204);
+    // D-027: staff book with the patient there, so only the AI's bookings await confirmation.
+    const read = await request(app)
+      .get(`/api/v1/appointments/${id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(jsonBody<{ status: string; source: string }>(read)).toMatchObject({
+      status: 'CONFIRMED',
+      source: 'DASHBOARD',
+    });
 
     // D-024: the plain status route would be the way round the prescription.
     const direct = await request(app)
@@ -784,7 +787,8 @@ describe('the agenda', () => {
 
     expect(agenda.range).toBe('week');
     expect(agenda.timeZone).toBe('Asia/Kolkata');
-    expect(agenda.counts.SCHEDULED).toBeGreaterThan(0);
+    // A desk booking is confirmed as it is made (D-027).
+    expect(agenda.counts.CONFIRMED).toBeGreaterThan(0);
     expect(agenda.appointments.map((item) => item.id)).toContain(
       (created.body as Booking).appointmentId,
     );

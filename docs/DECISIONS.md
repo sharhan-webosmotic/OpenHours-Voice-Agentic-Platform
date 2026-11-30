@@ -809,3 +809,18 @@ place before the constraint goes. Like every migration it is reviewed by a secon
 - An idempotency key still makes a retried booking one booking (project rule 8).
 - A doctor's working hours and time off still bound what the slot engine offers. The desk may
   book outside them only by choosing a time directly.
+
+## D-027 A booking the desk makes is confirmed as it is made
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** an appointment booked from the dashboard (source DASHBOARD) is created CONFIRMED. One
+the voice agent books is created SCHEDULED, as before, and waits for the desk to confirm it.
+
+**Why:** staff book with the patient on the phone or at the counter, so the time is agreed as it
+is booked, and a second "confirm" step was a click with nothing behind it. The agent's bookings
+are the ones nobody at the clinic has spoken to, which is what the overview's "Awaiting
+confirmation" is for, and now all it lists.
+
+**Unchanged:** a reschedule keeps the status of the booking it replaces. Bookings the desk made
+before this change and left SCHEDULED stay so until someone confirms them; nothing is rewritten.

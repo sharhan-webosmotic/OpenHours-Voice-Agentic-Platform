@@ -355,7 +355,7 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
       const response = await request(app)
         .post(`/api/v1/appointments/${id}/status`)
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: 'CONFIRMED' });
+        .send({ status: 'NO_SHOW' });
       return { status: response.status, actorUserId: ownerUserId };
     },
   ],

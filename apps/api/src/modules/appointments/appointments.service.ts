@@ -531,7 +531,13 @@ export const bookWithin = async (
     serviceId: input.serviceId,
     startAt,
     endAt,
-    status: 'SCHEDULED',
+    /**
+     * THE DESK'S BOOKINGS ARE CONFIRMED AS THEY ARE MADE (D-027, 2026-11-30). Staff book with
+     * the patient on the phone or at the counter, so the booking is agreed already. Only the
+     * voice agent's bookings wait for the desk to confirm them, which is what "Awaiting
+     * confirmation" on the overview counts.
+     */
+    status: options.source === 'DASHBOARD' ? 'CONFIRMED' : 'SCHEDULED',
     source: options.source,
     ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
     notes: input.notes ?? null,
