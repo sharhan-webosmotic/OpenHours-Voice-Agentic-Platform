@@ -1,15 +1,22 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from './cn';
 
 /**
- * The one overlay: a centred modal, in two widths.
+ * The one overlay: a centred modal in two widths, or a drawer from the right.
  *
- * THE DRAWERS ARE GONE (the 2026-11-25 redesign). The appointment and call details were
- * right-hand drawers, a 500px column that squeezed a record with several sections into a
- * scroll. They are wide modals now, which hold those sections side by side. The behaviour a
- * user depends on is unchanged: a backdrop that dismisses, Escape that dismisses, focus moved
- * in on open and returned on close, and the page behind made inert to the keyboard.
+ * THE APPOINTMENT DRAWER IS BACK (2026-11-30), at the clinic's request: an appointment opens
+ * beside the list it came from, and its actions open their own modals on top. Everything else
+ * is a centred modal (the 2026-11-25 redesign). The behaviour a user depends on is the same
+ * in both: a backdrop that dismisses, Escape that dismisses, focus moved in on open and
+ * returned on close, and the page behind made inert to the keyboard.
+ *
+ * ─── STACKED OVERLAYS ───────────────────────────────────────────────────────────
+ *
+ * A modal can open over the drawer ("Mark as visited"). Each overlay renders into the body,
+ * so neither is positioned inside the other, and a stack decides which one Escape and Tab
+ * belong to: only the topmost answers. Without it one Escape closed both.
  *
  * ─── THE ACCESSIBILITY CONTRACT, WHICH IS THE WHOLE REASON THIS IS A PRIMITIVE ──
  *
@@ -29,6 +36,9 @@ import { cn } from './cn';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** The open overlays, oldest first. Only the last one handles Escape and Tab. */
+const stack: symbol[] = [];
 
 export type OverlayProps = {
   /** Shown in the header and used as the dialog's accessible name. */
@@ -56,6 +66,8 @@ export type OverlayProps = {
    * height, so the columns have a height to scroll within.
    */
   readonly scroll?: 'body' | 'columns' | undefined;
+  /** `drawer`: full height at the right edge, for a record opened beside its list. */
+  readonly placement?: 'center' | 'drawer' | undefined;
 };
 
 export const Overlay = ({
@@ -66,9 +78,19 @@ export const Overlay = ({
   footer,
   size = 'standard',
   scroll = 'body',
+  placement = 'center',
 }: OverlayProps) => {
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
+  const id = useRef(Symbol('overlay'));
+
+  useEffect(() => {
+    const own = id.current;
+    stack.push(own);
+    return () => {
+      stack.splice(stack.indexOf(own), 1);
+    };
+  }, []);
 
   useEffect(() => {
     opener.current = document.activeElement;
@@ -94,6 +116,11 @@ export const Overlay = ({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      // An overlay with another open above it leaves the keys to that one.
+      if (stack.at(-1) !== id.current) {
+        return;
+      }
+
       if (event.key === 'Escape') {
         event.stopPropagation();
         onClose();
@@ -128,9 +155,14 @@ export const Overlay = ({
     };
   }, [onClose]);
 
-  return (
+  const drawer = placement === 'drawer';
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[3px]"
+      className={cn(
+        'fixed inset-0 z-50 flex bg-scrim backdrop-blur-[3px]',
+        drawer ? 'items-stretch justify-end' : 'items-center justify-center p-4',
+      )}
       onClick={onClose}
     >
       <div
@@ -140,9 +172,14 @@ export const Overlay = ({
         aria-label={title}
         tabIndex={-1}
         className={cn(
-          'flex max-h-[min(92vh,900px)] w-full flex-col overflow-hidden rounded-[20px] bg-surface shadow-modal outline-none',
-          size === 'wide' ? 'max-w-[1120px]' : 'max-w-2xl',
-          scroll === 'columns' && 'md:h-[min(92vh,900px)]',
+          'flex w-full flex-col overflow-hidden bg-surface shadow-modal outline-none',
+          drawer
+            ? 'h-full max-w-[620px] rounded-l-[24px]'
+            : cn(
+                'max-h-[min(92vh,900px)] rounded-[20px]',
+                size === 'wide' ? 'max-w-[1120px]' : 'max-w-2xl',
+                scroll === 'columns' && 'md:h-[min(92vh,900px)]',
+              ),
         )}
         // A click inside the panel must not reach the backdrop's dismiss handler.
         onClick={(event) => {
@@ -188,6 +225,7 @@ export const Overlay = ({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

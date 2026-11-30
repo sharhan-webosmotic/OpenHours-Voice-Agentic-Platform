@@ -562,7 +562,7 @@ export const AppointmentsPage = () => {
             <>
               <Table
                 caption={SORT_CAPTIONS[sort]}
-                head={['When', 'Patient', 'Doctor & service', 'Status', '']}
+                head={['When', 'Patient', 'Doctor & service', 'Status']}
               >
                 {list.data.items.map((appointment) => {
                   const byAgent = appointment.source === 'VOICE_AGENT';
@@ -574,6 +574,11 @@ export const AppointmentsPage = () => {
                   return (
                     <Row
                       key={appointment.id}
+                      // The whole row opens the drawer (2026-11-30); the name is the button.
+                      onClick={() => {
+                        setPlayRecording(false);
+                        setSelected(appointment);
+                      }}
                       // The agent's bookings stand apart in the accent's pale tint (2026-11-30).
                       className={
                         byAgent ? 'bg-accent-surface/45 hover:bg-accent-surface/70' : undefined
@@ -601,7 +606,9 @@ export const AppointmentsPage = () => {
                                 type="button"
                                 aria-label={`Play the booking call for ${appointment.patient.fullName ?? 'this patient'}`}
                                 title="Play the booking call"
-                                onClick={() => {
+                                onClick={(event) => {
+                                  // Not also the row's click, which would open without playing.
+                                  event.stopPropagation();
                                   setPlayRecording(true);
                                   setSelected(appointment);
                                 }}
@@ -640,9 +647,18 @@ export const AppointmentsPage = () => {
                         <span className="flex items-center gap-3">
                           <Avatar name={appointment.patient.fullName} />
                           <span className="flex min-w-0 flex-col">
-                            <span className="truncate font-semibold text-default">
+                            <button
+                              type="button"
+                              aria-label={`Open the appointment for ${appointment.patient.fullName ?? 'this patient'}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setPlayRecording(false);
+                                setSelected(appointment);
+                              }}
+                              className="truncate rounded-sm text-left font-semibold text-default hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+                            >
                               {appointment.patient.fullName ?? 'Name hidden'}
-                            </span>
+                            </button>
                             <span className="truncate text-muted text-xs tabular-nums">
                               {appointment.patient.phone === null
                                 ? 'Number hidden'
@@ -665,19 +681,6 @@ export const AppointmentsPage = () => {
                         <Badge kind={statusBadge(appointment.status, appointment.source)}>
                           {statusLabel(appointment.status, appointment.source)}
                         </Badge>
-                      </Cell>
-                      <Cell>
-                        <button
-                          type="button"
-                          className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full bg-surface-muted pr-2.5 pl-3.5 font-semibold text-default text-xs hover:bg-accent-surface hover:text-accent"
-                          onClick={() => {
-                            setPlayRecording(false);
-                            setSelected(appointment);
-                          }}
-                        >
-                          View details
-                          <ChevronRight size={14} aria-hidden="true" />
-                        </button>
                       </Cell>
                     </Row>
                   );

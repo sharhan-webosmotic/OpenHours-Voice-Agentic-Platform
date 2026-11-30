@@ -127,14 +127,14 @@ describe('the appointment detail drawer', () => {
     const stub = signedIn();
     renderWith(<AppointmentsPage />, stub);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
     return stub;
   };
 
   it('shows the note written when it was booked', async () => {
     renderWith(<AppointmentsPage />, signedIn());
 
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
     const dialog = await screen.findByRole('dialog');
 
     expect(within(dialog).getByText('Prefers the first slot of the morning.')).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe('the appointment detail drawer', () => {
     });
 
     renderWith(<AppointmentsPage />, stub);
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
 
     const dialog = await screen.findByRole('dialog');
 
@@ -191,7 +191,7 @@ describe('the appointment detail drawer', () => {
     });
 
     renderWith(<AppointmentsPage />, stub);
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel appointment' }));
 
     // The first click asks rather than acting: cancelling is destructive and the prototype
@@ -225,7 +225,7 @@ describe('the appointment detail drawer', () => {
       }),
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
 
     // Closing on failure would leave the user with no idea what happened to their click.
@@ -248,7 +248,7 @@ describe('the appointment detail drawer', () => {
     });
     // Without the return, a keyboard user lands at the top of the document and has to tab
     // back through the whole sidebar.
-    expect(screen.getByRole('button', { name: 'View details' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: /^Open the appointment for/ })).toHaveFocus();
   });
 });
 
@@ -346,12 +346,14 @@ describe('the visit outcome in the drawer', () => {
     expect(within(dialog).getByRole('button', { name: 'Mark as no show' })).toBeInTheDocument();
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as visited' }));
+    // Its own modal over the drawer (2026-11-30).
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
 
     const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
-    await userEvent.upload(within(dialog).getByLabelText('Prescription'), photo);
-    await userEvent.type(within(dialog).getByLabelText('Follow-up date'), '2026-11-23');
-    await userEvent.type(within(dialog).getByLabelText('Follow-up note'), 'Review the ECG.');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save visit' }));
+    await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
+    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
+    await userEvent.type(within(visit).getByLabelText('Follow-up note'), 'Review the ECG.');
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
 
     await waitFor(() => {
       const visit = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
@@ -365,6 +367,23 @@ describe('the visit outcome in the drawer', () => {
     expect(uploaded?.body).toBe(photo);
     // D-024: never the plain status route.
     expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
+
+    // A follow-up date is a booking to make: the sheet opens on that day (2026-11-30).
+    expect(await screen.findByText('FOLLOW-UP APPOINTMENT')).toBeInTheDocument();
+    expect(screen.getByLabelText('Appointment date')).toHaveValue('2026-11-23');
+  });
+
+  it('closes only the visit modal on Escape, leaving the drawer open', async () => {
+    drawerWith(signedIn());
+
+    const drawer = await screen.findByRole('dialog');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Mark as visited' }));
+    await screen.findByRole('dialog', { name: 'Mark as visited' });
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog', { name: 'Mark as visited' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('will not record a visit without the prescription', async () => {
@@ -373,10 +392,12 @@ describe('the visit outcome in the drawer', () => {
 
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as visited' }));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save visit' }));
+    // Its own modal over the drawer (2026-11-30).
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
 
     expect(
-      await within(dialog).findByText(
+      await within(visit).findByText(
         'Add the prescription: a photo or a PDF of what the doctor wrote.',
       ),
     ).toBeInTheDocument();
@@ -1145,5 +1166,17 @@ describe('the appointments list page (2026-11-30)', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('region', { name: 'Booking call' })).toBeInTheDocument();
+  });
+});
+
+describe('a row opens its appointment (2026-11-30)', () => {
+  it('opens the drawer from a click anywhere on the row', async () => {
+    renderWith(<AppointmentsPage />, signedIn());
+
+    const row = await screen.findByRole('row', { name: /Test Patient One/ });
+    await userEvent.click(within(row).getByText('Dr Test Doctor'));
+
+    expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View details' })).not.toBeInTheDocument();
   });
 });

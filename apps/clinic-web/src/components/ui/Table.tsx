@@ -52,14 +52,23 @@ export const Table = ({
 export const Row = ({
   children,
   className,
+  onClick,
 }: {
   readonly children: ReactNode;
   /** Extra classes for one row, such as the tint that marks a kind of row apart. */
   readonly className?: string | undefined;
+  /**
+   * A click anywhere on the row, as a convenience for the pointer. NOT the accessible way in:
+   * a row that is a button breaks the table for a screen reader, so a row that opens something
+   * also holds a real button (the patient's name, on the appointment list).
+   */
+  readonly onClick?: (() => void) | undefined;
 }) => (
   <tr
+    onClick={onClick}
     className={cn(
       'border-border-chrome border-b transition-colors last:border-b-0 hover:bg-surface-muted',
+      onClick !== undefined && 'cursor-pointer',
       className,
     )}
   >

@@ -21,6 +21,10 @@ import { BookingForm } from './BookingForm';
 export type BookingStart = {
   readonly day?: ClinicDay | undefined;
   readonly patientId?: string | undefined;
+  /** The doctor to open on when no slot was picked. */
+  readonly doctorId?: string | undefined;
+  /** A follow-up booked from a visit, which the sheet says in its heading. */
+  readonly purpose?: 'new' | 'follow-up' | undefined;
   /** A free time picked elsewhere: the doctor, the service and the instant. */
   readonly slot?:
     { readonly doctorId: string; readonly serviceId: string; readonly startAt: string } | undefined;
@@ -86,6 +90,8 @@ export const BookingProvider = ({ children }: { readonly children: ReactNode }) 
           initialPatientId={start.patientId}
           initialDate={start.day}
           initialSlot={start.slot}
+          initialDoctorId={start.doctorId}
+          purpose={start.purpose}
           onClose={() => {
             setStart(undefined);
           }}

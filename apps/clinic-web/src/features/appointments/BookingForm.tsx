@@ -80,6 +80,8 @@ export const BookingForm = ({
   initialPatientId,
   initialDate,
   initialSlot,
+  initialDoctorId,
+  purpose = 'new',
   onClose,
   onBooked,
 }: {
@@ -89,6 +91,10 @@ export const BookingForm = ({
    * selected day. Without it the sheet opens on today.
    */
   readonly initialDate?: string | undefined;
+  /** The doctor to open on when no slot was picked, such as a follow-up's own doctor. */
+  readonly initialDoctorId?: string | undefined;
+  /** `follow-up`: booked from a visit's follow-up date, and titled so (2026-11-30). */
+  readonly purpose?: 'new' | 'follow-up' | undefined;
   /**
    * A free slot chosen elsewhere, from the overview's "Free slots today": the sheet opens with
    * that doctor, service and time already chosen, and the receptionist picks the patient. The
@@ -105,7 +111,7 @@ export const BookingForm = ({
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
 
   const [patientId, setPatientId] = useState(initialPatientId ?? '');
-  const [doctorId, setDoctorId] = useState(initialSlot?.doctorId ?? '');
+  const [doctorId, setDoctorId] = useState(initialSlot?.doctorId ?? initialDoctorId ?? '');
   const [serviceId, setServiceId] = useState(initialSlot?.serviceId ?? '');
   const [date, setDate] = useState(initialDate ?? '');
   const [startAt, setStartAt] = useState(initialSlot?.startAt ?? '');
@@ -282,7 +288,7 @@ export const BookingForm = ({
   return (
     <>
       <Overlay
-        eyebrow="NEW APPOINTMENT"
+        eyebrow={purpose === 'follow-up' ? 'FOLLOW-UP APPOINTMENT' : 'NEW APPOINTMENT'}
         title={title}
         size="wide"
         onClose={onClose}

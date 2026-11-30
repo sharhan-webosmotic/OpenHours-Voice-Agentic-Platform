@@ -3,7 +3,8 @@ import { Link } from 'react-router';
 import { Bot, Check, ChevronRight, FileText, UserX } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { CallRecording } from '../calls/CallRecording';
-import { canTransition } from '@clinicai/shared';
+import { useBooking } from './BookingProvider';
+import { canTransition, isClinicDay } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Avatar } from '../../components/ui/Avatar';
@@ -74,6 +75,7 @@ export const AppointmentDetail = ({
   readonly now?: Date | undefined;
 }) => {
   const canWrite = useCan('appointments', 'write');
+  const openBooking = useBooking();
   const [cancel, cancelling] = useCancelMutation();
   const [changeStatus, changing] = useChangeStatusMutation();
 
@@ -212,18 +214,18 @@ export const AppointmentDetail = ({
 
   return (
     <Overlay
-      size="wide"
+      placement="drawer"
       eyebrow="APPOINTMENT DETAILS"
       footer={footer}
       title={appointment.patient.fullName ?? 'Name hidden'}
       onClose={onClose}
     >
       {/*
-       * TWO COLUMNS, NOW THAT IT IS A WIDE MODAL (the 2026-11-25 redesign). The record on the
-       * left, what can be done with it on the right, so the actions never scroll out of reach
-       * under a long note. Below 768px the two stack.
+       * A DRAWER, ONE COLUMN (2026-11-30). The appointment opens beside the list it came from:
+       * the visit, its facts and the booking call, then who it is for and what can be done
+       * with it. "Mark as visited" opens its own modal over the drawer.
        */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="flex flex-col gap-5">
         <div className="flex min-w-0 flex-col gap-4">
           {/* The visit at a glance: the date tile, the service, the clinic's day and time. */}
           <div className="flex items-center gap-4 rounded-2xl bg-accent-surface p-4">
@@ -471,7 +473,22 @@ export const AppointmentDetail = ({
         <VisitForm
           appointmentId={appointment.id}
           today={formatIsoDay(now.toISOString(), timeZone)}
-          onDone={onClose}
+          onDone={(followUpOn) => {
+            onClose();
+            /**
+             * A FOLLOW-UP DATE IS A BOOKING TO MAKE (2026-11-30): the sheet opens on that day,
+             * with the patient and the doctor chosen, and the desk picks the time. A day is all
+             * a follow-up date says, so the time is never guessed.
+             */
+            if (followUpOn !== undefined && isClinicDay(followUpOn)) {
+              openBooking({
+                purpose: 'follow-up',
+                patientId: appointment.patient.id,
+                doctorId: appointment.doctor.id,
+                day: followUpOn,
+              });
+            }
+          }}
           onCancel={() => {
             setRecordingVisit(false);
           }}

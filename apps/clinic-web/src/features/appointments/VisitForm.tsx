@@ -7,6 +7,7 @@ import {
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { Overlay } from '../../components/ui/Overlay';
 import { TextAreaField } from '../../components/ui/Input';
 import { errorMessage } from '../../lib/problem';
 import { useCompleteVisitMutation, useUploadPrescriptionMutation } from './api';
@@ -46,7 +47,8 @@ export const VisitForm = ({
   readonly appointmentId: string;
   /** The clinic's today, `YYYY-MM-DD`: a follow-up cannot be set before it. */
   readonly today: string;
-  readonly onDone: () => void;
+  /** Called once the visit is saved, with the follow-up's day when one was set. */
+  readonly onDone: (followUpOn: string | undefined) => void;
   readonly onCancel: () => void;
 }) => {
   const [upload, uploading] = useUploadPrescriptionMutation();
@@ -94,76 +96,81 @@ export const VisitForm = ({
         },
       }).unwrap();
 
-      onDone();
+      onDone(dueOn === '' ? undefined : dueOn);
     } catch (error) {
       setProblem(errorMessage(error, 'The visit was not recorded. Try again.'));
     }
   };
 
   return (
-    <section
-      aria-labelledby="mark-visited"
-      className="mt-5 flex flex-col gap-4 rounded-2xl border border-success/30 bg-success-surface p-5"
+    /*
+     * ITS OWN MODAL (2026-11-30), opened from the appointment drawer's "Mark as visited", so
+     * the prescription and the follow-up have the room they need. It sits over the drawer, and
+     * Escape closes only it.
+     */
+    <Overlay
+      eyebrow="VISIT OUTCOME"
+      title="Mark as visited"
+      onClose={onCancel}
+      footer={
+        <>
+          <Button kind="secondary" disabled={busy} onClick={onCancel}>
+            Not now
+          </Button>
+          <Button
+            loading={busy}
+            onClick={() => {
+              void submit();
+            }}
+          >
+            Save visit
+          </Button>
+        </>
+      }
     >
-      <h3 id="mark-visited" className="m-0 font-semibold text-default text-sm">
-        Mark as visited
-      </h3>
-
-      <PrescriptionPicker
-        file={file}
-        uploaded={prescriptionId !== undefined}
-        disabled={busy}
-        error={fileError}
-        onChoose={(chosen) => {
-          setFile(chosen);
-          setFileError(undefined);
-        }}
-      />
-
-      <div className="sm:max-w-[260px]">
-        <Field
-          label="Follow-up date"
-          hint="Optional. When the patient should come back or be called."
-          type="date"
-          min={today}
-          value={dueOn}
+      <div className="flex flex-col gap-5">
+        <PrescriptionPicker
+          file={file}
+          uploaded={prescriptionId !== undefined}
           disabled={busy}
-          error={dueError}
-          onChange={(event) => {
-            setDueOn(event.target.value);
-            setDueError(undefined);
+          error={fileError}
+          onChoose={(chosen) => {
+            setFile(chosen);
+            setFileError(undefined);
           }}
         />
+
+        <div className="sm:max-w-[260px]">
+          <Field
+            label="Follow-up date"
+            hint="Optional. Saving opens the booking for this day, to choose the time."
+            type="date"
+            min={today}
+            value={dueOn}
+            disabled={busy}
+            error={dueError}
+            onChange={(event) => {
+              setDueOn(event.target.value);
+              setDueError(undefined);
+            }}
+          />
+        </div>
+
+        {dueOn !== '' && (
+          <TextAreaField
+            label="Follow-up note"
+            hint="Optional. What the follow-up is for."
+            rows={2}
+            value={note}
+            disabled={busy}
+            onChange={(event) => {
+              setNote(event.target.value);
+            }}
+          />
+        )}
+
+        {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
       </div>
-
-      {dueOn !== '' && (
-        <TextAreaField
-          label="Follow-up note"
-          hint="Optional. What the follow-up is for."
-          rows={2}
-          value={note}
-          disabled={busy}
-          onChange={(event) => {
-            setNote(event.target.value);
-          }}
-        />
-      )}
-
-      {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
-
-      <div className="flex justify-end gap-2.5">
-        <Button kind="secondary" disabled={busy} onClick={onCancel}>
-          Not now
-        </Button>
-        <Button
-          loading={busy}
-          onClick={() => {
-            void submit();
-          }}
-        >
-          Save visit
-        </Button>
-      </div>
-    </section>
+    </Overlay>
   );
 };
