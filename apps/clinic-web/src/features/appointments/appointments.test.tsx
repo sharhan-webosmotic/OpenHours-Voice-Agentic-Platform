@@ -1057,7 +1057,11 @@ describe('the desk books any time (D-026, 2026-11-30)', () => {
     fireEvent.change(screen.getByLabelText('Appointment date'), {
       target: { value: '2026-11-02' },
     });
-    await userEvent.type(screen.getByLabelText('Time of the visit'), '13:16');
+    await userEvent.click(screen.getByRole('button', { name: 'Time of the visit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'PM' }));
+    await userEvent.click(screen.getByRole('button', { name: "1 o'clock" }));
+    await userEvent.click(screen.getByRole('button', { name: '15 minutes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'One minute later' }));
     await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     // 13:16 in Asia/Kolkata is 07:46 UTC: a past minute, off the grid, sent as it was typed.

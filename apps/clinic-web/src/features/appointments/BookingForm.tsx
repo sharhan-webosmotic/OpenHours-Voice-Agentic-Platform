@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
 import { SelectField, TextAreaField } from '../../components/ui/Input';
 import { Spinner } from '../../components/ui/Spinner';
+import { TimePicker } from '../../components/ui/TimePicker';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
 import {
@@ -444,18 +445,15 @@ export const BookingForm = ({
 
                 {timeMode === 'other' && (
                   <div className="flex flex-col gap-1.5">
-                    <label className="flex w-[180px] flex-col gap-1.5">
-                      <span className="font-semibold text-default text-xs">Time of the visit</span>
-                      <input
-                        type="time"
-                        value={otherTime}
-                        onChange={(event) => {
-                          setOtherTime(event.target.value);
-                          setProblem(undefined);
-                        }}
-                        className="h-10 rounded-control border border-border bg-surface px-3.5 text-default text-sm"
-                      />
-                    </label>
+                    <TimePicker
+                      label="Time of the visit"
+                      value={otherTime}
+                      timeZone={timeZone}
+                      onChange={(next) => {
+                        setOtherTime(next);
+                        setProblem(undefined);
+                      }}
+                    />
                     <p className="m-0 text-muted text-xs">
                       Any time on the date above, past or future: a walk-in, or a patient already
                       seen. It may share the doctor's time with other bookings.
