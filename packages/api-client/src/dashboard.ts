@@ -330,6 +330,12 @@ export type CallView = {
    * do with whether there is a recording.
    */
   readonly verification: 'UNCHECKED' | 'VERIFIED' | 'NOT_FOUND';
+  /**
+   * Sarvam's summary of the call and the name the caller gave, from the agent's output
+   * variables (2026-11-30). Model-written and unverified; null for a platform role.
+   */
+  readonly summary: string | null;
+  readonly callerName: string | null;
   readonly createdAt: string;
 };
 

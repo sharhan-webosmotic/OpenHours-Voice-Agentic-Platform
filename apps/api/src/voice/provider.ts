@@ -43,6 +43,16 @@ export type CallEvent = {
   };
   /** Turns of the conversation, in order. PHI, every word of it. */
   readonly transcript: readonly CallTranscriptTurn[];
+  /**
+   * What the provider's model pulled out of the call after it ended, from the agent's output
+   * variables (2026-11-30). PHI. Null when the agent has no such variable or it came back empty.
+   */
+  readonly outputs: {
+    /** Its summary of the call. Model-written: shown as such, never as a clinical record. */
+    readonly summary: string | null;
+    /** The name the caller gave, as heard. Not a patient record. */
+    readonly callerName: string | null;
+  };
 };
 
 export type CallTranscriptTurn = {

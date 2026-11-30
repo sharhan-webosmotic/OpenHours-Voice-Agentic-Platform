@@ -32,6 +32,9 @@ export type CallRow = {
   readonly verification: CallVerification;
   readonly patient: { readonly id: string; readonly fullName: string } | null;
   readonly appointmentId: string | null;
+  /** PHI: the provider's summary and the name the caller gave (2026-11-30). */
+  readonly summary: string | null;
+  readonly callerName: string | null;
   readonly createdAt: Date;
 };
 
@@ -50,6 +53,8 @@ const CALL_SELECT = {
   hasRecording: true,
   verification: true,
   appointmentId: true,
+  summary: true,
+  callerName: true,
   createdAt: true,
   patient: { select: { id: true, fullName: true } },
 } as const;
@@ -65,6 +70,9 @@ export type UpsertCallInput = {
   readonly endedAt: Date | null;
   readonly durationSeconds: number | null;
   readonly patientId: string | null;
+  /** The provider's output variables (2026-11-30). PHI. Absent from the catch-up job's rows. */
+  readonly summary?: string | null;
+  readonly callerName?: string | null;
   /**
    * Set by the catch-up job, which builds the call from Sarvam's own interactions list and so
    * has verified it by construction. The webhook leaves it to the recording job.
@@ -107,6 +115,12 @@ export const upsertFromProvider = async (
         ...(input.endedAt === null ? {} : { endedAt: input.endedAt }),
         ...(input.durationSeconds === null ? {} : { durationSeconds: input.durationSeconds }),
         ...(input.patientId === null ? {} : { patientId: input.patientId }),
+        ...(input.summary === undefined || input.summary === null
+          ? {}
+          : { summary: input.summary }),
+        ...(input.callerName === undefined || input.callerName === null
+          ? {}
+          : { callerName: input.callerName }),
         ...(input.verification === undefined
           ? {}
           : { verification: input.verification, verifiedAt: new Date() }),
@@ -144,6 +158,8 @@ export const upsertFromProvider = async (
         endedAt: input.endedAt,
         durationSeconds: input.durationSeconds,
         patientId: input.patientId,
+        summary: input.summary ?? null,
+        callerName: input.callerName ?? null,
         ...(input.verification === undefined
           ? {}
           : { verification: input.verification, verifiedAt: new Date() }),
@@ -391,4 +407,38 @@ export const callsFromLinesBetween = async (
     endedAt: row.endedAt,
     hasRecording: row.recordingKey !== null,
   }));
+};
+
+/**
+ * Fills a call's summary and caller name where they are still empty (2026-11-30), for the
+ * backfill from stored events. Never overwrites: a value already there stays. Returns how many
+ * of the two it wrote.
+ */
+export const fillOutputs = async (
+  db: TenantDb,
+  organisationId: string,
+  externalCallId: string,
+  outputs: { readonly summary: string | null; readonly callerName: string | null },
+): Promise<number> => {
+  const where = { organisationId, provider: 'SARVAM' as const, externalCallId };
+  const summary =
+    outputs.summary === null
+      ? 0
+      : (
+          await db.call.updateMany({
+            where: { ...where, summary: null },
+            data: { summary: outputs.summary },
+          })
+        ).count;
+  const callerName =
+    outputs.callerName === null
+      ? 0
+      : (
+          await db.call.updateMany({
+            where: { ...where, callerName: null },
+            data: { callerName: outputs.callerName },
+          })
+        ).count;
+
+  return summary + callerName;
 };

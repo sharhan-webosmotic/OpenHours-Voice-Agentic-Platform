@@ -273,6 +273,8 @@ export const call: CallView = {
   appointmentId: APPOINTMENT_ID,
   hasRecording: true,
   verification: 'VERIFIED',
+  summary: null,
+  callerName: null,
   createdAt: '2026-11-02T06:31:40.000Z',
 };
 

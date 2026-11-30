@@ -5,6 +5,7 @@ import { createOrganisationGraph, type OrganisationGraph } from './support/fixtu
 import {
   catchUpInteractions,
   downloadRecording,
+  backfillCallOutputs,
   processWebhookEvent,
   RECORDING_SETTLE_MS,
   RecordingPendingError,
@@ -331,6 +332,66 @@ describe('processing a stored webhook event', () => {
 
     // A job that threw here would retry six times and still have no clinic to file it under.
     expect(event?.status).toBe('FAILED');
+  });
+});
+
+describe('the agent output variables (2026-11-30)', () => {
+  const outputsOf = async (externalCallId: string) =>
+    asPlatform(ownerClient(), (tx) =>
+      tx.call.findFirst({
+        where: { externalCallId },
+        select: { summary: true, callerName: true },
+      }),
+    );
+
+  it('stores the summary and the name the caller gave', async () => {
+    const interactionId = `20261130/outputs_${Date.now()}`;
+    const eventId = await storeEvent(
+      payload(interactionId, {
+        output_agent_variables: {
+          call_summary: 'Caller booked an ECG for Tuesday.',
+          user_name: 'Test Caller',
+        },
+      }),
+    );
+
+    await processWebhookEvent(eventId, stub({ interaction: confirmed(interactionId) }));
+
+    expect(await outputsOf(interactionId)).toEqual({
+      summary: 'Caller booked an ECG for Tuesday.',
+      callerName: 'Test Caller',
+    });
+  });
+
+  it('backfills them from stored events, fills only what is empty, and is safe to repeat', async () => {
+    const interactionId = `20261130/backfill_${Date.now()}`;
+    const eventId = await storeEvent(
+      payload(interactionId, {
+        output_agent_variables: { call_summary: 'Asked about timings.', user_name: 'Test Late' },
+      }),
+    );
+    await processWebhookEvent(eventId, stub({ interaction: confirmed(interactionId) }));
+
+    // As a call ingested before the platform read the variables: both empty, and a name a
+    // person has since corrected by hand, which the backfill must not overwrite.
+    await asPlatform(ownerClient(), (tx) =>
+      tx.call.updateMany({
+        where: { externalCallId: interactionId },
+        data: { summary: null, callerName: 'Corrected Name' },
+      }),
+    );
+
+    await backfillCallOutputs();
+    expect(await outputsOf(interactionId)).toEqual({
+      summary: 'Asked about timings.',
+      callerName: 'Corrected Name',
+    });
+
+    await backfillCallOutputs();
+    expect(await outputsOf(interactionId)).toEqual({
+      summary: 'Asked about timings.',
+      callerName: 'Corrected Name',
+    });
   });
 });
 

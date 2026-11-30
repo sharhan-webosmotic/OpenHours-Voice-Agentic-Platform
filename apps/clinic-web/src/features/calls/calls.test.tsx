@@ -130,18 +130,18 @@ describe('the call drawer', () => {
     expect(within(dialog).getAllByText('Caller')).not.toHaveLength(0);
   });
 
-  it('claims no summary, because nothing generates one', async () => {
+  it('invents no summary when none came back for the call', async () => {
     renderWith(<CallsPage />, signedIn());
     await openDetails();
 
     const dialog = await screen.findByRole('dialog');
 
     /**
-     * The prototype's drawer leads with a generated "Conversation summary". A summary of a
-     * clinical conversation invented by this screen would be read as the clinic's own record
-     * of the call, so the card keeps its place and says what exists instead.
+     * A summary of a clinical conversation invented by this screen would be read as the
+     * clinic's own record of the call. Only Sarvam's own, from the agent's output variable, is
+     * shown (2026-11-30); without one, the card says so.
      */
-    expect(within(dialog).getByText(/No summary is generated/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/No summary came back for this call/)).toBeInTheDocument();
   });
 
   it('plays a recording only when asked, and says the play is logged', async () => {
@@ -416,5 +416,46 @@ describe('the call list a card opens (2026-11-27)', () => {
       expect(asked?.path).not.toContain('status=');
       expect(asked?.path).not.toContain('from=');
     });
+  });
+});
+
+describe('what the agent pulled out of a call (2026-11-30)', () => {
+  it('shows the summary, and says the AI receptionist wrote it', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/calls': {
+          body: {
+            items: [{ ...call, summary: 'Caller booked an ECG for Tuesday.' }],
+            nextCursor: null,
+          },
+        },
+      }),
+    );
+
+    await openDetails();
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText('Caller booked an ECG for Tuesday.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Written by the AI receptionist/)).toBeInTheDocument();
+  });
+
+  it('names a caller with no record by the name they gave, and says where it came from', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/calls': {
+          body: {
+            items: [{ ...call, patient: null, callerName: 'Test Spoken' }],
+            nextCursor: null,
+          },
+        },
+      }),
+    );
+
+    const row = await screen.findByRole('row', { name: /Test Spoken/ });
+    expect(within(row).getByText(/name said on the call/)).toBeInTheDocument();
   });
 });

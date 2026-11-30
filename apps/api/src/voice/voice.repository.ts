@@ -380,3 +380,27 @@ export const findActiveAgentsWithAppId = async (
       : [{ organisationId: row.organisationId, appId: row.sarvamAppId }],
   );
 };
+
+/**
+ * Every processed call-finished event's clinic and payload, oldest first, for the one-off
+ * backfill of the agent's output variables (2026-11-30). Read with `asSystem`, as the job reads
+ * one event, because each row's own organisation is what says which tenant to write. Bounded,
+ * so a large table is taken in passes rather than in one read.
+ */
+export const processedEventPayloads = async (
+  db: TenantDb,
+  take: number,
+): Promise<readonly { readonly organisationId: string; readonly payload: unknown }[]> => {
+  const rows = await db.webhookEvent.findMany({
+    where: { provider: 'SARVAM', status: 'PROCESSED', organisationId: { not: null } },
+    select: { organisationId: true, payload: true },
+    orderBy: { receivedAt: 'asc' },
+    take,
+  });
+
+  return rows.flatMap((row) =>
+    row.organisationId === null
+      ? []
+      : [{ organisationId: row.organisationId, payload: row.payload }],
+  );
+};

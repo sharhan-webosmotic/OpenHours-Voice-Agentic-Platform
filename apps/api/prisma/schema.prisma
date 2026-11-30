@@ -742,6 +742,12 @@ model Call {
   verification    CallVerification @default(UNCHECKED)
   verifiedAt      DateTime?        @map("verified_at") @db.Timestamptz(6)
   transcript      String?
+  /// PHI: Sarvam's own summary of the call, its `call_summary` output variable. Written by a
+  /// model after the call, so it is shown as such and never taken as a clinical record.
+  summary         String?
+  /// PHI: the name the caller gave on the call, as Sarvam's model heard it (`user_name`). Not a
+  /// patient record and never matched against one; speech recognition mishears names.
+  callerName      String?          @map("caller_name")
   createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
