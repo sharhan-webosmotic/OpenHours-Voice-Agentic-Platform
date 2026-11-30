@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { House, RotateCw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
 import { Logo } from '../components/ui/Logo';
 
 /**
@@ -39,18 +39,55 @@ export class ErrorBoundary extends Component<Props, State> {
       return this.props.children;
     }
 
+    /*
+     * REDESIGNED (2026-11-30): an icon, a plain heading, the reassurance first, a reload and a
+     * way home for when a reload does not help, and who to tell if it keeps happening. Still
+     * nothing about the error itself, for the reason above. The home link is a plain anchor:
+     * this sits outside the router, which may be what failed.
+     */
     return (
       <main className="flex min-h-screen items-center justify-center bg-background p-6">
-        <div className="flex w-full max-w-md flex-col gap-5">
-          <Logo className="self-center" />
-          <Card className="flex flex-col items-start gap-3">
-            <h1 className="m-0 text-xl font-bold text-default">Something went wrong</h1>
-            <p className="m-0 text-xs text-muted">
-              This page could not be displayed. Your data has not been changed. Reloading usually
-              resolves it.
-            </p>
-            <Button onClick={() => window.location.reload()}>Reload the page</Button>
-          </Card>
+        <div className="flex w-full max-w-[460px] flex-col items-center gap-6">
+          <Logo />
+          <div className="flex w-full flex-col items-center gap-5 rounded-[24px] border border-border-chrome bg-surface px-8 py-9 text-center shadow-card">
+            <span
+              aria-hidden="true"
+              className="grid size-14 place-items-center rounded-2xl bg-warning-surface text-warning"
+            >
+              <TriangleAlert size={26} />
+            </span>
+            <div className="flex flex-col gap-2">
+              <h1 className="m-0 font-bold text-[1.375rem] text-default tracking-[-0.3px]">
+                Something went wrong
+              </h1>
+              <p className="m-0 text-muted text-sm leading-relaxed">
+                This page could not be shown. Nothing was lost: every booking, patient and call is
+                saved as it was. Reloading usually puts it right.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-success-surface px-3 py-1 font-semibold text-success text-xs">
+              <ShieldCheck size={13} aria-hidden="true" />
+              Your data is safe
+            </span>
+            <div className="flex w-full flex-col gap-2.5 sm:flex-row sm:justify-center">
+              <Button onClick={() => window.location.reload()}>
+                <RotateCw size={15} aria-hidden="true" />
+                Reload the page
+              </Button>
+              <a
+                href="/"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-border-chrome bg-surface px-5 font-semibold text-default text-sm hover:bg-surface-muted"
+              >
+                <House size={15} aria-hidden="true" />
+                Back to the console
+              </a>
+            </div>
+          </div>
+          <p className="m-0 max-w-[380px] text-center text-subtle text-xs leading-relaxed">
+            If this keeps happening, tell your ClinicAI contact what you were doing when it
+            appeared. No details of the error are shown here, because they can contain patient
+            information.
+          </p>
         </div>
       </main>
     );
