@@ -212,6 +212,17 @@ const configSchema = z
      */
     PRESIGNED_URL_TTL_SECONDS: z.coerce.number().int().positive().max(3600).default(300),
 
+    /**
+     * How a report PDF reaches the browser (D-029).
+     *
+     * `inline` (the default) returns the finished file in the response, so reports work on
+     * a machine with no object storage. `storage` puts it in the recordings bucket under
+     * `reports/<organisation>/<id>.pdf` and returns a presigned URL instead, which is how
+     * D-007 wants large files served once storage is in place. Switching is configuration
+     * only: the PDF and the screen are the same either way.
+     */
+    REPORT_PDF_DELIVERY: z.enum(['inline', 'storage']).default('inline'),
+
     /** How many days of database dumps to keep in the backups bucket. */
     BACKUP_RETENTION_DAYS: z.coerce.number().int().positive().max(3650).default(30),
   })

@@ -4,6 +4,8 @@ import {
   type PatientDetail,
   type PatientDirectorySummary,
   type PatientListPage,
+  type PatientImportSummary,
+  type PatientImportTemplate,
   type PatientListQuery,
   type PatientReportFileUrl,
   type PatientReportList,
@@ -82,6 +84,34 @@ export const patientsApi = api.injectEndpoints({
       ],
     }),
 
+    /**
+     * Importing patients from Excel (D-030). One endpoint, twice: a dry run that checks the
+     * file and writes nothing, then the import itself. Only the real import changes the list.
+     */
+    importPatients: build.mutation<
+      PatientImportSummary,
+      { readonly file: Blob; readonly dryRun: boolean }
+    >({
+      query: ({ file, dryRun }) => ({
+        path: `${DASHBOARD_PATHS.patientImport}${toQueryString({ dryRun: String(dryRun) })}`,
+        method: 'POST',
+        body: file,
+      }),
+      invalidatesTags: (_result, _error, { dryRun }) =>
+        dryRun
+          ? []
+          : [
+              { type: 'Patient', id: 'LIST' },
+              // The booking form's patient picker is a patient list too.
+              { type: 'Appointment', id: 'LIST' },
+            ],
+    }),
+
+    /** The template, fetched at the click and never cached, as a report's PDF is. */
+    patientImportTemplate: build.mutation<PatientImportTemplate, void>({
+      query: () => ({ path: DASHBOARD_PATHS.patientImportTemplate }),
+    }),
+
     /** A patient's previous medical reports (D-028), newest first. */
     patientReports: build.query<PatientReportList, string>({
       query: (patientId) => ({ path: DASHBOARD_PATHS.patientReports(patientId) }),
@@ -127,4 +157,6 @@ export const {
   usePatientReportsQuery,
   useUploadPatientReportMutation,
   usePatientReportFileUrlMutation,
+  useImportPatientsMutation,
+  usePatientImportTemplateMutation,
 } = patientsApi;

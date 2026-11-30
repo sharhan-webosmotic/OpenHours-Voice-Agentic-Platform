@@ -458,7 +458,7 @@ const SUBTITLES: Readonly<Record<string, string>> = {
   '/staff': 'The doctors and the team',
   '/settings': 'Hours, doctors and how the clinic runs',
   '/reminders': 'Messages sent before a visit',
-  '/reports': 'How the clinic is doing',
+  '/reports': 'Patients, appointments and calls for any period, as a PDF',
 };
 
 /** A page heading for a screen that needs its own, inside the shell's. */

@@ -46,5 +46,6 @@ export const makeTestConfig = (overrides: Partial<Config> = {}): Config =>
     BACKUPS_BUCKET: 'test-backups',
     PRESIGNED_URL_TTL_SECONDS: 300,
     BACKUP_RETENTION_DAYS: 30,
+    REPORT_PDF_DELIVERY: 'inline',
     ...overrides,
   });

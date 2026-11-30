@@ -853,3 +853,61 @@ edit form, and the API and the column are unchanged.
 
 **Unchanged:** reports are never read, summarised or acted on by the voice agent (rule 9), and
 nothing about a report's contents is stored outside the file.
+
+## D-029 Reports are the owner's, built on the server, and work with or without storage
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** a Reports page produces a patients, appointments or call logs report over a range of
+clinic-local days (both ends included, at most 366 days, at most 5,000 rows, past which the
+report says it was cut short). It is shown as a preview and downloaded as a PDF. The API writes
+every cell, in the clinic's time zone, and the preview and the PDF are drawn from that one
+document, so the file never says something the screen did not.
+
+**Who:** a new `reports` resource, read by the CLINIC_OWNER only. The clinic is moving to one
+owner login shared with the front desk, and a report names patients and leaves the platform as a
+file, so no other role and no platform role reads one. The preview and the export are each
+audited (`report.generated`, `report.exported`) with the report type, the period and the row
+count, never a value from a row.
+
+**First visit or follow-up:** a patient's earliest appointment that was not cancelled, at any
+time, is their first visit, and every one after it a follow-up. A cancelled booking before it,
+or for a patient with nothing else, is still a first visit, because they have not been seen.
+
+**How the PDF is delivered:** built on the server with pdfkit, whole in memory, never streamed
+(D-007). `REPORT_PDF_DELIVERY=storage` puts it in the recordings bucket under
+`reports/<organisation>/<id>.pdf` and returns a presigned URL, as D-007 wants for large files.
+The default, `inline`, returns the file in the response, so reports work on a machine with no
+object storage. Switching is configuration only.
+
+**Why:** the clinic asked for exportable reports; storage is not settled for every environment,
+and a feature that only works once it is would not work today.
+
+## D-030 Patients are imported from an Excel file, checked before they are added
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** the Patients page imports patients from an `.xlsx` workbook with the same fields as the
+Add Patient form (Full name and Phone required; Date of birth, Sex, Email, Contact number and Notes
+optional). Columns are found by their heading in row 1, ignoring case and spacing, with common
+other names accepted (Name, Mobile, DOB, Gender). A template with the headings and a sheet of
+instructions is offered for download. Up to 1,000 patients and 2 MB per file; only the first sheet
+is read; the older `.xls` format is not.
+
+**How:** every row goes through the shared `patientSchema`, the form's own rules, and every new
+patient is created by the same `createWithin` the form uses, so each is audited as one typed in.
+The import runs twice: a dry run that writes nothing and reports by row number what would be added,
+skipped or refused, then the import itself, which repeats every check on the file sent again and
+creates the new patients in one transaction. An import is audited with counts only.
+
+**Duplicates:** a row with the same phone AND the same name (ignoring case and spacing) as a patient
+already registered, or as an earlier row of the file, is skipped. The same phone with a different
+name is added, because families share a number (as the patient phone index already allows).
+
+**Who:** governed by `patients:write`, as adding a patient is.
+
+**Errors never echo the file:** a problem names the row and the column, never what was in the cell.
+
+**Also decided:** the patient directory's number column is headed Phone rather than Contact.
+
+**Dependency:** exceljs, pinned at 4.4.0, reads and writes the workbook on the API.

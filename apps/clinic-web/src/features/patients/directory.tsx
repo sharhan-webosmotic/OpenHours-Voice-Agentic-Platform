@@ -103,7 +103,8 @@ const SummaryTile = ({
 
 export const DIRECTORY_COLUMNS = [
   'Patient',
-  'Contact',
+  // "Phone" since 2026-11-30: the column leads with the number calls are matched by.
+  'Phone',
   'Last appointment',
   'Next appointment',
   'Status',

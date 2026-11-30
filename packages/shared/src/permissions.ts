@@ -86,6 +86,7 @@ export const RESOURCES = [
   'analytics',
   'audit_log',
   'integration_errors',
+  'reports',
 ] as const;
 
 export type Resource = (typeof RESOURCES)[number];
@@ -311,6 +312,19 @@ export const PERMISSIONS: Matrix = {
     SUPER_ADMIN: r(),
     INTERNAL_ADMIN: r(),
     CLINIC_OWNER: none,
+    CLINIC_MANAGER: none,
+    DOCTOR: none,
+    STAFF: none,
+    VOICE_AGENT: none,
+  } /**
+   * Patient, appointment and call reports with names and numbers, exported as a PDF (D-029).
+   * The clinic owner only: an export takes patient data off the platform, and the clinic runs
+   * on the owner's login. No platform role, because a report is patient data, not usage.
+   */,
+  reports: {
+    SUPER_ADMIN: none,
+    INTERNAL_ADMIN: none,
+    CLINIC_OWNER: r(),
     CLINIC_MANAGER: none,
     DOCTOR: none,
     STAFF: none,
