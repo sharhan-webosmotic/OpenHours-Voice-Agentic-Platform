@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Check, ChevronRight, Clock, FileText, UserX } from 'lucide-react';
+import { Check, ChevronRight, FileText, UserX } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { canTransition } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -189,15 +189,16 @@ export const AppointmentDetail = ({
       : [['Cancellation reason', appointment.cancellationReason] as const]),
   ];
 
-  const offersOutcome =
-    canWrite && !confirming && !recordingVisit && started && (offersCompleted || offersNoShow);
   /**
-   * SAID, NOT HIDDEN (2026-11-27). Before the start time the outcome buttons are withheld, which
-   * is the rule, but an empty panel read as "this feature is missing". The panel now says when
-   * the visit can be marked.
+   * NO TIME LOCK ON A VISIT (2026-11-30). "Mark as visited" is offered whatever the time: the
+   * clinic asked for it, because a patient seen early is still seen, and the visit is recorded
+   * at the moment the desk marks it. It replaces the start-time rule of 2026-11-27, which the
+   * server never enforced. A no show still waits for the start time: nobody can fail to come to
+   * a visit that has not begun.
    */
-  const outcomeLater =
-    canWrite && !confirming && !recordingVisit && !started && (offersCompleted || offersNoShow);
+  const offersNoShowNow = offersNoShow && started;
+  const offersOutcome =
+    canWrite && !confirming && !recordingVisit && (offersCompleted || offersNoShowNow);
   const completed = appointment.status === 'COMPLETED';
   const awaitsConfirmation =
     canWrite &&
@@ -351,7 +352,7 @@ export const AppointmentDetail = ({
                   Mark as visited
                 </Button>
               )}
-              {offersNoShow && (
+              {offersNoShowNow && (
                 <Button
                   kind="ghost"
                   fullWidth
@@ -366,32 +367,6 @@ export const AppointmentDetail = ({
                   Mark as no show
                 </Button>
               )}
-            </section>
-          )}
-
-          {outcomeLater && (
-            <section
-              className="flex flex-col gap-2 rounded-2xl border border-border-chrome border-dashed p-4"
-              aria-labelledby="visit-outcome-later"
-            >
-              <h3
-                id="visit-outcome-later"
-                className="m-0 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
-              >
-                Visit outcome
-              </h3>
-              <p className="m-0 flex items-start gap-2 text-muted text-xs leading-relaxed">
-                <Clock size={14} aria-hidden="true" className="mt-px shrink-0 text-subtle" />
-                <span>
-                  Mark as visited, with the prescription and a follow-up date, or record a no show,
-                  from{' '}
-                  <strong className="font-semibold text-default">
-                    {formatTime(appointment.startAt, timeZone)} on{' '}
-                    {formatLongDate(appointment.startAt, timeZone)}
-                  </strong>
-                  , when the appointment starts.
-                </span>
-              </p>
             </section>
           )}
 

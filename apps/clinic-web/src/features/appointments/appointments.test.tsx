@@ -290,7 +290,7 @@ describe('the visit outcome in the drawer', () => {
       within(dialog).getByText('No prescription is on file for this visit.'),
     ).toBeInTheDocument();
     expect(within(dialog).getByText('No follow-up was set at this visit.')).toBeInTheDocument();
-    // Closed, so neither the outcome buttons nor the "later" note are offered.
+    // Closed, so the outcome buttons are not offered.
     expect(within(dialog).queryByText('Visit outcome')).not.toBeInTheDocument();
   });
 
@@ -307,20 +307,18 @@ describe('the visit outcome in the drawer', () => {
     );
   };
 
-  it('is not offered before the visit, and says when it will be (2026-11-27)', async () => {
+  it('offers Mark as visited before the start time, but not a no show (2026-11-30)', async () => {
     drawerAt('2026-11-01T00:00:00.000Z');
 
     const dialog = await screen.findByRole('dialog');
 
-    // The panel is there and says when, so the action does not look missing.
-    expect(within(dialog).getByText('Visit outcome')).toBeInTheDocument();
-    expect(within(dialog).getByText(/when the appointment starts/)).toBeInTheDocument();
-    expect(
-      within(dialog).queryByRole('button', { name: 'Mark as visited' }),
-    ).not.toBeInTheDocument();
+    // No time lock on a visit: a patient seen early is still seen.
+    expect(within(dialog).getByRole('button', { name: 'Mark as visited' })).toBeInTheDocument();
+    // Nobody can fail to come to a visit that has not begun.
     expect(
       within(dialog).queryByRole('button', { name: 'Mark as no show' }),
     ).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/when the appointment starts/)).not.toBeInTheDocument();
   });
 
   it('is offered once the visit has started, and records the prescription and follow-up', async () => {
