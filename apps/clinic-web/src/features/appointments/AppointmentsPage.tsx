@@ -52,6 +52,16 @@ type View = (typeof VIEWS)[number];
 
 const PAGE_SIZE = 25;
 
+/** What the booking sheet opens on: a day, and a slot when a free time was picked. */
+type BookingStart = {
+  readonly day?: ClinicDay;
+  readonly slot?: {
+    readonly doctorId: string;
+    readonly serviceId: string;
+    readonly startAt: string;
+  };
+};
+
 type Scope = { readonly kind: 'awaiting' } | { readonly kind: 'ai'; readonly madeOn: ClinicDay };
 
 /** Which list a card opened, and the way back to the whole book. */
@@ -169,22 +179,9 @@ export const AppointmentsPage = () => {
   const bookingFromLink = params.get('book') === '1';
   /**
    * A free slot from the overview's "Free slots today" adds `doctorId`, `serviceId` and
-   * `startAt` (and `date`), so the sheet opens on that slot. Read once, with the link.
+   * `startAt` (and `date`), so the sheet opens on that slot.
    */
-  const [booking, setBooking] = useState<
-    | {
-        readonly day?: ClinicDay;
-        readonly slot?: {
-          readonly doctorId: string;
-          readonly serviceId: string;
-          readonly startAt: string;
-        };
-      }
-    | undefined
-  >(() => {
-    if (!bookingFromLink) {
-      return undefined;
-    }
+  const bookingFromParams = (): BookingStart => {
     const doctorId = params.get('doctorId');
     const serviceId = params.get('serviceId');
     const startAt = params.get('startAt');
@@ -194,10 +191,22 @@ export const AppointmentsPage = () => {
         ? { slot: { doctorId, serviceId, startAt } }
         : {}),
     };
-  });
+  };
+  const [booking, setBooking] = useState<BookingStart | undefined>(() =>
+    bookingFromLink ? bookingFromParams() : undefined,
+  );
   const initialPatientId = params.get('patientId') ?? undefined;
 
+  /**
+   * READ ON EVERY VISIT OF THE LINK, NOT ONLY THE FIRST (2026-11-30). The top bar's New
+   * Appointment is a link to this page with `?book=1`. Clicked from another page it mounts this
+   * one, and the state above reads it. Clicked while ALREADY here, nothing mounts, so the sheet
+   * never opened and the button looked dead. A sheet already open is left as it is.
+   */
   if (bookingFromLink) {
+    if (booking === undefined) {
+      setBooking(bookingFromParams());
+    }
     const next = new URLSearchParams(params);
     for (const key of ['book', 'doctorId', 'serviceId', 'startAt']) {
       next.delete(key);

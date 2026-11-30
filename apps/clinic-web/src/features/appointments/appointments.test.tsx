@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Link } from 'react-router';
 import { renderWith, stubClient, user } from '../../test-support/harness';
 import {
   APPOINTMENT_ID,
@@ -977,5 +978,26 @@ describe('the lists the overview cards open (2026-11-27)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Show all appointments' }));
 
     expect(screen.queryByText(/Showing Awaiting confirmation/)).not.toBeInTheDocument();
+  });
+});
+
+describe('the top bar New Appointment while already on this page (2026-11-30)', () => {
+  it('opens the booking sheet, though the page does not mount again', async () => {
+    renderWith(
+      <>
+        {/* Stands in for the top bar's link, which is outside this page. */}
+        <Link to="/appointments?book=1">New Appointment</Link>
+        <AppointmentsPage />
+      </>,
+      signedIn(),
+      ['/appointments'],
+    );
+
+    await screen.findByRole('table');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'New Appointment' }));
+
+    expect(await screen.findByRole('dialog', { name: /Book/ })).toBeInTheDocument();
   });
 });
