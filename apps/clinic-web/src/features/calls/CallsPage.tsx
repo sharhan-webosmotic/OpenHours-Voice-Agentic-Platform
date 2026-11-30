@@ -20,7 +20,7 @@ import { useOverviewQuery } from '../overview/api';
 import { AgentCard, VoiceMetrics } from './dashboard';
 import { useCallsQuery } from './api';
 import { CallDetail } from './CallDetail';
-import { PillSelect } from './CallFilters';
+import { PillSelect } from '../../components/ui/PillSelect';
 import {
   callerLabel,
   directionLabel,

@@ -64,7 +64,7 @@ describe('the appointment list', () => {
       }),
     );
 
-    expect(await screen.findByText('No appointments this month')).toBeInTheDocument();
+    expect(await screen.findByText('No appointments yet')).toBeInTheDocument();
     /**
      * ONE, in the empty state, which names the next step as the house rule for an empty state
      * asks. The toolbar's was removed (2026-11-30): the top bar's is on every screen.
@@ -79,7 +79,7 @@ describe('the appointment list', () => {
     });
 
     renderWith(<AppointmentsPage />, stub);
-    await screen.findByText('No appointments this month');
+    await screen.findByText('No appointments yet');
 
     await userEvent.type(screen.getByLabelText('Date'), '2026-11-17');
 
@@ -1078,5 +1078,72 @@ describe('the desk books any time (D-026, 2026-11-30)', () => {
 
     expect(await screen.findByText('Enter the date and the time.')).toBeInTheDocument();
     expect(sentStartAt(stub)).toBeUndefined();
+  });
+});
+
+describe('the appointments list page (2026-11-30)', () => {
+  it('lists every appointment, newest booking first, with no month window', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub);
+    await screen.findByRole('row', { name: /Test Patient One/ });
+
+    const asked = stub.calls.requests.find((request) =>
+      request.path.startsWith('/api/v1/appointments?'),
+    );
+    expect(asked?.path).toContain('sort=created_desc');
+    expect(asked?.path).not.toMatch(/[?&](from|to)=/);
+    // The calendar's arrows and period name nothing in a list, so they are not drawn.
+    expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^[A-Z][a-z]+ \d{4}$/)).not.toBeInTheDocument();
+  });
+
+  it('sorts and filters by who booked on the server', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub);
+    await screen.findByRole('row', { name: /Test Patient One/ });
+
+    await userEvent.selectOptions(screen.getByLabelText('Sort by'), 'start_asc');
+    await userEvent.selectOptions(screen.getByLabelText('Booked by'), 'VOICE_AGENT');
+
+    await waitFor(() => {
+      const last = stub.calls.requests
+        .filter((request) => request.path.startsWith('/api/v1/appointments?'))
+        .at(-1);
+      expect(last?.path).toContain('sort=start_asc');
+      expect(last?.path).toContain('source=VOICE_AGENT');
+    });
+  });
+
+  it('marks who booked each row in words, and plays an AI booking call from the row', async () => {
+    const callId = '01900000-0000-7000-8000-0000000000c1';
+    renderWith(
+      <AppointmentsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/appointments': {
+          body: {
+            items: [
+              {
+                ...appointment,
+                source: 'VOICE_AGENT',
+                bookingCall: { id: callId, hasRecording: true },
+              },
+            ],
+            nextCursor: null,
+          },
+        },
+        [`GET /api/v1/calls/${callId}/recording-url`]: {
+          body: { url: 'https://storage.test/booking.wav?signature=stub', expiresInSeconds: 300 },
+        },
+      }),
+    );
+
+    const row = await screen.findByRole('row', { name: /Test Patient One/ });
+    expect(within(row).getByText('AI receptionist')).toBeInTheDocument();
+
+    await userEvent.click(within(row).getByRole('button', { name: /Play the booking call/ }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('region', { name: 'Booking call' })).toBeInTheDocument();
   });
 });

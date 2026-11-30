@@ -351,3 +351,44 @@ export const solePatientByPhone = async (
 
   return rows.length === 1 ? (rows[0]?.id ?? null) : null;
 };
+
+/**
+ * Incoming calls from these lines in a window, for matching an AI booking to the call it was
+ * made on (2026-11-30). Only what the match needs: the line, when the call ran, and whether a
+ * recording is stored. The key itself is never selected.
+ */
+export const callsFromLinesBetween = async (
+  db: TenantDb,
+  organisationId: string,
+  lines: readonly string[],
+  from: Date,
+  to: Date,
+): Promise<
+  readonly {
+    readonly id: string;
+    readonly fromE164: string;
+    readonly startedAt: Date | null;
+    readonly endedAt: Date | null;
+    readonly hasRecording: boolean;
+  }[]
+> => {
+  const rows = await db.call.findMany({
+    where: {
+      organisationId,
+      direction: 'INBOUND',
+      fromE164: { in: [...lines] },
+      startedAt: { gte: from, lte: to },
+    },
+    select: { id: true, fromE164: true, startedAt: true, endedAt: true, recordingKey: true },
+    orderBy: { startedAt: 'asc' },
+    take: 500,
+  });
+
+  return rows.map((row) => ({
+    id: row.id,
+    fromE164: row.fromE164,
+    startedAt: row.startedAt,
+    endedAt: row.endedAt,
+    hasRecording: row.recordingKey !== null,
+  }));
+};

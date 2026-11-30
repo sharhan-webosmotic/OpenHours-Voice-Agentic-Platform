@@ -1,20 +1,18 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Bot, Play, UserRound } from 'lucide-react';
+import { Bot, UserRound } from 'lucide-react';
 import type { CallView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
-import { AudioPlayer } from '../../components/ui/AudioPlayer';
-import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
 import { Spinner } from '../../components/ui/Spinner';
 import { MetricRow } from '../../components/ui/Stat';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
-import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
 import { formatDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
-import { useCallQuery, useCallRecordingUrlMutation } from './api';
+import { useCallQuery } from './api';
+import { CallRecording } from './CallRecording';
 import {
   callerLabel,
   directionLabel,
@@ -130,10 +128,6 @@ export const CallDetail = ({
   readonly onClose: () => void;
 }) => {
   const detail = useCallQuery(call.id);
-  const canHearRecording = useCan('recordings', 'read');
-  const [mintUrl, minting] = useCallRecordingUrlMutation();
-  const [audioUrl, setAudioUrl] = useState<string | undefined>(undefined);
-  const [audioError, setAudioError] = useState<string | undefined>(undefined);
 
   const started = call.startedAt ?? call.createdAt;
 
@@ -233,67 +227,7 @@ export const CallDetail = ({
         <div className="flex min-w-0 flex-col gap-5 md:-mr-4 md:overflow-y-auto md:py-6 md:pr-4">
           <section className="flex flex-col gap-2.5 rounded-2xl border border-border-chrome p-4">
             <SectionTitle>Recording</SectionTitle>
-
-            {!canHearRecording && (
-              <p className="m-0 text-muted text-xs">
-                {/* The matrix, in words. A doctor and a platform role are denied outright, and
-                    staff only while the clinic has switched it on. */}
-                Your role cannot play call recordings at this clinic.
-              </p>
-            )}
-
-            {canHearRecording && !call.hasRecording && (
-              <p className="m-0 text-muted text-xs">
-                There is no recording for this call yet. It may not have been recorded, or the copy
-                from the provider may still be running.
-              </p>
-            )}
-
-            {canHearRecording && call.hasRecording && audioUrl === undefined && (
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  kind="ink"
-                  size="sm"
-                  disabled={minting.isLoading}
-                  onClick={() => {
-                    setAudioError(undefined);
-                    mintUrl(call.id)
-                      .unwrap()
-                      .then((result) => {
-                        setAudioUrl(result.url);
-                      })
-                      .catch((caught: unknown) => {
-                        setAudioError(errorMessage(caught, 'The recording could not be opened.'));
-                      });
-                  }}
-                >
-                  <Play size={13} aria-hidden="true" />
-                  {minting.isLoading ? 'Opening…' : 'Play recording'}
-                </Button>
-                <p className="m-0 min-w-0 flex-1 text-subtle text-xs">
-                  {/* Said out loud, because it is true and because it explains the button: the
-                      URL is short-lived and every play is recorded against your name. */}
-                  Opening a recording is logged against your account, and the link expires shortly
-                  after it is opened.
-                </p>
-              </div>
-            )}
-
-            {audioUrl !== undefined && (
-              // Starts on the click that asked for it: "Play recording" is the request to hear it.
-              <AudioPlayer
-                src={audioUrl}
-                label="call recording"
-                autoPlay
-                onError={() => {
-                  setAudioError(
-                    'The recording could not be played. Close this call and try again.',
-                  );
-                }}
-              />
-            )}
-
-            {audioError !== undefined && <Alert kind="danger">{audioError}</Alert>}
+            <CallRecording callId={call.id} hasRecording={call.hasRecording} />
           </section>
 
           <section className="flex flex-col gap-3">

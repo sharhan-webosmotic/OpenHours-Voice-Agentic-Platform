@@ -986,6 +986,95 @@ describe('the appointment list behind the overview cards', () => {
   });
 });
 
+describe('the appointments page list (2026-11-30)', () => {
+  const page = async (token: string, query: string) => {
+    const response = await request(app)
+      .get(`/api/v1/appointments?${query}&limit=100`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(response.status).toBe(200);
+    return jsonBody<{
+      items: readonly {
+        id: string;
+        source: string;
+        createdAt: string;
+        bookingCall?: { id: string; hasRecording: boolean } | null;
+      }[];
+    }>(response).items;
+  };
+
+  it('lists the newest booking first when asked', async () => {
+    const token = await tokenFor(ownerEmail);
+    const earlier = ((await book(token)).body as Booking).appointmentId;
+    const later = ((await book(token)).body as Booking).appointmentId;
+
+    const ids = (await page(token, 'sort=created_desc')).map((item) => item.id);
+
+    expect(ids.indexOf(later)).toBeLessThan(ids.indexOf(earlier));
+    const created = (await page(token, 'sort=created_desc')).map((item) => item.createdAt);
+    expect(created).toEqual(created.toSorted().toReversed());
+  }, 120_000);
+
+  it('filters by who booked', async () => {
+    const token = await tokenFor(ownerEmail);
+    const byAgent = ((await book(token)).body as Booking).appointmentId;
+    await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.update({ where: { id: byAgent }, data: { source: 'VOICE_AGENT' } }),
+    );
+
+    const agents = await page(token, 'source=VOICE_AGENT');
+    const desk = await page(token, 'source=DASHBOARD');
+
+    expect(agents.map((item) => item.id)).toContain(byAgent);
+    expect(agents.every((item) => item.source === 'VOICE_AGENT')).toBe(true);
+    expect(desk.map((item) => item.id)).not.toContain(byAgent);
+  }, 120_000);
+
+  it('links an AI booking to the call it was made on, for a role that reads calls only', async () => {
+    const token = await tokenFor(ownerEmail);
+    const booked = ((await book(token)).body as Booking).appointmentId;
+    const callId = uuidV7();
+
+    await asPlatform(ownerClient(), async (tx) => {
+      const row = await tx.appointment.update({
+        where: { id: booked },
+        data: { source: 'VOICE_AGENT' },
+        select: { createdAt: true, patient: { select: { phone: true } } },
+      });
+      // The call was running when the agent wrote the booking.
+      await tx.call.create({
+        data: {
+          id: callId,
+          organisationId: clinic.organisationId,
+          externalCallId: `booking-call-${callId}`,
+          direction: 'INBOUND',
+          status: 'COMPLETED',
+          fromE164: row.patient.phone,
+          toE164: '+918000000001',
+          startedAt: new Date(row.createdAt.getTime() - 60_000),
+          endedAt: new Date(row.createdAt.getTime() + 30_000),
+          durationSeconds: 90,
+          recordingKey: `recordings/${clinic.organisationId}/${callId}.wav`,
+        },
+      });
+    });
+
+    const owners = (await page(token, 'source=VOICE_AGENT')).find((item) => item.id === booked);
+    expect(owners?.bookingCall).toEqual({ id: callId, hasRecording: true });
+
+    const detail = await request(app)
+      .get(`/api/v1/appointments/${booked}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(jsonBody<{ bookingCall: unknown }>(detail).bookingCall).toEqual({
+      id: callId,
+      hasRecording: true,
+    });
+
+    // A doctor reads only their own calls, so an appointment tells them nothing about one.
+    const doctors = await page(await tokenFor(doctorEmail), 'source=VOICE_AGENT');
+    expect(doctors.every((item) => item.bookingCall === null)).toBe(true);
+  }, 120_000);
+});
+
 describe('searching the appointment list', () => {
   /**
    * The search the prototype's appointment screen has and the endpoint did not.

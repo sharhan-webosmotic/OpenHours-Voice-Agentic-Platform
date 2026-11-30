@@ -3,6 +3,7 @@ import {
   canTransition,
   clinicDayOf,
   holdsSlot,
+  permissionScope,
   startOfClinicDay,
   weekdayOf,
   type AgendaRange,
@@ -37,6 +38,7 @@ import {
   type Slot,
 } from '../availability/availability.engine.js';
 import { findDoctorIdForUser } from '../patients/patients.repository.js';
+import * as callsRepository from '../calls/calls.repository.js';
 import * as repository from './appointments.repository.js';
 
 /**
@@ -111,6 +113,11 @@ export type AppointmentView = {
     readonly notes: string | null;
   } | null;
   readonly createdAt: string;
+  /**
+   * The call an AI booking was made on (2026-11-30). Resolved by the list and the detail only,
+   * and null for a role that may not read the whole clinic's call history.
+   */
+  readonly bookingCall?: { readonly id: string; readonly hasRecording: boolean } | null;
 };
 
 const toView = (row: repository.AppointmentListRow): AppointmentView => ({
@@ -166,6 +173,74 @@ const maskView = (view: AppointmentView): AppointmentView => ({
   followUp: null,
 });
 
+/** How long after a call's end a booking still counts as made on it: the webhook can lag. */
+const BOOKING_CALL_GRACE_MS = 5 * 60_000;
+/** A call with no end recorded is taken to have run at most this long. */
+const OPEN_CALL_MS = 60 * 60_000;
+
+/**
+ * Each AI booking's call, matched by the caller's line and the moment it was booked
+ * (2026-11-30): the incoming call from the patient's number that was running when the booking
+ * was written. The call log holds no appointment id for these, because the agent's tools are
+ * not told which call they are on.
+ *
+ * Only for a role that reads the whole clinic's call history; anyone else gets null, so a
+ * doctor or a support role learns nothing about calls from an appointment. Hearing the
+ * recording is a separate permission, checked when its link is minted.
+ */
+const withBookingCalls = async (
+  db: TenantDb,
+  principal: Principal,
+  organisationId: string,
+  views: readonly AppointmentView[],
+): Promise<AppointmentView[]> => {
+  const none = views.map((view) => ({ ...view, bookingCall: null }));
+
+  if (permissionScope(principal.role, 'call_history', 'read') !== 'all') {
+    return none;
+  }
+
+  const candidates = views.filter(
+    (view) => view.source === 'VOICE_AGENT' && view.patient.phone !== null,
+  );
+
+  if (candidates.length === 0) {
+    return none;
+  }
+
+  const bookedAt = candidates.map((view) => Date.parse(view.createdAt));
+  const calls = await callsRepository.callsFromLinesBetween(
+    db,
+    organisationId,
+    [...new Set(candidates.map((view) => view.patient.phone ?? ''))],
+    new Date(Math.min(...bookedAt) - OPEN_CALL_MS),
+    new Date(Math.max(...bookedAt)),
+  );
+
+  return views.map((view) => {
+    if (view.source !== 'VOICE_AGENT' || view.patient.phone === null) {
+      return { ...view, bookingCall: null };
+    }
+
+    const at = Date.parse(view.createdAt);
+    const match = calls
+      .filter((call) => {
+        if (call.fromE164 !== view.patient.phone || call.startedAt === null) {
+          return false;
+        }
+        const start = call.startedAt.getTime();
+        const end = (call.endedAt?.getTime() ?? start + OPEN_CALL_MS) + BOOKING_CALL_GRACE_MS;
+        return start <= at && at <= end;
+      })
+      .at(-1);
+
+    return {
+      ...view,
+      bookingCall: match === undefined ? null : { id: match.id, hasRecording: match.hasRecording },
+    };
+  });
+};
+
 export const doctorScope = async (
   db: TenantDb,
   organisationId: string,
@@ -200,6 +275,8 @@ export type ListQuery = {
   readonly bookedBy?: 'AI' | undefined;
   readonly createdFrom?: string | undefined;
   readonly createdTo?: string | undefined;
+  readonly source?: 'VOICE_AGENT' | 'DASHBOARD' | undefined;
+  readonly sort?: 'start_asc' | 'start_desc' | 'created_desc' | undefined;
   readonly cursor?: string | undefined;
   readonly limit: number;
 };
@@ -232,6 +309,8 @@ const listWithin = async (
     ...(query.bookedBy === 'AI' ? { bookedByAi: true } : {}),
     ...(query.createdFrom === undefined ? {} : { createdFrom: new Date(query.createdFrom) }),
     ...(query.createdTo === undefined ? {} : { createdTo: new Date(query.createdTo) }),
+    ...(query.source === undefined ? {} : { source: query.source }),
+    ...(query.sort === undefined ? {} : { sort: query.sort }),
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
     take: query.limit + 1,
   });
@@ -246,7 +325,12 @@ const listWithin = async (
   });
 
   return {
-    items: page.map((row) => (masked ? maskView(toView(row)) : toView(row))),
+    items: await withBookingCalls(
+      db,
+      principal,
+      organisationId,
+      page.map((row) => (masked ? maskView(toView(row)) : toView(row))),
+    ),
     nextCursor: rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,
   };
 };
@@ -272,8 +356,11 @@ const getWithin = async (
   await recordRead(db, 'appointment', appointmentId);
 
   const view = toView(row);
+  const [withCall] = await withBookingCalls(db, principal, organisationId, [
+    shouldMask(scope, false) ? maskView(view) : view,
+  ]);
 
-  return shouldMask(scope, false) ? maskView(view) : view;
+  return withCall ?? view;
 };
 
 /**

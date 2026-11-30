@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import {
+  ArrowDownUp,
+  Bot,
+  ChevronLeft,
+  ChevronRight,
+  Play,
+  SlidersHorizontal,
+  UserRound,
+  X,
+} from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import {
   APPOINTMENT_STATUSES,
@@ -16,7 +25,8 @@ import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Spinner } from '../../components/ui/Spinner';
 import { Badge, Cell, Row, Table } from '../../components/ui/Table';
-import { DateInput, FilterSelect, Pager, SearchInput } from '../../components/ui/Toolbar';
+import { PillSelect } from '../../components/ui/PillSelect';
+import { DateInput, Pager, SearchInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
@@ -52,6 +62,26 @@ type View = (typeof VIEWS)[number];
 
 const PAGE_SIZE = 25;
 
+type ListSort = 'created_desc' | 'start_desc' | 'start_asc';
+
+const SORT_OPTIONS: readonly { readonly value: ListSort; readonly label: string }[] = [
+  { value: 'created_desc', label: 'Newest bookings first' },
+  { value: 'start_desc', label: 'Visit date, latest first' },
+  { value: 'start_asc', label: 'Visit date, earliest first' },
+];
+
+const SORT_CAPTIONS: Readonly<Record<ListSort, string>> = {
+  created_desc: 'Appointments, newest booking first',
+  start_desc: 'Appointments, latest visit first',
+  start_asc: 'Appointments, earliest visit first',
+};
+
+const BOOKED_BY_OPTIONS = [
+  { value: '', label: 'Booked by anyone' },
+  { value: 'VOICE_AGENT', label: 'AI receptionist' },
+  { value: 'DASHBOARD', label: 'Front desk' },
+];
+
 type Scope = { readonly kind: 'awaiting' } | { readonly kind: 'ai'; readonly madeOn: ClinicDay };
 
 /** Which list a card opened, and the way back to the whole book. */
@@ -70,7 +100,7 @@ const ScopeBar = ({ label, onClear }: { readonly label: string; readonly onClear
 );
 
 const STATUS_OPTIONS = [
-  { value: '', label: 'All' },
+  { value: '', label: 'All statuses' },
   ...APPOINTMENT_STATUSES.map((status) => ({
     value: status,
     label: status.charAt(0) + status.slice(1).toLowerCase().replace('_', ' '),
@@ -155,6 +185,13 @@ export const AppointmentsPage = () => {
   const [debounced, setDebounced] = useState('');
   const [day, setDay] = useState('');
   const [status, setStatus] = useState('');
+  /** Who booked: the AI receptionist or the front desk (2026-11-30). */
+  const [bookedBy, setBookedBy] = useState('');
+  const [doctorFilter, setDoctorFilter] = useState('');
+  /** Newest booking first by default: the desk looks for what just came in (2026-11-30). */
+  const [sort, setSort] = useState<ListSort>('created_desc');
+  /** A row's play button opens the sheet already playing the booking call. */
+  const [playRecording, setPlayRecording] = useState(false);
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [selected, setSelected] = useState<AppointmentView | undefined>(undefined);
   const [rescheduling, setRescheduling] = useState<AppointmentView | undefined>(undefined);
@@ -181,23 +218,32 @@ export const AppointmentsPage = () => {
     // A new filter starts a new sequence of pages: the old cursor points at a row the new
     // filter may not return.
     setCursors([undefined]);
-  }, [debounced, day, status, anchor, scopeParam, madeOnParam]);
+  }, [debounced, day, status, bookedBy, doctorFilter, sort, anchor, scopeParam, madeOnParam]);
 
   const cursor = cursors[cursors.length - 1];
-  const filtered = debounced !== '' || day !== '' || status !== '' || scope !== undefined;
-  const monthStart = anchor === '' ? '' : `${anchor.slice(0, 7)}-01`;
+  const filtered =
+    debounced !== '' ||
+    day !== '' ||
+    status !== '' ||
+    bookedBy !== '' ||
+    doctorFilter !== '' ||
+    scope !== undefined;
+
+  const clearFilters = (): void => {
+    setSearch('');
+    setDay('');
+    setStatus('');
+    setBookedBy('');
+    setDoctorFilter('');
+  };
 
   /**
-   * The list's window: the day chosen in its filter, or else the month the toolbar names.
-   * Converted to instants here because the list endpoint takes instants, and only the
-   * clinic's zone says which instants a clinic day is.
+   * EVERY APPOINTMENT, NOT A MONTH (2026-11-30). The list is the clinic's whole book, newest
+   * booking first, so it has no window unless a day is chosen in its filter. Converted to
+   * instants here because the endpoint takes instants, and only the clinic's zone says which
+   * instants a clinic day is.
    */
-  const period =
-    day !== ''
-      ? { from: day, to: addDays(day, 1) }
-      : monthStart === '' || scope !== undefined
-        ? undefined
-        : { from: monthStart, to: shiftMonth(monthStart, 1) };
+  const period = day === '' ? undefined : { from: day, to: addDays(day, 1) };
 
   const list = useAppointmentsQuery(
     {
@@ -209,6 +255,9 @@ export const AppointmentsPage = () => {
             to: startOfClinicDay(period.to, timeZone).toISOString(),
           }),
       ...(status === '' ? {} : { status: [status] as never }),
+      ...(bookedBy === '' ? {} : { source: bookedBy as 'VOICE_AGENT' | 'DASHBOARD' }),
+      ...(doctorFilter === '' ? {} : { doctorId: doctorFilter }),
+      sort,
       ...(scope?.kind === 'awaiting'
         ? {
             status: ['SCHEDULED' as const],
@@ -255,41 +304,53 @@ export const AppointmentsPage = () => {
   return (
     <div className="flex flex-col gap-4">
       {/* The reference's toolbar: arrows and Today, the period, and the four views. */}
-      <Card padded={false} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-label="Previous"
-            onClick={() => {
-              step(-1);
-            }}
-            className="grid size-9 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted"
-          >
-            <ChevronLeft size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              navigate({ date: today });
-            }}
-            className="h-9 rounded-full bg-surface-muted px-4 font-semibold text-default text-sm hover:bg-border"
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            aria-label="Next"
-            onClick={() => {
-              step(1);
-            }}
-            className="grid size-9 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted"
-          >
-            <ChevronRight size={16} aria-hidden="true" />
-          </button>
-          <strong className="ml-3 font-bold text-lg text-default tracking-[-0.3px]">
-            {view === 'week' ? weekTitle(anchor) : monthTitle(anchor)}
-          </strong>
-        </div>
+      <Card
+        padded={false}
+        className={cn(
+          'flex flex-wrap items-center gap-3 px-4 py-3',
+          view === 'list' ? 'justify-end' : 'justify-between',
+        )}
+      >
+        {/*
+         * The arrows, Today and the period name the window a calendar shows. The list has no
+         * window (2026-11-30), so in it they would move nothing and are not drawn.
+         */}
+        {view !== 'list' && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Previous"
+              onClick={() => {
+                step(-1);
+              }}
+              className="grid size-9 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted"
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                navigate({ date: today });
+              }}
+              className="h-9 rounded-full bg-surface-muted px-4 font-semibold text-default text-sm hover:bg-border"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              aria-label="Next"
+              onClick={() => {
+                step(1);
+              }}
+              className="grid size-9 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted"
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+            <strong className="ml-3 font-bold text-lg text-default tracking-[-0.3px]">
+              {view === 'week' ? weekTitle(anchor) : monthTitle(anchor)}
+            </strong>
+          </div>
+        )}
 
         <div
           role="tablist"
@@ -370,38 +431,68 @@ export const AppointmentsPage = () => {
 
       {view === 'list' && (
         <>
-          <Card
-            padded={false}
-            className="flex flex-wrap items-end justify-between gap-3 px-4 py-3.5"
-          >
-            <div className="min-w-[260px] flex-1 sm:max-w-[310px]">
-              <SearchInput
-                label="Search appointments"
-                placeholder="Search patient or contact"
-                value={search}
-                onChange={setSearch}
-              />
+          {/*
+           * THE FILTERS (2026-11-30): search and the order on one line, and the narrowing below
+           * it as pills, each saying what it filters by its own wording ("All statuses").
+           */}
+          <Card padded={false} className="flex flex-col gap-3 px-4 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-[260px] flex-1 sm:max-w-[380px]">
+                <SearchInput
+                  label="Search appointments"
+                  placeholder="Search patient name or number"
+                  value={search}
+                  onChange={setSearch}
+                />
+              </div>
+              <span className="flex items-center gap-2">
+                <ArrowDownUp size={14} aria-hidden="true" className="text-muted" />
+                <PillSelect
+                  label="Sort by"
+                  value={sort}
+                  onChange={(value) => {
+                    setSort(value as ListSort);
+                  }}
+                  options={SORT_OPTIONS}
+                />
+              </span>
             </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <DateInput
-                label="Date"
-                value={day}
-                onChange={(value) => {
-                  setDay(value);
-                }}
-              />
-              <FilterSelect
+            <div className="flex flex-wrap items-center gap-2.5">
+              <SlidersHorizontal size={14} aria-hidden="true" className="text-muted" />
+              <DateInput label="Date" hideLabel value={day} onChange={setDay} />
+              <PillSelect
                 label="Status"
                 value={status}
-                onChange={(value) => {
-                  setStatus(value);
-                }}
+                onChange={setStatus}
                 options={STATUS_OPTIONS}
               />
-              {/*
-               * No "New Appointment" here (2026-11-30): the top bar's is on every screen, and a
-               * second one a few pixels below it was the same action twice.
-               */}
+              <PillSelect
+                label="Booked by"
+                value={bookedBy}
+                onChange={setBookedBy}
+                options={BOOKED_BY_OPTIONS}
+              />
+              {doctors.length > 1 && (
+                <PillSelect
+                  label="Doctor"
+                  value={doctorFilter}
+                  onChange={setDoctorFilter}
+                  options={[
+                    { value: '', label: 'All doctors' },
+                    ...doctors.map((doctor) => ({ value: doctor.id, label: doctor.fullName })),
+                  ]}
+                />
+              )}
+              {filtered && scope === undefined && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex h-10 items-center gap-1 rounded-full px-3 font-semibold text-accent text-xs hover:bg-accent-surface"
+                >
+                  <X size={13} aria-hidden="true" />
+                  Clear filters
+                </button>
+              )}
             </div>
           </Card>
 
@@ -444,22 +535,15 @@ export const AppointmentsPage = () => {
              * filter that matched nothing is a filter to clear.
              */
             <EmptyState
-              title={filtered ? 'Nothing matches that filter' : 'No appointments this month'}
+              title={filtered ? 'Nothing matches that filter' : 'No appointments yet'}
               body={
                 filtered
-                  ? 'No appointment matches what you have selected. Clearing the filters shows the rest of the month.'
-                  : 'Nothing is booked in this month. Bookings made here and by the AI receptionist appear as soon as they are made.'
+                  ? 'No appointment matches what you have selected. Clearing the filters shows them all.'
+                  : 'Nothing is booked yet. Bookings made here and by the AI receptionist appear as soon as they are made.'
               }
               action={
                 filtered ? (
-                  <Button
-                    kind="secondary"
-                    onClick={() => {
-                      setSearch('');
-                      setDay('');
-                      setStatus('');
-                    }}
-                  >
+                  <Button kind="secondary" onClick={clearFilters}>
                     Clear the filters
                   </Button>
                 ) : canWrite ? (
@@ -478,60 +562,115 @@ export const AppointmentsPage = () => {
           {list.data !== undefined && list.data.items.length > 0 && (
             <>
               <Table
-                caption="Appointments in this period, soonest first"
-                head={['Time & date', 'Patient', 'Doctor', 'Service', 'Status', 'Actions']}
+                caption={SORT_CAPTIONS[sort]}
+                head={['When', 'Patient', 'Doctor & service', 'Booked by', 'Status', '']}
               >
-                {list.data.items.map((appointment) => (
-                  <Row key={appointment.id}>
-                    <Cell>
-                      {/* A time tile, then the day: the time is what the front desk scans for. */}
-                      <span className="flex items-center gap-3">
-                        <strong className="w-[54px] shrink-0 rounded-lg bg-surface-muted py-1.5 text-center font-semibold text-default text-xs tabular-nums">
-                          {formatTime24(appointment.startAt, timeZone)}
-                        </strong>
-                        <small className="text-muted text-xs tabular-nums">
-                          {formatLongDate(appointment.startAt, timeZone)}
-                        </small>
-                      </span>
-                    </Cell>
-                    <Cell>
-                      <span className="flex items-center gap-3">
-                        <Avatar name={appointment.patient.fullName} />
-                        <span className="flex min-w-0 flex-col">
-                          <span className="truncate font-semibold text-default">
-                            {appointment.patient.fullName ?? 'Name hidden'}
-                          </span>
-                          <span className="truncate text-muted text-xs tabular-nums">
-                            {appointment.patient.phone === null
-                              ? 'Number hidden'
-                              : formatPhone(appointment.patient.phone)}
+                {list.data.items.map((appointment) => {
+                  const byAgent = appointment.source === 'VOICE_AGENT';
+                  const recording =
+                    appointment.bookingCall !== undefined &&
+                    appointment.bookingCall !== null &&
+                    appointment.bookingCall.hasRecording;
+
+                  return (
+                    <Row key={appointment.id}>
+                      <Cell className="relative">
+                        {/* Who booked, at the row's edge; the "Booked by" tag says it in words. */}
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'absolute top-3 bottom-3 left-0 w-1 rounded-r-full',
+                            byAgent ? 'bg-accent' : 'bg-border-strong',
+                          )}
+                        />
+                        <span className="flex flex-col gap-0.5 leading-tight">
+                          <strong className="font-semibold text-[0.9375rem] text-default tabular-nums">
+                            {formatTime24(appointment.startAt, timeZone)}
+                          </strong>
+                          <span className="whitespace-nowrap text-muted text-xs tabular-nums">
+                            {formatLongDate(appointment.startAt, timeZone)}
                           </span>
                         </span>
-                      </span>
-                    </Cell>
-                    <Cell muted>{appointment.doctor.fullName}</Cell>
-                    <Cell muted={appointment.service === null}>
-                      {appointment.service?.name ?? 'No service'}
-                    </Cell>
-                    <Cell>
-                      <Badge kind={statusBadge(appointment.status, appointment.source)}>
-                        {statusLabel(appointment.status, appointment.source)}
-                      </Badge>
-                    </Cell>
-                    <Cell>
-                      <button
-                        type="button"
-                        className="inline-flex h-8 items-center gap-1 rounded-full bg-surface-muted pr-2.5 pl-3.5 font-semibold text-default text-xs hover:bg-accent-surface hover:text-accent"
-                        onClick={() => {
-                          setSelected(appointment);
-                        }}
-                      >
-                        View details
-                        <ChevronRight size={14} aria-hidden="true" />
-                      </button>
-                    </Cell>
-                  </Row>
-                ))}
+                      </Cell>
+                      <Cell>
+                        <span className="flex items-center gap-3">
+                          <Avatar name={appointment.patient.fullName} />
+                          <span className="flex min-w-0 flex-col">
+                            <span className="truncate font-semibold text-default">
+                              {appointment.patient.fullName ?? 'Name hidden'}
+                            </span>
+                            <span className="truncate text-muted text-xs tabular-nums">
+                              {appointment.patient.phone === null
+                                ? 'Number hidden'
+                                : formatPhone(appointment.patient.phone)}
+                            </span>
+                          </span>
+                        </span>
+                      </Cell>
+                      <Cell>
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <span className="truncate font-medium text-default text-sm">
+                            {appointment.service?.name ?? 'No service'}
+                          </span>
+                          <span className="truncate text-muted text-xs">
+                            {appointment.doctor.fullName}
+                          </span>
+                        </span>
+                      </Cell>
+                      <Cell>
+                        <span className="flex items-center gap-2">
+                          <span
+                            className={cn(
+                              'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 font-semibold text-xs',
+                              byAgent
+                                ? 'bg-accent-surface text-accent'
+                                : 'bg-surface-muted text-default',
+                            )}
+                          >
+                            {byAgent ? (
+                              <Bot size={13} aria-hidden="true" />
+                            ) : (
+                              <UserRound size={13} aria-hidden="true" />
+                            )}
+                            {byAgent ? 'AI receptionist' : 'Front desk'}
+                          </span>
+                          {recording && (
+                            <button
+                              type="button"
+                              aria-label={`Play the booking call for ${appointment.patient.fullName ?? 'this patient'}`}
+                              title="Play the booking call"
+                              onClick={() => {
+                                setPlayRecording(true);
+                                setSelected(appointment);
+                              }}
+                              className="grid size-7 shrink-0 place-items-center rounded-full bg-accent text-inverse shadow-accent transition-colors hover:bg-accent-strong"
+                            >
+                              <Play size={12} aria-hidden="true" className="translate-x-px" />
+                            </button>
+                          )}
+                        </span>
+                      </Cell>
+                      <Cell>
+                        <Badge kind={statusBadge(appointment.status, appointment.source)}>
+                          {statusLabel(appointment.status, appointment.source)}
+                        </Badge>
+                      </Cell>
+                      <Cell>
+                        <button
+                          type="button"
+                          className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full bg-surface-muted pr-2.5 pl-3.5 font-semibold text-default text-xs hover:bg-accent-surface hover:text-accent"
+                          onClick={() => {
+                            setPlayRecording(false);
+                            setSelected(appointment);
+                          }}
+                        >
+                          View details
+                          <ChevronRight size={14} aria-hidden="true" />
+                        </button>
+                      </Cell>
+                    </Row>
+                  );
+                })}
               </Table>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -564,6 +703,7 @@ export const AppointmentsPage = () => {
         <AppointmentDetail
           appointment={selected}
           timeZone={timeZone}
+          playRecording={playRecording}
           onClose={() => {
             setSelected(undefined);
           }}

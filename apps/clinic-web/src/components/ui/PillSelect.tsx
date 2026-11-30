@@ -4,11 +4,10 @@ import { ChevronDown } from 'lucide-react';
 /**
  * A filter as a rounded pill whose label is for assistive technology only.
  *
- * LOCAL TO CALLS, on purpose. The shared `FilterSelect` prints an uppercase label above the
- * control, which pushes the call log's filters onto a second line under the search box. The
- * options already say what the filter is ("All call types", "All outcomes"), so the visible
- * label repeated it; the accessible name stays, which is what the tests and a screen reader
- * use.
+ * Beside `FilterSelect`, which prints an uppercase label above the control and so pushes a
+ * row of filters onto a second line. Here the options say what the filter is ("All call
+ * types", "All statuses"), and the accessible name stays, which is what the tests and a screen
+ * reader use. Used by the call log and the appointment list (2026-11-30).
  */
 export const PillSelect = ({
   label,

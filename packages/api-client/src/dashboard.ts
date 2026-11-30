@@ -138,6 +138,11 @@ export type AppointmentView = {
     readonly notes: string | null;
   } | null;
   readonly createdAt: string;
+  /**
+   * The call an AI booking was made on, on the list and the detail (2026-11-30). Null when
+   * there is none, or for a role without the whole clinic's call history; absent elsewhere.
+   */
+  readonly bookingCall?: { readonly id: string; readonly hasRecording: boolean } | null;
 };
 
 export type PrescriptionUploadResult = { readonly prescriptionId: string };
@@ -162,6 +167,10 @@ export type AppointmentListQuery = {
   /** When the booking was made, as instants. `from`/`to` bound when the visit is. */
   readonly createdFrom?: string | undefined;
   readonly createdTo?: string | undefined;
+  /** Only the agent's bookings, or only the desk's. */
+  readonly source?: 'VOICE_AGENT' | 'DASHBOARD' | undefined;
+  /** Visit time oldest first (the server's default), newest first, or newest booking first. */
+  readonly sort?: 'start_asc' | 'start_desc' | 'created_desc' | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 };

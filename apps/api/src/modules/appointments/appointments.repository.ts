@@ -127,6 +127,9 @@ export type ListFilters = {
   readonly patientId?: string;
   /** Only the bookings the voice agent made: its source, and not a reschedule's new row. */
   readonly bookedByAi?: boolean;
+  readonly source?: 'VOICE_AGENT' | 'DASHBOARD';
+  /** Visit time either way, or the newest booking first. Visit time ascending by default. */
+  readonly sort?: 'start_asc' | 'start_desc' | 'created_desc';
   /** When the booking was made: `createdAt` in [createdFrom, createdTo). */
   readonly createdFrom?: Date;
   readonly createdTo?: Date;
@@ -195,12 +198,19 @@ export const list = async (
               ...(filters.createdTo === undefined ? {} : { lt: filters.createdTo }),
             },
           }),
+      ...(filters.source === undefined ? {} : { source: filters.source }),
       ...(filters.doctorId === undefined ? {} : { doctorId: filters.doctorId }),
       ...(filters.patientId === undefined ? {} : { patientId: filters.patientId }),
       ...(filters.patientIds === undefined ? {} : { patientId: { in: [...filters.patientIds] } }),
     },
     select: LIST_SELECT,
-    orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+    // The id breaks ties in the same direction, which keeps the cursor total in every order.
+    orderBy:
+      filters.sort === 'created_desc'
+        ? [{ createdAt: 'desc' }, { id: 'desc' }]
+        : filters.sort === 'start_desc'
+          ? [{ startAt: 'desc' }, { id: 'desc' }]
+          : [{ startAt: 'asc' }, { id: 'asc' }],
     take: filters.take,
     ...(filters.cursor === undefined ? {} : { cursor: { id: filters.cursor }, skip: 1 }),
   });

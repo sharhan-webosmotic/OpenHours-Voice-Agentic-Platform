@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Check, ChevronRight, FileText, UserX } from 'lucide-react';
+import { Bot, Check, ChevronRight, FileText, UserX } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
+import { CallRecording } from '../calls/CallRecording';
 import { canTransition } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -61,11 +62,14 @@ export const AppointmentDetail = ({
   onClose,
   onReschedule,
   now = new Date(),
+  playRecording = false,
 }: {
   readonly appointment: AppointmentView;
   readonly timeZone: string;
   readonly onClose: () => void;
   readonly onReschedule: () => void;
+  /** Opened from a row's play button: start the booking call's recording at once. */
+  readonly playRecording?: boolean | undefined;
   /** The moment the dialog judges "has this visit started" against. A prop, for tests. */
   readonly now?: Date | undefined;
 }) => {
@@ -262,6 +266,28 @@ export const AppointmentDetail = ({
               </div>
             ))}
           </dl>
+
+          {/*
+           * THE CALL THIS WAS BOOKED ON (2026-11-30), for an AI booking whose call the server
+           * matched, and only for a role that reads the clinic's calls. Hearing it is checked
+           * again when the link is minted.
+           */}
+          {appointment.bookingCall !== undefined && appointment.bookingCall !== null && (
+            <section
+              aria-label="Booking call"
+              className="flex flex-col gap-2.5 rounded-2xl border border-accent/25 bg-accent-surface/40 p-4"
+            >
+              <span className="flex items-center gap-2 font-semibold text-default text-sm">
+                <Bot size={15} aria-hidden="true" className="text-accent" />
+                Booked on a call with the AI receptionist
+              </span>
+              <CallRecording
+                callId={appointment.bookingCall.id}
+                hasRecording={appointment.bookingCall.hasRecording}
+                autoPlay={playRecording}
+              />
+            </section>
+          )}
 
           {appointment.notes !== null && (
             <div className="flex flex-col gap-1.5 rounded-2xl bg-surface-muted px-4 py-3.5">

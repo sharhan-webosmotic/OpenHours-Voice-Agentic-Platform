@@ -58,10 +58,17 @@ export const Row = ({ children }: { readonly children: ReactNode }) => (
 export const Cell = ({
   children,
   muted = false,
+  className,
 }: {
   readonly children: ReactNode;
   readonly muted?: boolean | undefined;
-}) => <td className={cn('px-5 py-3.5', muted ? 'text-muted' : 'text-default')}>{children}</td>;
+  /** Extra classes for one cell, such as the positioning a row's edge marker needs. */
+  readonly className?: string | undefined;
+}) => (
+  <td className={cn('px-5 py-3.5', muted ? 'text-muted' : 'text-default', className)}>
+    {children}
+  </td>
+);
 
 /**
  * `done` is a finished thing (a completed visit): an outlined pill with a tick rather than a
