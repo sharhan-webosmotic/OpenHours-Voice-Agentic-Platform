@@ -103,7 +103,11 @@ const STATUS_OPTIONS = [
   { value: '', label: 'All statuses' },
   ...APPOINTMENT_STATUSES.map((status) => ({
     value: status,
-    label: status.charAt(0) + status.slice(1).toLowerCase().replace('_', ' '),
+    // A no show reads "Not visited", as everywhere else on screen (2026-11-30).
+    label:
+      status === 'NO_SHOW'
+        ? 'Not visited'
+        : status.charAt(0) + status.slice(1).toLowerCase().replace('_', ' '),
   })),
 ];
 

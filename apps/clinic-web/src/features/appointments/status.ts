@@ -16,7 +16,7 @@ import type { BadgeKind } from '../../components/ui/Table';
  *   CONFIRMED                 ->  "Confirmed"
  *   COMPLETED                 ->  "Completed"
  *   CANCELLED                 ->  "Cancelled"
- *   NO_SHOW                   ->  "No show"
+ *   NO_SHOW                   ->  "Not visited"
  *
  * The prototype's "Reschedule Requested" has no equivalent and is not shown: nothing in the
  * platform can produce it, because a reschedule is a request a patient makes to the agent
@@ -38,7 +38,8 @@ export const statusLabel = (status: AppointmentStatus, source: AppointmentSource
     case 'CANCELLED':
       return 'Cancelled';
     case 'NO_SHOW':
-      return 'No show';
+      // In the clinic's words (2026-11-30), as the row's "Not visited" button records it.
+      return 'Not visited';
   }
 };
 

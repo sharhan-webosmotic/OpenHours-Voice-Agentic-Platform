@@ -178,7 +178,7 @@ export const VisitSummaryCard = ({
         value={count((item) => UPCOMING.has(item.status) && Date.parse(item.startAt) >= now)}
       />
       <MetricRow label="Cancelled" value={count((item) => item.status === 'CANCELLED')} />
-      <MetricRow label="Missed" value={count((item) => item.status === 'NO_SHOW')} />
+      <MetricRow label="Not visited" value={count((item) => item.status === 'NO_SHOW')} />
     </Card>
   );
 };
