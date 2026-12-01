@@ -36,7 +36,7 @@ import { AppointmentDetail } from './AppointmentDetail';
 import { RowOutcome, VisitOutcome } from './VisitOutcome';
 import { useBooking } from './BookingProvider';
 import { RescheduleForm } from './RescheduleForm';
-import { useAppointmentsQuery } from './api';
+import { useAppointmentQuery, useAppointmentsQuery } from './api';
 import { statusBadge, statusLabel } from './status';
 import { DayView, MonthView, WeekView, weekStart } from './views';
 
@@ -201,6 +201,23 @@ export const AppointmentsPage = () => {
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [selected, setSelected] = useState<AppointmentView | undefined>(undefined);
   const [rescheduling, setRescheduling] = useState<AppointmentView | undefined>(undefined);
+
+  /**
+   * `?open=<id>` opens one appointment's sheet, which is how the top bar's search lands here.
+   * An ID only: the address bar never carries a patient's name.
+   */
+  const openParam = params.get('open') ?? '';
+  const linked = useAppointmentQuery(openParam, { skip: openParam === '' });
+  const shown = selected ?? (openParam === '' ? undefined : linked.data);
+
+  const closeDetail = (): void => {
+    setSelected(undefined);
+    if (openParam !== '') {
+      const next = new URLSearchParams(params);
+      next.delete('open');
+      setParams(next, { replace: true });
+    }
+  };
 
   /**
    * The booking sheet is the shell's, over every screen (2026-11-30), and a `?book=1` link is
@@ -743,17 +760,21 @@ export const AppointmentsPage = () => {
         />
       )}
 
-      {selected !== undefined && (
+      {openParam !== '' && linked.isError && (
+        <Alert kind="danger">
+          {errorMessage(linked.error, 'That appointment could not be opened.')}
+        </Alert>
+      )}
+
+      {shown !== undefined && (
         <AppointmentDetail
-          appointment={selected}
+          appointment={shown}
           timeZone={timeZone}
           playRecording={playRecording}
-          onClose={() => {
-            setSelected(undefined);
-          }}
+          onClose={closeDetail}
           onReschedule={() => {
-            setRescheduling(selected);
-            setSelected(undefined);
+            setRescheduling(shown);
+            closeDetail();
           }}
         />
       )}

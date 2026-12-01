@@ -183,6 +183,15 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
     DOCTOR: '-',
     STAFF: '-',
     VOICE_AGENT: '-',
+  }, // D-029: patient-identifying reports and their PDF export, the clinic owner only.
+  reports: {
+    SUPER_ADMIN: '-',
+    INTERNAL_ADMIN: '-',
+    CLINIC_OWNER: 'R',
+    CLINIC_MANAGER: '-',
+    DOCTOR: '-',
+    STAFF: '-',
+    VOICE_AGENT: '-',
   },
 };
 

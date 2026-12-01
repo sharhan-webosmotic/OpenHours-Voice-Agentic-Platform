@@ -10,6 +10,7 @@ import type {
   OverviewResult,
   PatientDetail,
   PatientListPage,
+  PatientReportList,
 } from '@clinicai/api-client';
 import type { StubRoutes } from './harness';
 
@@ -289,11 +290,27 @@ export const callDetail: CallDetail = {
   ],
 };
 
+export const REPORT_ID = '0199ff00-0000-7000-8000-00000000e333';
+
+/** One previous report on the fixture patient (D-028): no file name, by design. */
+export const patientReports: PatientReportList = {
+  items: [
+    {
+      id: REPORT_ID,
+      contentType: 'application/pdf',
+      sizeBytes: 245_760,
+      uploadedBy: 'Test Owner',
+      createdAt: '2026-11-02T06:00:00.000Z',
+    },
+  ],
+};
+
 export const baseRoutes: StubRoutes = {
   [`GET /api/v1/organisations/${ORGANISATION_ID}`]: { body: clinic },
   'GET /api/v1/patients': { body: patientList },
   'GET /api/v1/patients/summary': { body: { registered: 1, upcomingVisits: 1 } },
   [`GET /api/v1/patients/${PATIENT_ID}`]: { body: patientDetail },
+  [`GET /api/v1/patients/${PATIENT_ID}/reports`]: { body: patientReports },
   'GET /api/v1/appointments': { body: appointmentList },
   'GET /api/v1/appointments/agenda': { body: agenda() },
   'GET /api/v1/appointments/availability': { body: availability() },

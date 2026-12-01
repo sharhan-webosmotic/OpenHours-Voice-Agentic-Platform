@@ -37,6 +37,15 @@ export const DASHBOARD_PATHS = {
   visit: (appointmentId: string) => `/api/v1/appointments/${appointmentId}/visit`,
   prescriptionFileUrl: (prescriptionId: string) =>
     `/api/v1/prescriptions/${prescriptionId}/file-url`,
+  /** A patient's previous medical reports (D-028): list, and upload one file per request. */
+  patientReports: (patientId: string) => `/api/v1/patients/${patientId}/reports`,
+  patientReportFileUrl: (reportId: string) => `/api/v1/patient-reports/${reportId}/file-url`,
+  /** Importing patients from Excel (D-030): the file, and the template to fill in. */
+  patientImport: '/api/v1/patients/import',
+  patientImportTemplate: '/api/v1/patients/import-template',
+  /** Reports (D-029): the preview as data, and the same report as a PDF. */
+  report: (type: string) => `/api/v1/reports/${type}`,
+  reportPdf: (type: string) => `/api/v1/reports/${type}/pdf`,
   calls: '/api/v1/calls',
   call: (callId: string) => `/api/v1/calls/${callId}`,
   callRecordingUrl: (callId: string) => `/api/v1/calls/${callId}/recording-url`,
@@ -148,6 +157,94 @@ export type AppointmentView = {
 export type PrescriptionUploadResult = { readonly prescriptionId: string };
 
 export type PrescriptionFileUrl = { readonly url: string; readonly expiresInSeconds: number };
+
+/**
+ * One previous medical report (D-028): what it is and who added it, never what it says.
+ * There is no file name, because a file name often carries the patient's name.
+ */
+export type PatientReport = {
+  readonly id: string;
+  readonly contentType: 'image/jpeg' | 'image/png' | 'application/pdf';
+  readonly sizeBytes: number;
+  /** Null only when the login that uploaded it has since been removed. */
+  readonly uploadedBy: string | null;
+  readonly createdAt: string;
+};
+
+export type PatientReportList = { readonly items: readonly PatientReport[] };
+
+export type PatientReportUploadResult = { readonly reportId: string };
+
+export type PatientReportFileUrl = { readonly url: string; readonly expiresInSeconds: number };
+
+// ─── Importing patients ─────────────────────────────────────────────────────────
+
+/**
+ * What an import did, or on a dry run would do, row by row (D-030). Rows are the sheet's own
+ * row numbers; a problem names the column and the rule, never what was in the cell.
+ */
+export type PatientImportSummary = {
+  readonly dryRun: boolean;
+  readonly totalRows: number;
+  readonly toCreate: number;
+  readonly created: number;
+  readonly skipped: readonly {
+    readonly row: number;
+    readonly reason: 'ALREADY_REGISTERED' | 'DUPLICATE_IN_FILE';
+  }[];
+  readonly invalid: readonly {
+    readonly row: number;
+    readonly errors: readonly { readonly field: string; readonly message: string }[];
+  }[];
+};
+
+export type PatientImportTemplate = { readonly fileName: string; readonly contentBase64: string };
+
+// ─── Reports ────────────────────────────────────────────────────────────────────
+
+export type ReportKind = 'patients' | 'appointments' | 'calls';
+
+/** `from` and `to` are clinic-local days, `YYYY-MM-DD`, both included. */
+export type ReportQuery = { readonly from: string; readonly to: string };
+
+export type ReportColumn = {
+  readonly key: string;
+  readonly label: string;
+  /** A relative width, the same share the PDF gives the column. */
+  readonly width: number;
+};
+
+/**
+ * A report, already written out (D-029). Every cell is the text the PDF prints, formatted by
+ * the API in the clinic's time zone, so a screen shows it as it is and never re-derives it.
+ */
+export type ReportDocument = {
+  readonly type: ReportKind;
+  readonly title: string;
+  readonly clinicName: string;
+  readonly from: string;
+  readonly to: string;
+  readonly rangeLabel: string;
+  readonly timeZone: string;
+  readonly generatedAt: string;
+  readonly generatedAtLabel: string;
+  readonly summary: readonly { readonly label: string; readonly value: string }[];
+  readonly columns: readonly ReportColumn[];
+  readonly rows: readonly Readonly<Record<string, string>>[];
+  readonly rowCount: number;
+  /** True when the period held more rows than one report takes. */
+  readonly truncated: boolean;
+};
+
+/** A presigned link when the API stores reports, or the file itself when it does not. */
+export type ReportPdf =
+  | {
+      readonly delivery: 'url';
+      readonly fileName: string;
+      readonly url: string;
+      readonly expiresInSeconds: number;
+    }
+  | { readonly delivery: 'inline'; readonly fileName: string; readonly contentBase64: string };
 
 export type AppointmentListPage = {
   readonly items: readonly AppointmentView[];

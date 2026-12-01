@@ -4,7 +4,12 @@ import {
   type PatientDetail,
   type PatientDirectorySummary,
   type PatientListPage,
+  type PatientImportSummary,
+  type PatientImportTemplate,
   type PatientListQuery,
+  type PatientReportFileUrl,
+  type PatientReportList,
+  type PatientReportUploadResult,
 } from '@clinicai/api-client';
 import type { PatientInput, UpdatePatientInput } from '@clinicai/shared';
 import { api } from '../../lib/api';
@@ -78,6 +83,68 @@ export const patientsApi = api.injectEndpoints({
         { type: 'Appointment', id: 'LIST' },
       ],
     }),
+
+    /**
+     * Importing patients from Excel (D-030). One endpoint, twice: a dry run that checks the
+     * file and writes nothing, then the import itself. Only the real import changes the list.
+     */
+    importPatients: build.mutation<
+      PatientImportSummary,
+      { readonly file: Blob; readonly dryRun: boolean }
+    >({
+      query: ({ file, dryRun }) => ({
+        path: `${DASHBOARD_PATHS.patientImport}${toQueryString({ dryRun: String(dryRun) })}`,
+        method: 'POST',
+        body: file,
+      }),
+      invalidatesTags: (_result, _error, { dryRun }) =>
+        dryRun
+          ? []
+          : [
+              { type: 'Patient', id: 'LIST' },
+              // The booking form's patient picker is a patient list too.
+              { type: 'Appointment', id: 'LIST' },
+            ],
+    }),
+
+    /** The template, fetched at the click and never cached, as a report's PDF is. */
+    patientImportTemplate: build.mutation<PatientImportTemplate, void>({
+      query: () => ({ path: DASHBOARD_PATHS.patientImportTemplate }),
+    }),
+
+    /** A patient's previous medical reports (D-028), newest first. */
+    patientReports: build.query<PatientReportList, string>({
+      query: (patientId) => ({ path: DASHBOARD_PATHS.patientReports(patientId) }),
+      providesTags: (_result, _error, patientId) => [
+        { type: 'PatientReport' as const, id: patientId },
+      ],
+    }),
+
+    /**
+     * One report file, sent as the file itself, exactly as a prescription is (D-024). One
+     * request per file, so a selection of several reports each succeeds or fails on its own.
+     */
+    uploadPatientReport: build.mutation<
+      PatientReportUploadResult,
+      { readonly patientId: string; readonly file: File }
+    >({
+      query: ({ patientId, file }) => ({
+        path: DASHBOARD_PATHS.patientReports(patientId),
+        method: 'POST',
+        body: file,
+      }),
+      invalidatesTags: (_result, _error, { patientId }) => [
+        { type: 'PatientReport', id: patientId },
+      ],
+    }),
+
+    /**
+     * A short-lived link to a report's file. A mutation, not a query: the URL expires in
+     * minutes, so it is fetched at the click that opens it and never cached.
+     */
+    patientReportFileUrl: build.mutation<PatientReportFileUrl, string>({
+      query: (reportId) => ({ path: DASHBOARD_PATHS.patientReportFileUrl(reportId) }),
+    }),
   }),
 });
 
@@ -87,4 +154,9 @@ export const {
   usePatientQuery,
   useCreatePatientMutation,
   useUpdatePatientMutation,
+  usePatientReportsQuery,
+  useUploadPatientReportMutation,
+  usePatientReportFileUrlMutation,
+  useImportPatientsMutation,
+  usePatientImportTemplateMutation,
 } = patientsApi;

@@ -226,7 +226,7 @@ describe('adding a patient', () => {
     });
   });
 
-  it('sends a contact number in E.164', async () => {
+  it('does not ask a new patient for a contact number, and sends none (2026-11-30)', async () => {
     const stub = signedIn({
       ...baseRoutes,
       'POST /api/v1/patients': { status: 201, body: { patientId: PATIENT_ID } },
@@ -235,29 +235,15 @@ describe('adding a patient', () => {
     renderWith(<PatientsPage />, stub);
 
     await userEvent.click(await screen.findByRole('button', { name: /Add Patient/ }));
+    expect(screen.queryByLabelText('Contact number')).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Full name'), 'Test Patient Two');
     await userEvent.type(screen.getByLabelText('Phone number'), '98765 43210');
-    await userEvent.type(screen.getByLabelText('Contact number'), '91234 56789');
     await userEvent.click(screen.getByRole('button', { name: 'Save patient' }));
 
     await waitFor(() => {
       const sent = stub.calls.requests.find((request) => request.method === 'POST');
-      expect(sent?.body).toMatchObject({ phone: '+919876543210', contactPhone: '+919123456789' });
+      expect(sent?.body).toMatchObject({ phone: '+919876543210', contactPhone: null });
     });
-  });
-
-  it('refuses a contact number nobody could ring before sending anything', async () => {
-    const stub = signedIn();
-    renderWith(<PatientsPage />, stub);
-
-    await userEvent.click(await screen.findByRole('button', { name: /Add Patient/ }));
-    await userEvent.type(screen.getByLabelText('Full name'), 'Test Patient Two');
-    await userEvent.type(screen.getByLabelText('Phone number'), '98765 43210');
-    await userEvent.type(screen.getByLabelText('Contact number'), '12345');
-    await userEvent.click(screen.getByRole('button', { name: 'Save patient' }));
-
-    expect(await screen.findByText(/must be a usable phone number/)).toBeInTheDocument();
-    expect(stub.calls.requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
   it('refuses an email that is not one before sending anything', async () => {

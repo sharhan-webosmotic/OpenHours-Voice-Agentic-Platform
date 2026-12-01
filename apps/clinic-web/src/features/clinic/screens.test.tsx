@@ -15,7 +15,7 @@ import { ServicesPage } from '../services/ServicesPage';
 import { StaffPage } from '../staff/StaffPage';
 import { SettingsPage } from '../settings/SettingsPage';
 import { OverviewPage } from '../overview/OverviewPage';
-import { RemindersPage, ReportsPage } from '../placeholders/pages';
+import { RemindersPage } from '../placeholders/pages';
 
 /**
  * The screens that read and write the clinic's own configuration, plus the three that have no
@@ -648,24 +648,13 @@ describe('the screens with no endpoint', () => {
    * Call History is NO LONGER ONE OF THESE. It was an honest empty state while nothing wrote
    * a call row; it now reads the real endpoint, and its own suite covers it.
    */
-  it.each([
-    ['Reminders', RemindersPage, /no tables and no endpoints/],
-    ['Reports', ReportsPage, /no analytics endpoint/],
-  ])('%s says what is missing rather than showing invented data', (_name, Page, expected) => {
-    renderWith(<Page />, signedIn());
+  it.each([['Reminders', RemindersPage, /no tables and no endpoints/]])(
+    '%s says what is missing rather than showing invented data',
+    (_name, Page, expected) => {
+      renderWith(<Page />, signedIn());
 
-    expect(screen.getByText('Not built yet')).toBeInTheDocument();
-    expect(screen.getByText(expected)).toBeInTheDocument();
-  });
-
-  it('never renders a figure on the reports screen', () => {
-    const { container } = renderWith(<ReportsPage />, signedIn());
-
-    /**
-     * No digits anywhere, which is a blunt assertion and the right one: the prototype's
-     * Reports screen is entirely numbers, and the failure this guards against is somebody
-     * filling them in from the capture because the screen looked empty.
-     */
-    expect(container.textContent).not.toMatch(/\d/);
-  });
+      expect(screen.getByText('Not built yet')).toBeInTheDocument();
+      expect(screen.getByText(expected)).toBeInTheDocument();
+    },
+  );
 });

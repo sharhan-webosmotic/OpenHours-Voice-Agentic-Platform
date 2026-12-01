@@ -903,6 +903,30 @@ describe('patients', () => {
     ).toContain(`+91${local}`);
   }, 120_000);
 
+  it('filters the patient list by name rather than returning everyone', async () => {
+    const token = await tokenFor(ownerEmail);
+    const stamp = String(Date.now()).slice(-5);
+    const name = `Zebulon Namesearch ${stamp}`;
+
+    await request(app)
+      .post('/api/v1/patients')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ fullName: name, phone: `98711${stamp}`, dateOfBirth: '', notes: '' });
+
+    const names = async (term: string): Promise<readonly string[]> => {
+      const response = await request(app)
+        .get(`/api/v1/patients?q=${encodeURIComponent(term)}&limit=100`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(response.status).toBe(200);
+      return jsonBody<{ items: readonly { fullName: string | null }[] }>(response).items.map(
+        (item) => item.fullName ?? '',
+      );
+    };
+
+    expect(await names(`namesearch ${stamp}`)).toEqual([name]);
+    expect(await names('nobodyhasthisname')).toEqual([]);
+  }, 120_000);
+
   it('shows a patient their appointment history, newest first', async () => {
     const token = await tokenFor(ownerEmail);
     const created = await book(token);

@@ -26,7 +26,7 @@ import { formatPhone } from '../../lib/phone';
 import { useCan } from '../../lib/useCan';
 import { VOICE_AGENT_BADGE, voiceAgentSentence } from '../../lib/voiceAgentState';
 import { useClinic } from '../clinic/api';
-import { useCallsQuery } from './api';
+import { useCallQuery, useCallsQuery } from './api';
 import { CallDetail } from './CallDetail';
 import { PillSelect } from '../../components/ui/PillSelect';
 import {
@@ -154,7 +154,7 @@ export const CallsPage = () => {
    * Read once as the filters' starting values, each checked, so a hand-edited link that names
    * no real value is ignored rather than sent.
    */
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const dayParam = params.get('day') ?? '';
   const directionParam = params.get('direction') ?? '';
   const statusParam = params.get('status') ?? '';
@@ -173,6 +173,20 @@ export const CallsPage = () => {
   const [playRecording, setPlayRecording] = useState(false);
   /** Cosmetic, as every UI check is: the API refuses a recording link to a role without it. */
   const canHearRecording = useCan('recordings', 'read');
+
+  /** `?open=<id>` opens one call, which is how the top bar's search lands here. ID only. */
+  const openParam = params.get('open') ?? '';
+  const linked = useCallQuery(openParam, { skip: openParam === '' });
+  const shown = selected ?? (openParam === '' ? undefined : linked.data?.call);
+
+  const closeDetail = (): void => {
+    setSelected(undefined);
+    if (openParam !== '') {
+      const next = new URLSearchParams(params);
+      next.delete('open');
+      setParams(next, { replace: true });
+    }
+  };
 
   /**
    * Debounced, and the search goes to the SERVER.
@@ -468,14 +482,16 @@ export const CallsPage = () => {
         </>
       )}
 
-      {selected !== undefined && (
+      {openParam !== '' && linked.isError && (
+        <Alert kind="danger">{errorMessage(linked.error, 'That call could not be opened.')}</Alert>
+      )}
+
+      {shown !== undefined && (
         <CallDetail
-          call={selected}
+          call={shown}
           timeZone={timeZone}
           playRecording={playRecording}
-          onClose={() => {
-            setSelected(undefined);
-          }}
+          onClose={closeDetail}
         />
       )}
     </>

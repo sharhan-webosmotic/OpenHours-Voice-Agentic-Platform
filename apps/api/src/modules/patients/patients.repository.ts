@@ -116,17 +116,23 @@ export type ListFilters = {
  */
 export const list = async (db: TenantDb, filters: ListFilters): Promise<readonly PatientRow[]> => {
   const search = filters.search?.trim();
+  const digits = phoneDigits(search ?? '');
 
   return db.patient.findMany({
     where: {
       organisationId: filters.organisationId,
       deletedAt: null,
+      /**
+       * The phone clause only when there are at least two digits, as the appointment search
+       * does. A name has no digits, `phone: { contains: '' }` matches every number, and the
+       * OR then returned the whole directory for any name typed.
+       */
       ...(search === undefined || search === ''
         ? {}
         : {
             OR: [
               { fullName: { contains: search, mode: 'insensitive' as const } },
-              { phone: { contains: phoneDigits(search) } },
+              ...(digits.length >= 2 ? [{ phone: { contains: digits } }] : []),
             ],
           }),
       ...(filters.onlyForDoctorId === undefined
