@@ -44,6 +44,17 @@ const PAYMENT_ICONS: Record<PaymentMode, LucideIcon> = {
   CARD: CreditCard,
 };
 
+/** How a visit was paid, as a small chip with its icon, for the appointment list. */
+export const PaymentChip = ({ mode }: { readonly mode: PaymentMode }) => {
+  const Icon = PAYMENT_ICONS[mode];
+  return (
+    <span className="inline-flex h-6 items-center gap-1 rounded-md border border-success/25 bg-success-surface px-2 font-semibold text-[0.6875rem] text-success">
+      <Icon size={12} aria-hidden="true" />
+      {PAYMENT_LABELS[mode]}
+    </span>
+  );
+};
+
 /** The price the server will charge, or null when the desk must enter it. */
 export const fixedPriceFor = (
   service: ServiceView,

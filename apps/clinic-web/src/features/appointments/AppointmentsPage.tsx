@@ -34,7 +34,7 @@ import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { AppointmentDetail } from './AppointmentDetail';
 import { RowOutcome, VisitOutcome } from './VisitOutcome';
-import { PAYMENT_LABELS } from './Charges';
+import { PaymentChip } from './Charges';
 import { useBooking } from './BookingProvider';
 import { RescheduleForm } from './RescheduleForm';
 import { useAppointmentQuery, useAppointmentsQuery } from './api';
@@ -587,7 +587,7 @@ export const AppointmentsPage = () => {
             <>
               <Table
                 caption={SORT_CAPTIONS[sort]}
-                head={['When', 'Patient', 'Doctor & service', 'Status', '']}
+                head={['When', 'Patient', 'Doctor & service', 'Status', 'Amount', '']}
               >
                 {list.data.items.map((appointment) => {
                   const byAgent = appointment.source === 'VOICE_AGENT';
@@ -707,6 +707,25 @@ export const AppointmentsPage = () => {
                           {statusLabel(appointment.status, appointment.source)}
                         </Badge>
                       </Cell>
+                      {/*
+                       * THE BILL IN ITS OWN COLUMN (2026-12-01): the total, bold, and how it was
+                       * paid as a small chip with its icon. A dash for a visit not billed yet,
+                       * nothing for one still open. Null billing for a role that may not read it.
+                       */}
+                      <Cell>
+                        {appointment.billing !== null ? (
+                          <span className="inline-flex items-center gap-2">
+                            <strong className="font-bold text-[0.9375rem] text-default tabular-nums">
+                              {formatMoney(appointment.billing.totalMinor)}
+                            </strong>
+                            {appointment.billing.paymentMode !== null && (
+                              <PaymentChip mode={appointment.billing.paymentMode} />
+                            )}
+                          </span>
+                        ) : appointment.status === 'COMPLETED' ? (
+                          <span className="text-subtle text-sm">Not billed</span>
+                        ) : null}
+                      </Cell>
                       <Cell className="text-right">
                         {canWrite &&
                           (appointment.status === 'SCHEDULED' ||
@@ -719,23 +738,6 @@ export const AppointmentsPage = () => {
                               }}
                             />
                           )}
-                        {/*
-                         * A CLOSED VISIT'S BILL (D-031), where an open one has its buttons: the
-                         * total, and how it was paid under it. Null for a role that may not read
-                         * charges, and before a visit is billed.
-                         */}
-                        {appointment.status === 'COMPLETED' && appointment.billing !== null && (
-                          <span className="inline-flex flex-col items-end leading-tight">
-                            <strong className="font-bold text-default text-sm tabular-nums">
-                              {formatMoney(appointment.billing.totalMinor)}
-                            </strong>
-                            {appointment.billing.paymentMode !== null && (
-                              <small className="font-medium text-muted text-xs">
-                                {PAYMENT_LABELS[appointment.billing.paymentMode]}
-                              </small>
-                            )}
-                          </span>
-                        )}
                       </Cell>
                     </Row>
                   );
