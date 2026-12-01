@@ -29,7 +29,7 @@ export const recordVisit = async (
     .set('Authorization', `Bearer ${token}`)
     .send({ prescriptionId });
 
-  if (visit.status !== 204) {
+  if (visit.status !== 200) {
     throw new Error(`visit failed: ${String(visit.status)} ${JSON.stringify(visit.body)}`);
   }
 

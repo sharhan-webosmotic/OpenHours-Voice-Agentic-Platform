@@ -10,6 +10,7 @@ import {
   type AvailabilityResult,
   type BookingResult,
   type PrescriptionFileUrl,
+  type CompletedVisit,
   type PrescriptionUploadResult,
 } from '@clinicai/api-client';
 import type {
@@ -168,7 +169,7 @@ export const appointmentsApi = api.injectEndpoints({
     }),
 
     completeVisit: build.mutation<
-      void,
+      CompletedVisit,
       { readonly appointmentId: string; readonly input: CompleteVisitInput }
     >({
       query: ({ appointmentId, input }) => ({

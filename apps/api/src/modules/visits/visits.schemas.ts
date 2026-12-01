@@ -6,6 +6,11 @@ export const prescriptionParamsSchema = z.object({ prescriptionId: z.uuid() });
 
 export const uploadResponseSchema = z.object({ prescriptionId: z.uuid() });
 
+/** The follow-up a closed visit booked, or null when the desk must choose its time. */
+export const completeVisitResponseSchema = z.object({
+  followUpAppointment: z.object({ id: z.uuid(), startAt: z.string() }).nullable(),
+});
+
 export const fileUrlResponseSchema = z.object({
   /** A short-lived presigned URL. Never a path on our API: no route may stream (D-007). */
   url: z.string(),

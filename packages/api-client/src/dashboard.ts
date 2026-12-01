@@ -180,6 +180,14 @@ export type AppointmentBilling = {
 
 export type PrescriptionUploadResult = { readonly prescriptionId: string };
 
+/**
+ * What closing a visit booked (2026-12-01): the follow-up appointment at the first free time on
+ * its day, or null when the desk must choose a time.
+ */
+export type CompletedVisit = {
+  readonly followUpAppointment: { readonly id: string; readonly startAt: string } | null;
+};
+
 export type PrescriptionFileUrl = { readonly url: string; readonly expiresInSeconds: number };
 
 /**

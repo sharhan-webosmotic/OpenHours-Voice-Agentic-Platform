@@ -36,6 +36,9 @@ import { PrescriptionPicker } from './PrescriptionPicker';
  * the second fails, the upload is kept in state, so trying again does not upload twice.
  */
 
+/** The follow-up a saved visit asked for: its day, and whether the server booked it. */
+export type FollowUpOutcome = { readonly day: string; readonly booked: boolean };
+
 const isAccepted = (type: string): type is PrescriptionFileType =>
   (PRESCRIPTION_FILE_TYPES as readonly string[]).includes(type);
 
@@ -62,7 +65,7 @@ export const VisitForm = ({
   /** The clinic's today, `YYYY-MM-DD`: a follow-up cannot be set before it. */
   readonly today: string;
   /** Called once the visit is saved, with the follow-up's day when one was set. */
-  readonly onDone: (followUpOn: string | undefined) => void;
+  readonly onDone: (followUp: FollowUpOutcome | undefined) => void;
   readonly onCancel: () => void;
 }) => {
   const [upload, uploading] = useUploadPrescriptionMutation();
@@ -111,7 +114,7 @@ export const VisitForm = ({
 
       setPrescriptionId(id);
 
-      await complete({
+      const result = await complete({
         appointmentId,
         input: {
           prescriptionId: id,
@@ -121,7 +124,9 @@ export const VisitForm = ({
         },
       }).unwrap();
 
-      onDone(dueOn === '' ? undefined : dueOn);
+      onDone(
+        dueOn === '' ? undefined : { day: dueOn, booked: result.followUpAppointment !== null },
+      );
     } catch (error) {
       setProblem(errorMessage(error, 'The visit was not recorded. Try again.'));
     }
@@ -168,7 +173,7 @@ export const VisitForm = ({
         <div className="sm:max-w-[260px]">
           <Field
             label="Follow-up date"
-            hint="Optional. Saving opens the booking for this day, to choose the time."
+            hint="Optional. Saving books the first free time that day, with the same doctor."
             type="date"
             min={today}
             value={dueOn}

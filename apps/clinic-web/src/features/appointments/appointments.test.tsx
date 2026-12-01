@@ -463,7 +463,10 @@ describe('the visit outcome from the row (2026-11-30)', () => {
           status: 201,
           body: { prescriptionId: PRESCRIPTION_ID },
         },
-        [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: { status: 204 },
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: {
+          status: 200,
+          body: { followUpAppointment: null },
+        },
       }),
     );
 
@@ -497,6 +500,43 @@ describe('the visit outcome from the row (2026-11-30)', () => {
     expect(await screen.findByText('FOLLOW-UP APPOINTMENT')).toBeInTheDocument();
     // Awaited: the sheet's fields appear once the clinic has loaded behind its heading.
     expect(await screen.findByLabelText('Appointment date')).toHaveValue('2026-11-23');
+  });
+
+  it('books the follow-up by itself when the server found a time, and opens no sheet', async () => {
+    const stub = visitAt(
+      '2026-11-16T04:00:00.000Z',
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/prescription`]: {
+          status: 201,
+          body: { prescriptionId: PRESCRIPTION_ID },
+        },
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: {
+          status: 200,
+          body: {
+            followUpAppointment: {
+              id: '0199ff00-0000-7000-8000-00000000a0f1',
+              startAt: '2026-11-23T03:30:00.000Z',
+            },
+          },
+        },
+      }),
+    );
+
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
+    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
+    await userEvent.click(within(visit).getByRole('button', { name: 'Cash' }));
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    await waitFor(() => {
+      expect(stub.calls.requests.some((request) => request.path.endsWith('/visit'))).toBe(true);
+    });
+    // Booked already: no sheet asks the desk for a time.
+    await waitFor(() => {
+      expect(screen.queryByText('FOLLOW-UP APPOINTMENT')).toBeNull();
+    });
   });
 
   it('will not record a visit without the prescription', async () => {
@@ -1245,7 +1285,10 @@ describe('the visit bill (D-031)', () => {
       status: 201,
       body: { prescriptionId: '0199ff00-0000-7000-8000-00000000d001' },
     },
-    [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: { status: 204 },
+    [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: {
+      status: 200,
+      body: { followUpAppointment: null },
+    },
   };
 
   const openVisit = async (role: 'CLINIC_OWNER' | 'DOCTOR' = 'CLINIC_OWNER') => {

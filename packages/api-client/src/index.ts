@@ -61,6 +61,7 @@ export {
   type AppointmentListQuery,
   type AppointmentBilling,
   type AppointmentView,
+  type CompletedVisit,
   type PrescriptionFileUrl,
   type PrescriptionUploadResult,
   type AvailabilityQuery,

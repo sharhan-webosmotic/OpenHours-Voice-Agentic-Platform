@@ -10,7 +10,8 @@ import { VisitForm } from './VisitForm';
 
 /**
  * "Visited", from the row's own button (2026-11-30): the prescription and the follow-up
- * (D-024) in a modal, and then, when a follow-up date was set, the booking for it.
+ * (D-024) in a modal. A follow-up date books itself; the booking sheet opens only when it could
+ * not.
  *
  * Not visited is the row's other button, which records a no show without a modal. Neither
  * lives in the appointment drawer, which is for reading.
@@ -34,18 +35,19 @@ export const VisitOutcome = ({
       appointment={appointment}
       today={formatIsoDay(now.toISOString(), timeZone)}
       onCancel={onClose}
-      onDone={(followUpOn) => {
+      onDone={(followUp) => {
         onClose();
         /**
-         * A FOLLOW-UP DATE IS A BOOKING TO MAKE: the sheet opens on that day, with the patient
-         * and the doctor chosen, and the desk picks the time, which a date does not say.
+         * A FOLLOW-UP DATE IS A BOOKING (2026-12-01). The server books the first free time that
+         * day with the same doctor and service. Only when it could not, a full day or a service
+         * no longer booked, does the sheet open on that day for the desk to choose.
          */
-        if (followUpOn !== undefined && isClinicDay(followUpOn)) {
+        if (followUp !== undefined && !followUp.booked && isClinicDay(followUp.day)) {
           openBooking({
             purpose: 'follow-up',
             patientId: appointment.patient.id,
             doctorId: appointment.doctor.id,
-            day: followUpOn,
+            day: followUp.day,
           });
         }
       }}

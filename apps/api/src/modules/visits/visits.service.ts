@@ -18,7 +18,11 @@ import { sniffedFileType } from '../../storage/file-type.js';
 import { createObjectStorage, type StorageClient } from '../../storage/object-storage.js';
 import { record } from '../audit/audit.service.js';
 import * as appointmentRepository from '../appointments/appointments.repository.js';
-import { changeStatusWithin, doctorScope } from '../appointments/appointments.service.js';
+import {
+  bookFirstFreeWithin,
+  changeStatusWithin,
+  doctorScope,
+} from '../appointments/appointments.service.js';
 import * as repository from './visits.repository.js';
 
 /**
@@ -220,12 +224,17 @@ const pricedCharges = async (
   });
 };
 
+/** The follow-up appointment a closed visit booked, or null when the desk must choose a time. */
+export type CompletedVisit = {
+  readonly followUpAppointment: { readonly id: string; readonly startAt: string } | null;
+};
+
 export const completeVisit = async (
   principal: Principal,
   appointmentId: string,
   input: CompleteVisitInput,
   now: Date = new Date(),
-): Promise<void> => {
+): Promise<CompletedVisit> => {
   const scope = requirePermission('prescriptions', 'write', principal);
   requirePermission('appointments', 'write', principal);
   if (input.followUp !== null) {
@@ -237,7 +246,7 @@ export const completeVisit = async (
   }
   const organisationId = organisationInScope(principal, undefined);
 
-  await withOrganisationScope(principal, organisationId, 'visits.complete', async (db) => {
+  return withOrganisationScope(principal, organisationId, 'visits.complete', async (db) => {
     const appointment = await reachableAppointment(
       db,
       principal,
@@ -302,6 +311,27 @@ export const completeVisit = async (
       });
     }
 
+    /**
+     * A FOLLOW-UP DATE IS A BOOKING (2026-12-01): the first free time that day, with this
+     * visit's doctor and service. When there is none, the screen opens the booking sheet on that
+     * day instead, so the desk still books it.
+     */
+    const booked =
+      input.followUp === null || appointment.serviceId === null
+        ? null
+        : await bookFirstFreeWithin(
+            db,
+            principal,
+            organisationId,
+            {
+              patientId: appointment.patientId,
+              doctorId: appointment.doctorId,
+              serviceId: appointment.serviceId,
+              day: input.followUp.dueOn,
+            },
+            now,
+          );
+
     if (charges.length > 0) {
       await repository.replaceCharges(db, organisationId, appointmentId, charges, principal.userId);
       await repository.setPaymentMode(db, organisationId, appointmentId, input.paymentMode);
@@ -318,8 +348,14 @@ export const completeVisit = async (
         hasFollowUp: input.followUp !== null,
         chargeLines: charges.length,
         paymentMode: input.paymentMode,
+        followUpAppointmentId: booked?.appointmentId ?? null,
       },
     });
+
+    return {
+      followUpAppointment:
+        booked === null ? null : { id: booked.appointmentId, startAt: booked.startAt },
+    };
   });
 };
 

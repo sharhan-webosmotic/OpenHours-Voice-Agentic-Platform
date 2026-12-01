@@ -1323,6 +1323,61 @@ export const availability = async (
 };
 
 /** Exported for the module's own tests, which drive the rules against a real database. */
+/**
+ * A FOLLOW-UP BOOKED BY ITSELF (2026-12-01): the first free time on the follow-up's day, with
+ * the visit's doctor and service, as the desk would book it. Null when there is nothing to book:
+ * no free time that day, or a service that can no longer be booked. The caller then hands the
+ * choice to the desk, so a follow-up is never silently left unbooked.
+ *
+ * Runs inside the visit's own transaction, so a visit and its follow-up are recorded together.
+ * Only the refusals a booking can give are caught; anything else still fails the visit.
+ */
+export const bookFirstFreeWithin = async (
+  db: TenantDb,
+  principal: Principal,
+  organisationId: string,
+  target: {
+    readonly patientId: string;
+    readonly doctorId: string;
+    readonly serviceId: string;
+    readonly day: string;
+  },
+  now: Date,
+): Promise<BookingResult | null> => {
+  try {
+    const free = await availabilityWithin(
+      db,
+      principal,
+      organisationId,
+      { doctorId: target.doctorId, serviceId: target.serviceId, date: target.day },
+      now,
+    );
+    const first = free.slots[0];
+
+    if (first === undefined) {
+      return null;
+    }
+
+    return await bookWithin(
+      db,
+      principal,
+      organisationId,
+      {
+        patientId: target.patientId,
+        doctorId: target.doctorId,
+        serviceId: target.serviceId,
+        startAt: first.startAt,
+      },
+      { source: 'DASHBOARD', now },
+    );
+  } catch (error) {
+    if (error instanceof NotFoundError || error instanceof ConflictError) {
+      return null;
+    }
+    throw error;
+  }
+};
+
 export const internals = {
   listWithin,
   getWithin,

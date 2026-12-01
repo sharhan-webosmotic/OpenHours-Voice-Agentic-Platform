@@ -948,3 +948,19 @@ rather than given a price.
 mode, never an amount, so no sum sits in an audit row beside a patient's visit.
 
 **Not included:** tax, discounts, receipts or invoices, revenue in the reports, and unpaid balances.
+
+## D-032 A follow-up date books the follow-up at the first free time that day
+
+Decided 2026-12-01 with the clinic, for the pilot.
+
+**What:** when a visit is marked as visited with a follow-up date, the server books the follow-up
+appointment in the same transaction: the first free time that day, with the visit's patient,
+doctor and service, as a desk booking (so CONFIRMED, D-027). The follow-up task is still recorded.
+The visit's response names the appointment it booked.
+
+**When it cannot:** a day with no free time, a date past the advance booking limit, or a service no
+longer bookable books nothing, and the booking sheet opens on that day for the desk to choose, as it
+did before. A follow-up is never left unbooked without the desk seeing it.
+
+**Why:** the clinic reads a follow-up date as an appointment, and asking for a time every visit was
+a step the desk did not want. The first free time is predictable and the desk can move it.

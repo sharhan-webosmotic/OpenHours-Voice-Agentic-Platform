@@ -171,7 +171,7 @@ describe('billing a visit as it is closed', () => {
       ],
       paymentMode: 'UPI',
     });
-    expect(done.status).toBe(204);
+    expect(done.status).toBe(200);
 
     const view = await read(token, id);
     expect(view.status).toBe('COMPLETED');
@@ -234,7 +234,7 @@ describe('billing a visit as it is closed', () => {
     const token = await tokenFor('doctor');
     const id = await booked();
 
-    expect((await closeVisit(token, id, {})).status).toBe(204);
+    expect((await closeVisit(token, id, {})).status).toBe(200);
     expect((await read(token, id)).billing).toBeNull();
   }, 120_000);
 });

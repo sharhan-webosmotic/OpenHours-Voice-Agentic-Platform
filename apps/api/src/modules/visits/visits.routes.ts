@@ -48,6 +48,7 @@ registerRoute({
   summary: 'Mark a visit done with its uploaded prescription and an optional follow-up',
   params: schemas.appointmentParamsSchema,
   body: completeVisitSchema,
+  response: schemas.completeVisitResponseSchema,
   permission: 'prescriptions:write',
   phiSensitive: true,
   auditAction: 'appointment.visit_completed',
@@ -125,9 +126,9 @@ export const visitsRouter = (): Router => {
         CompleteVisitInput
       >(req);
 
-      await service.completeVisit(currentPrincipal(), params.appointmentId, body);
-
-      res.status(204).end();
+      res
+        .status(200)
+        .json(await service.completeVisit(currentPrincipal(), params.appointmentId, body));
     },
   );
 
