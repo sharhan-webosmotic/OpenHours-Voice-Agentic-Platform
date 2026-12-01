@@ -177,16 +177,71 @@ describe('the reports page', () => {
     });
   });
 
-  it('asks for a fresh preview before downloading once the choices change', async () => {
+  it('asks for a fresh preview before downloading once a date is typed by hand', async () => {
     renderWith(<ReportsPage />, signedIn(), [
       '/reports?type=appointments&from=2026-11-01&to=2026-11-30',
     ]);
 
     await screen.findByRole('article', { name: 'Appointments report preview' });
-    await userEvent.click(screen.getByRole('radio', { name: 'Call logs' }));
+    setRange('2026-11-01', '2026-11-15');
 
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
     expect(screen.getByText(/Preview again before downloading/)).toBeInTheDocument();
+  });
+
+  it('previews a quick period as soon as it is chosen, and shows it as chosen', async () => {
+    const stub = signedIn();
+    renderWith(<ReportsPage />, stub, ['/reports']);
+
+    const lastWeek = await screen.findByRole('button', { name: 'Last 7 days' });
+    expect(lastWeek).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(lastWeek);
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    expect(lastWeek).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Last 30 days' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    const from = screen.getByLabelText<HTMLInputElement>('From').value;
+    const to = screen.getByLabelText<HTMLInputElement>('To').value;
+    expect(
+      stub.calls.requests.some(
+        (request) => request.path === `/api/v1/reports/appointments?from=${from}&to=${to}`,
+      ),
+    ).toBe(true);
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+  });
+
+  it('drops the chosen mark when a date is typed that matches no quick period', async () => {
+    renderWith(<ReportsPage />, signedIn(), ['/reports']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Today' }));
+    expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
+    setRange('2020-01-01', '2020-01-31');
+
+    expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('switches the report at once when another is chosen', async () => {
+    const stub = signedIn({
+      'GET /api/v1/reports/calls': {
+        body: { ...document_, type: 'calls', title: 'Call logs report' },
+      },
+    });
+    renderWith(<ReportsPage />, stub, ['/reports?type=appointments&from=2026-11-01&to=2026-11-30']);
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(screen.getByRole('radio', { name: 'Call logs' }));
+
+    expect(
+      await screen.findByRole('article', { name: 'Call logs report preview' }),
+    ).toBeInTheDocument();
+    expect(
+      stub.calls.requests.some(
+        (request) => request.path === '/api/v1/reports/calls?from=2026-11-01&to=2026-11-30',
+      ),
+    ).toBe(true);
   });
 
   it('says plainly when the period has nothing in it', async () => {
