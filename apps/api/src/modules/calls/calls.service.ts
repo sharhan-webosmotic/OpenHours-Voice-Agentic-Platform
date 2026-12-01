@@ -14,6 +14,7 @@ import { record, recordRead } from '../audit/audit.service.js';
 import { organisationTimeZone } from '../appointments/appointments.repository.js';
 import { createObjectStorage, type StorageClient } from '../../storage/object-storage.js';
 import * as repository from './calls.repository.js';
+import { isKnownCaller, otherParty, type CallLine } from './known-caller.js';
 import type { ListCallsQuery } from './calls.schemas.js';
 
 /**
@@ -71,19 +72,11 @@ export type CallView = {
 
 const iso = (value: Date | null): string | null => value?.toISOString() ?? null;
 
-/** The other party's line: the caller on an incoming call, the person rung on an outgoing one. */
-const otherParty = (row: repository.CallRow): string =>
-  row.direction === 'INBOUND' ? row.fromE164 : row.toE164;
-
-const isKnownCaller = (row: repository.CallRow, registered: ReadonlyMap<string, Date>): boolean => {
-  const since = registered.get(otherParty(row));
-  return since !== undefined && since < (row.startedAt ?? row.createdAt);
-};
-
-const knownCallersOf = async (
+/** When each call's other party was first registered to a patient: one query for the calls. */
+export const knownCallersOf = async (
   db: TenantDb,
   organisationId: string,
-  rows: readonly repository.CallRow[],
+  rows: readonly CallLine[],
 ): Promise<ReadonlyMap<string, Date>> =>
   repository.firstRegisteredByPhone(db, organisationId, rows.map(otherParty));
 

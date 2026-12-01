@@ -244,6 +244,37 @@ describe('the reports page', () => {
     ).toBe(true);
   });
 
+  it('names each caller and tags them Patient or New caller, as Call History does', async () => {
+    renderWith(
+      <ReportsPage />,
+      signedIn({
+        'GET /api/v1/reports/calls': {
+          body: {
+            ...document_,
+            type: 'calls',
+            title: 'Call logs report',
+            columns: [
+              { key: 'contact', label: 'Patient / contact', width: 2 },
+              { key: 'caller', label: 'Caller', width: 1 },
+            ],
+            rows: [
+              { contact: 'Test Patient One', caller: 'Patient' },
+              { contact: 'Test Spoken (name given on the call)', caller: 'New caller' },
+            ],
+          },
+        },
+      }),
+      ['/reports?type=calls&from=2026-11-01&to=2026-11-30'],
+    );
+
+    const preview = await screen.findByRole('article', { name: 'Call logs report preview' });
+    const [, patientRow, newRow] = within(preview).getAllByRole('row');
+    expect(patientRow).toHaveTextContent('Test Patient One');
+    expect(within(patientRow as HTMLElement).getByText('Patient')).toHaveClass('text-accent');
+    expect(newRow).toHaveTextContent('Test Spoken (name given on the call)');
+    expect(within(newRow as HTMLElement).getByText('New caller')).toHaveClass('text-warning');
+  });
+
   it('says plainly when the period has nothing in it', async () => {
     renderWith(
       <ReportsPage />,

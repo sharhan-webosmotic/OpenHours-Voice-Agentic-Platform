@@ -10,6 +10,7 @@ import {
   words,
   yesNo,
 } from './reports.format.js';
+import { isKnownCaller } from '../calls/known-caller.js';
 import type { ReportColumn } from './reports.schemas.js';
 
 /**
@@ -184,6 +185,7 @@ const CALL_COLUMNS: readonly ReportColumn[] = [
   { key: 'time', label: 'Time', width: 1 },
   { key: 'direction', label: 'Direction', width: 1.1 },
   { key: 'contact', label: 'Patient / contact', width: 2 },
+  { key: 'caller', label: 'Caller', width: 1.1 },
   { key: 'phone', label: 'Phone', width: 1.6 },
   { key: 'status', label: 'Status', width: 1.1 },
   { key: 'outcome', label: 'Outcome', width: 1.2 },
@@ -193,12 +195,27 @@ const CALL_COLUMNS: readonly ReportColumn[] = [
   { key: 'appointment', label: 'Linked appointment', width: 1.2 },
 ];
 
+export const KNOWN_CALLER = 'Patient';
+export const NEW_CALLER = 'New caller';
+
+/**
+ * Who was on the other end, as Call History names them: the patient on record, else the name
+ * the caller gave on the call, marked as such because speech recognition mishears names.
+ */
+const contactOf = (call: {
+  readonly patient: { readonly fullName: string } | null;
+  readonly callerName: string | null;
+}): string =>
+  call.patient?.fullName ??
+  (call.callerName === null ? 'Unknown caller' : `${call.callerName} (name given on the call)`);
+
 /** A call's status in words. COMPLETED is a call that was answered, not a visit. */
 const callStatus = (status: string): string =>
   status === 'COMPLETED' ? 'Answered' : words(status);
 
 export const buildCalls = (
   calls: Rows<typeof repository.callsInWindow>,
+  registered: ReadonlyMap<string, Date>,
   timeZone: string,
 ): Built => {
   const rows = calls.map((call) => {
@@ -210,7 +227,9 @@ export const buildCalls = (
       date: formatDay(when, timeZone),
       time: formatClock(when, timeZone),
       direction: words(call.direction),
-      contact: call.patient?.fullName ?? 'Unknown caller',
+      contact: contactOf(call),
+      // A patient's call, or a new caller's: whether the line was a patient's BEFORE the call.
+      caller: isKnownCaller(call, registered) ? KNOWN_CALLER : NEW_CALLER,
       phone: formatPhone(number),
       status: callStatus(call.status),
       outcome: words(call.outcome),
@@ -232,6 +251,10 @@ export const buildCalls = (
       { label: 'Calls', value: count(rows.length) },
       { label: 'Answered', value: count(answered.length) },
       { label: 'Missed', value: count(calls.filter((call) => call.status === 'MISSED').length) },
+      {
+        label: 'Patients / new callers',
+        value: `${count(rows.filter((row) => row.caller === KNOWN_CALLER).length)} / ${count(rows.filter((row) => row.caller === NEW_CALLER).length)}`,
+      },
       {
         label: 'Incoming / outgoing',
         value: `${count(calls.filter((call) => call.direction === 'INBOUND').length)} / ${count(calls.filter((call) => call.direction === 'OUTBOUND').length)}`,

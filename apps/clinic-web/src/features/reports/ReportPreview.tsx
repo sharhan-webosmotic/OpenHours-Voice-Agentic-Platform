@@ -1,6 +1,6 @@
 import type { ReportDocument } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
-import { Badge } from '../../components/ui/Table';
+import { Badge, type BadgeKind } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 
 /**
@@ -14,14 +14,19 @@ import { cn } from '../../components/ui/cn';
  * screen rather than squeezing every column to a word.
  */
 
-const VisitType = ({ value }: { readonly value: string }) =>
-  value === 'First visit' ? (
-    <Badge kind="success">First visit</Badge>
-  ) : value === 'Follow-up' ? (
-    <Badge kind="info">Follow-up</Badge>
-  ) : (
-    <>{value}</>
-  );
+/**
+ * The columns whose value is a tag, shown as a badge in the colour the rest of the dashboard
+ * gives it: the visit type, and a call's caller as Call History marks it.
+ */
+const TAGS: Readonly<Record<string, Readonly<Record<string, BadgeKind>>>> = {
+  visitType: { 'First visit': 'success', 'Follow-up': 'info' },
+  caller: { Patient: 'info', 'New caller': 'warning' },
+};
+
+const Cell = ({ column, value }: { readonly column: string; readonly value: string }) => {
+  const kind = TAGS[column]?.[value];
+  return kind === undefined ? <>{value}</> : <Badge kind={kind}>{value}</Badge>;
+};
 
 export const ReportPreview = ({ report }: { readonly report: ReportDocument }) => {
   return (
@@ -91,11 +96,7 @@ export const ReportPreview = ({ report }: { readonly report: ReportDocument }) =
                 >
                   {report.columns.map((column) => (
                     <td key={column.key} className="px-3 py-2 align-top text-default">
-                      {column.key === 'visitType' ? (
-                        <VisitType value={row[column.key] ?? ''} />
-                      ) : (
-                        (row[column.key] ?? '')
-                      )}
+                      <Cell column={column.key} value={row[column.key] ?? ''} />
                     </td>
                   ))}
                 </tr>
