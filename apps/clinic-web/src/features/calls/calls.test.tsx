@@ -62,7 +62,9 @@ describe('the call list', () => {
       <CallsPage />,
       signedIn({
         ...baseRoutes,
-        'GET /api/v1/calls': { body: { items: [{ ...call, patient: null }], nextCursor: null } },
+        'GET /api/v1/calls': {
+          body: { items: [{ ...call, patient: null }], nextCursor: null, total: 1 },
+        },
       }),
     );
 
@@ -100,7 +102,7 @@ describe('the call list', () => {
   it('distinguishes a clinic with no calls from filters that matched nothing', async () => {
     const stub = signedIn({
       ...baseRoutes,
-      'GET /api/v1/calls': { body: { items: [], nextCursor: null } },
+      'GET /api/v1/calls': { body: { items: [], nextCursor: null, total: 0 } },
     });
 
     renderWith(<CallsPage />, stub);
@@ -187,7 +189,7 @@ describe('the call drawer', () => {
       signedIn({
         ...baseRoutes,
         'GET /api/v1/calls': {
-          body: { items: [{ ...call, hasRecording: false }], nextCursor: null },
+          body: { items: [{ ...call, hasRecording: false }], nextCursor: null, total: 1 },
         },
       }),
     );
@@ -218,7 +220,9 @@ describe('the call drawer', () => {
       <CallsPage />,
       signedIn({
         ...baseRoutes,
-        'GET /api/v1/calls': { body: { items: [{ ...call, ...overrides }], nextCursor: null } },
+        'GET /api/v1/calls': {
+          body: { items: [{ ...call, ...overrides }], nextCursor: null, total: 1 },
+        },
       }),
     );
     await openDetails();
@@ -284,7 +288,7 @@ describe('the call drawer', () => {
       signedIn({
         ...baseRoutes,
         'GET /api/v1/calls': {
-          body: { items: [{ ...call, appointmentId: null }], nextCursor: null },
+          body: { items: [{ ...call, appointmentId: null }], nextCursor: null, total: 1 },
         },
         [`GET /api/v1/calls/${CALL_ID}`]: {
           body: { ...callDetail, call: { ...call, appointmentId: null } },
@@ -364,28 +368,49 @@ describe('the voice agent dashboard', () => {
     expect(screen.getByText(/still needs the tool secret/)).toBeInTheDocument();
   });
 
-  it('shows a live agent with its number and versions', async () => {
+  it('shows the agent number beside its state, in the log heading', async () => {
     renderWith(<CallsPage />, signedIn(mapped));
 
     expect(await screen.findByText('Live')).toBeInTheDocument();
     expect(screen.getByText('+91 80000 12345')).toBeInTheDocument();
-    expect(screen.getByText('Sarvam app version').nextSibling).toHaveTextContent('3');
   });
 
-  it('works out the booking rate from the same counts the overview shows', async () => {
-    renderWith(<CallsPage />, signedIn(mapped));
-
-    // 3 bookings from 6 answered calls.
-    expect(await screen.findByText('50%')).toBeInTheDocument();
-  });
-
-  it('does not ask for analytics on behalf of a role that may not read them', async () => {
-    const stub = signedIn(mapped, 'STAFF');
+  it('no longer carries the dashboard cards, nor asks for the counts behind them', async () => {
+    const stub = signedIn(mapped);
     renderWith(<CallsPage />, stub);
 
     expect(await screen.findByText('Call log')).toBeInTheDocument();
     expect(screen.queryByText('Booking rate')).not.toBeInTheDocument();
+    expect(screen.queryByText('Prompt version')).not.toBeInTheDocument();
     expect(stub.calls.requests.some((request) => request.path.includes('/analytics/'))).toBe(false);
+  });
+});
+
+describe('the number of calls (2026-12-01)', () => {
+  it('shows every call the server counted, not the rows on this page', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/calls': { body: { items: [call], nextCursor: 'next', total: 20 } },
+      }),
+    );
+
+    expect(await screen.findByText('20 calls')).toBeInTheDocument();
+  });
+
+  it('says the count is of matches while a filter narrows the log', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/calls': { body: { items: [call], nextCursor: null, total: 1 } },
+      }),
+    );
+
+    await userEvent.selectOptions(await screen.findByLabelText('Call type'), 'INBOUND');
+
+    expect(await screen.findByText('1 call matches')).toBeInTheDocument();
   });
 });
 
@@ -429,6 +454,7 @@ describe('what the agent pulled out of a call (2026-11-30)', () => {
           body: {
             items: [{ ...call, summary: 'Caller booked an ECG for Tuesday.' }],
             nextCursor: null,
+            total: 1,
           },
         },
       }),
@@ -450,6 +476,7 @@ describe('what the agent pulled out of a call (2026-11-30)', () => {
           body: {
             items: [{ ...call, patient: null, callerName: 'Test Spoken' }],
             nextCursor: null,
+            total: 1,
           },
         },
       }),

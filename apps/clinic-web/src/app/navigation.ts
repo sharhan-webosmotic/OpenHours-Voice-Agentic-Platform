@@ -86,7 +86,7 @@ export const CLINIC_NAV = [
   },
   {
     path: '/calls',
-    label: 'Call History',
+    label: 'AI Call History',
     resource: 'call_history',
     action: 'read',
     icon: 'PhoneCall',

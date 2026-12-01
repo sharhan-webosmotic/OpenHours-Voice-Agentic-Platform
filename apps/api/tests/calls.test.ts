@@ -146,6 +146,7 @@ type ListBody = {
     readonly hasRecording: boolean;
   }[];
   readonly nextCursor: string | null;
+  readonly total: number;
 };
 
 const list = async (role: string, query = '') =>
@@ -181,6 +182,17 @@ describe('a clinic role reads its own calls', () => {
     // Every row shares the agent number, so matching it too would return the whole table.
     const byAgent = jsonBody<ListBody>(await list('CLINIC_OWNER', '?q=8000000001'));
     expect(byAgent.items).toHaveLength(0);
+  });
+
+  it('counts every call the filters select, not only the page it returns', async () => {
+    const all = jsonBody<ListBody>(await list('CLINIC_OWNER'));
+    const onePage = jsonBody<ListBody>(await list('CLINIC_OWNER', '?limit=1'));
+    const searched = jsonBody<ListBody>(await list('CLINIC_OWNER', '?q=377001'));
+
+    expect(all.total).toBe(all.items.length);
+    expect(onePage.items).toHaveLength(1);
+    expect(onePage.total).toBe(all.total);
+    expect(searched.total).toBe(1);
   });
 
   it('returns the transcript with each turn attributed', async () => {
@@ -263,6 +275,8 @@ describe('a doctor reads only calls that are theirs', () => {
      */
     expect(ids).not.toContain(unlinkedCallId);
     expect(ids).not.toContain(recordedCallId);
+    // The count is of their calls too: a total of the clinic's would leak how busy it is.
+    expect(body.total).toBe(body.items.length);
   });
 
   it('sees an empty history, not an error, when their account has no doctor behind it', async () => {

@@ -29,7 +29,7 @@ describe('the sidebar', () => {
       'Overview',
       'Appointments',
       'Patients',
-      'Call History',
+      'AI Call History',
       'Services',
       'Clinic Settings',
     ]);

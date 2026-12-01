@@ -342,6 +342,8 @@ export type CallView = {
 export type CallListPage = {
   readonly items: readonly CallView[];
   readonly nextCursor: string | null;
+  /** Every call the filters select, across all pages. */
+  readonly total: number;
 };
 
 export type CallTranscriptTurn = {

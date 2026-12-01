@@ -151,7 +151,11 @@ export const list = async (
   principal: Principal,
   requestedOrganisationId: string | undefined,
   query: ListCallsQuery,
-): Promise<{ readonly items: readonly CallView[]; readonly nextCursor: string | null }> => {
+): Promise<{
+  readonly items: readonly CallView[];
+  readonly nextCursor: string | null;
+  readonly total: number;
+}> => {
   const scope = requirePermission('call_history', 'read', principal);
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
@@ -159,16 +163,24 @@ export const list = async (
     const doctorId = await ownDoctorId(db, organisationId, principal, scope);
     const window = await windowFor(db, organisationId, query);
 
-    const rows = await repository.list(db, {
+    const filters = {
       organisationId,
       ...window,
       ...(query.direction === undefined ? {} : { direction: query.direction }),
       ...(query.status === undefined ? {} : { status: query.status }),
       ...(query.q === undefined ? {} : { search: query.q }),
-      ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
       ...(doctorId === undefined ? {} : { ownDoctorId: doctorId }),
+    };
+    const rows = await repository.list(db, {
+      ...filters,
+      ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
       take: query.limit + 1,
     });
+    /**
+     * EVERY MATCHING CALL, not this page: the heading says how many calls the filters select,
+     * which a page of 25 cannot. A count of rows the reader may see, so it carries no PHI.
+     */
+    const total = await repository.count(db, filters);
 
     const page = rows.slice(0, query.limit);
 
@@ -184,6 +196,7 @@ export const list = async (
     return {
       items: scope === 'metadata' ? views.map(toMetadataView) : views,
       nextCursor: rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,
+      total,
     };
   });
 };

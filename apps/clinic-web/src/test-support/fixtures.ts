@@ -278,7 +278,7 @@ export const call: CallView = {
   createdAt: '2026-11-02T06:31:40.000Z',
 };
 
-export const callList: CallListPage = { items: [call], nextCursor: null };
+export const callList: CallListPage = { items: [call], nextCursor: null, total: 1 };
 
 export const callDetail: CallDetail = {
   call,
