@@ -31,21 +31,17 @@ import { useCreateServiceMutation, useUpdateServiceMutation } from '../clinic/ap
  * takes the fixed price away: the desk enters the amount when it closes the visit.
  */
 
-/** One yes-or-no setting, with what it means under it. */
-const Choice = ({
+/**
+ * One yes-or-no setting as a single compact line (2026-12-01): a checkbox and its label, set
+ * just above the field it governs, rather than a panel of its own.
+ */
+const InlineCheck = ({
   label,
-  hint,
   ...input
-}: {
-  readonly label: string;
-  readonly hint: string;
-} & ReturnType<UseFormRegister<ServiceFormValues>>) => (
-  <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-surface-muted px-4 py-3">
-    <input type="checkbox" className="mt-0.5 size-4 accent-accent" {...input} />
-    <span className="flex flex-col gap-0.5">
-      <span className="font-semibold text-default text-sm">{label}</span>
-      <span className="text-muted text-xs">{hint}</span>
-    </span>
+}: { readonly label: string } & ReturnType<UseFormRegister<ServiceFormValues>>) => (
+  <label className="inline-flex w-fit cursor-pointer items-center gap-2 font-semibold text-default text-xs">
+    <input type="checkbox" className="size-4 accent-accent" {...input} />
+    {label}
   </label>
 );
 
@@ -111,8 +107,9 @@ export const ServiceForm = ({
         ? Number(values.durationMinutes)
         : unbookedDuration(Number(values.durationMinutes), service),
       // A price decided at the visit has no fixed price, whatever the hidden field still holds.
+      // A disabled field submits nothing, hence the fallback to empty.
       priceMinor:
-        values.priceAtVisit || values.priceRupees.trim() === ''
+        values.priceAtVisit || (values.priceRupees ?? '').trim() === ''
           ? null
           : Math.round(Number(values.priceRupees) * 100),
       active: values.active,
@@ -187,56 +184,57 @@ export const ServiceForm = ({
           {...register('name', { required: 'is required' })}
         />
 
-        <Choice
-          label="Price decided at the visit"
-          hint="For charges such as medicines. There is no fixed price: the amount is entered when the visit is marked as visited."
-          {...register('priceAtVisit')}
-        />
-
-        {!priceAtVisit && (
-          <div className="sm:max-w-[calc(50%-0.5rem)]">
+        {/*
+         * A FIXED HEIGHT (2026-12-01). Each field is always there and is disabled when its
+         * checkbox says it does not apply, so the modal never grows or shrinks as one is ticked.
+         * Each checkbox sits on the line above the field it governs.
+         */}
+        <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2.5">
+            <InlineCheck label="Price decided at the visit" {...register('priceAtVisit')} />
             <Field
               label="Price in rupees"
-              hint="Optional. Leave it empty if the clinic has not set a price."
+              hint={
+                priceAtVisit
+                  ? 'Entered when the visit is marked as visited.'
+                  : 'Leave it empty if no price is set.'
+              }
               type="number"
               min={0}
               step={1}
+              placeholder={priceAtVisit ? 'At the visit' : undefined}
+              disabled={priceAtVisit}
               error={errors.priceRupees?.message}
               {...register('priceRupees')}
             />
           </div>
-        )}
 
-        <Choice
-          label="Bookable"
-          hint="Offered by the AI receptionist and at the front desk. Leave it off for a charge that is only added at a visit, such as medicines."
-          {...register('bookable')}
-        />
-
-        {/*
-         * ONLY FOR A BOOKABLE SERVICE (2026-12-01), under the checkbox that asks for it: a length
-         * means nothing for a charge such as medicines, which is never put on the calendar.
-         */}
-        {bookable && (
-          <div className="sm:max-w-[calc(50%-0.5rem)]">
+          <div className="flex flex-col gap-2.5">
+            <InlineCheck label="Bookable" {...register('bookable')} />
             <Field
               label="Duration in minutes"
-              hint="How long the appointment takes. It is what the slot grid is built from."
+              hint={
+                bookable
+                  ? 'How long the appointment takes.'
+                  : 'Not booked, so no duration is needed.'
+              }
               type="number"
               min={5}
               max={480}
               step={5}
+              disabled={!bookable}
               error={errors.durationMinutes?.message}
               {...register('durationMinutes', { valueAsNumber: true })}
             />
           </div>
-        )}
+        </div>
 
-        <Choice
-          label="Active"
-          hint="In use at the clinic. An inactive service is not booked or charged."
-          {...register('active')}
-        />
+        <div className="flex items-center gap-3 border-border-chrome border-t pt-4">
+          <InlineCheck label="Active" {...register('active')} />
+          <span className="text-muted text-xs">
+            In use at the clinic. An inactive service is not booked or charged.
+          </span>
+        </div>
       </form>
     </Overlay>
   );

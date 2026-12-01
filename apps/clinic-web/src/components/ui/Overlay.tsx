@@ -45,6 +45,8 @@ export type OverlayProps = {
   readonly title: string;
   /** A short label above the title, as the prototype has it: "NEW APPOINTMENT". */
   readonly eyebrow?: string | undefined;
+  /** A line under the title, such as a link to the record it belongs to. */
+  readonly subtitle?: ReactNode | undefined;
   readonly onClose: () => void;
   readonly children: ReactNode;
   /** The row of buttons pinned to the bottom of the panel. */
@@ -73,6 +75,7 @@ export type OverlayProps = {
 export const Overlay = ({
   title,
   eyebrow,
+  subtitle,
   onClose,
   children,
   footer,
@@ -206,6 +209,7 @@ export const Overlay = ({
               </span>
             )}
             <h2 className="m-0 font-bold text-xl text-default tracking-[-0.4px]">{title}</h2>
+            {subtitle}
           </div>
 
           <button

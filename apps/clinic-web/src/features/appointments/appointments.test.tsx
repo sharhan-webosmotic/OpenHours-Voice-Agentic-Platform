@@ -1374,6 +1374,23 @@ describe('the visit bill (D-031)', () => {
     });
   });
 
+  it('opens the patient’s profile from the top of the drawer', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={appointment}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn(),
+    );
+
+    expect(await screen.findByRole('link', { name: 'View patient profile' })).toHaveAttribute(
+      'href',
+      `/patients/${PATIENT_ID}`,
+    );
+  });
+
   it('shows a billed visit’s total and payment in its list row', async () => {
     renderWith(
       <AppointmentsPage />,

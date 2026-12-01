@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Bot, ChevronRight, FileText } from 'lucide-react';
+import { Bot, ChevronRight, FileText, UserRound } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { CallRecording } from '../calls/CallRecording';
 import { canTransition } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Avatar } from '../../components/ui/Avatar';
 import { Overlay } from '../../components/ui/Overlay';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
@@ -200,6 +199,20 @@ export const AppointmentDetail = ({
       eyebrow="APPOINTMENT DETAILS"
       footer={footer}
       title={appointment.patient.fullName ?? 'Name hidden'}
+      /*
+       * THE PATIENT'S PROFILE, UNDER THEIR NAME (2026-12-01). It replaced a card further down
+       * that repeated the name and the doctor, both already in the drawer.
+       */
+      subtitle={
+        <Link
+          to={`/patients/${appointment.patient.id}`}
+          className="inline-flex w-fit items-center gap-1 font-semibold text-accent text-xs hover:underline"
+        >
+          <UserRound size={13} aria-hidden="true" />
+          View patient profile
+          <ChevronRight size={13} aria-hidden="true" />
+        </Link>
+      }
       onClose={onClose}
     >
       {/*
@@ -283,23 +296,6 @@ export const AppointmentDetail = ({
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4" aria-label="Appointment actions">
-          <div className="flex items-center gap-3 rounded-2xl border border-border-chrome p-3.5">
-            <Avatar name={appointment.patient.fullName} size="md" />
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate font-semibold text-default text-sm">
-                {appointment.patient.fullName ?? 'Name hidden'}
-              </span>
-              <span className="text-muted text-xs">With {appointment.doctor.fullName}</span>
-              <Link
-                to={`/patients/${appointment.patient.id}`}
-                className="mt-1 inline-flex items-center gap-0.5 font-semibold text-accent text-xs hover:underline"
-              >
-                Open patient profile
-                <ChevronRight size={13} aria-hidden="true" />
-              </Link>
-            </span>
-          </div>
-
           {awaitsConfirmation && (
             <div
               className={cn(

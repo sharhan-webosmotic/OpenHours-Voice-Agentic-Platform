@@ -48,6 +48,7 @@ export const Field = ({ label, hint, error, trailing, ...input }: FieldProps) =>
           className={cn(
             'w-full h-10 rounded-md border bg-surface px-3 text-xs text-default',
             'placeholder:text-subtle',
+            'disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-subtle',
             trailing !== undefined && 'pr-16',
             error === undefined ? 'border-border' : 'border-danger',
           )}

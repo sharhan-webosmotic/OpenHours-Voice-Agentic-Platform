@@ -108,11 +108,12 @@ describe('services', () => {
     await userEvent.type(screen.getByLabelText('Service name'), 'Medicines');
     await userEvent.type(screen.getByLabelText('Price in rupees'), '250');
     await userEvent.click(screen.getByLabelText(/Price decided at the visit/));
-    // No fixed price to enter once it is decided at the visit.
-    expect(screen.queryByLabelText('Price in rupees')).toBeNull();
+    // No fixed price to enter once it is decided at the visit. Disabled rather than removed,
+    // so the modal keeps its height.
+    expect(screen.getByLabelText('Price in rupees')).toBeDisabled();
     await userEvent.click(screen.getByLabelText(/^Bookable/));
     // A length means nothing for what is never booked, so it is not asked for.
-    expect(screen.queryByLabelText('Duration in minutes')).toBeNull();
+    expect(screen.getByLabelText('Duration in minutes')).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
 
     await waitFor(() => {
