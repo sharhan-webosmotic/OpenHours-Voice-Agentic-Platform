@@ -241,7 +241,7 @@ export const BookingForm = ({
   /** What the summary says for the time, in every mode. */
   const timeLabel = (): string | undefined => {
     if (timeMode === 'slot') {
-      return slot?.label;
+      return slot === undefined ? undefined : formatTime(slot.startAt, timeZone);
     }
     if (timeMode === 'now') {
       return `Now, ${formatTime(new Date().toISOString(), timeZone)}`;
@@ -506,7 +506,8 @@ export const BookingForm = ({
                                 : 'border-border-chrome bg-surface text-default hover:border-accent hover:text-accent',
                             )}
                           >
-                            {candidate.label}
+                            {/* 12-hour, with am or pm (2026-12-01), not the API's 24-hour label. */}
+                            {formatTime(candidate.startAt, timeZone)}
                           </button>
                         ))}
                       </div>

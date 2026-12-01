@@ -39,7 +39,7 @@ describe('the patient list', () => {
 
     // 03:30Z is 09:00 in Kolkata, and a voice booking awaiting confirmation is an AI booking.
     // Waited for: until the clinic loads, the zone is not yet known.
-    expect(await within(row).findByText('16 Nov 2026 · 09:00')).toBeInTheDocument();
+    expect(await within(row).findByText('16 Nov 2026 · 9:00 am')).toBeInTheDocument();
     expect(within(row).getByText('Consultation')).toBeInTheDocument();
     expect(within(row).getByText('AI Booking')).toBeInTheDocument();
     // A date of birth is a calendar day, never shifted through a zone.
@@ -317,7 +317,7 @@ describe('the patient profile', () => {
     // The timeline: the month on the line, then the visit's date, weekday and time beside it.
     const month = screen.getByRole('region', { name: 'November 2026' });
     expect(within(month).getByText('16 Nov')).toBeInTheDocument();
-    expect(within(month).getByText('Mon · 09:00')).toBeInTheDocument();
+    expect(within(month).getByText('Mon · 9:00 am')).toBeInTheDocument();
     // The marker replaced the status chip, so it names the status in words (2026-11-30).
     expect(
       within(month).getByRole('img', { name: /^(Pending|AI Booking|Confirmed)$/ }),
@@ -328,7 +328,7 @@ describe('the patient profile', () => {
     renderProfile();
 
     expect(await screen.findByText('Next appointment')).toBeInTheDocument();
-    expect(screen.getByText('Mon, 16 Nov 2026 at 09:00 · Dr Test Doctor')).toBeInTheDocument();
+    expect(screen.getByText('Mon, 16 Nov 2026 at 9:00 am · Dr Test Doctor')).toBeInTheDocument();
   });
 
   it('opens the same appointment drawer from the timeline', async () => {

@@ -45,8 +45,8 @@ describe('the appointment list', () => {
 
     const row = await screen.findByRole('row', { name: /Test Patient One/ });
 
-    // 03:30Z is 09:00 in Kolkata, written on the 24-hour clock as the reference writes it.
-    expect(within(row).getByText('09:00')).toBeInTheDocument();
+    // 03:30Z is 9:00 am in Kolkata, on the 12-hour clock with am or pm (2026-12-01).
+    expect(within(row).getByText('9:00 am')).toBeInTheDocument();
     expect(within(row).getByText('Mon, 16 Nov 2026')).toBeInTheDocument();
     expect(within(row).getByText('Consultation')).toBeInTheDocument();
   });
@@ -582,7 +582,7 @@ describe('the booking sheet', () => {
     expect(screen.getByLabelText('Doctor')).toBeInTheDocument();
     expect(screen.getByLabelText('Select service')).toBeInTheDocument();
     expect(screen.getByLabelText('Appointment date')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: '09:00' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '9:00 am' })).toBeInTheDocument();
     expect(screen.getByText(/Calculated from .* hours for this weekday/)).toBeInTheDocument();
   });
 
@@ -638,7 +638,7 @@ describe('the booking sheet', () => {
     const stub = await openSheet(routes);
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
     await userEvent.type(screen.getByLabelText('Notes (optional)'), 'Prefers the morning.');
     await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
@@ -663,7 +663,7 @@ describe('the booking sheet', () => {
     });
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
     await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     await waitFor(() => {
@@ -706,7 +706,7 @@ describe('the booking sheet', () => {
     });
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
     // The summary beside the form already reads the booking back, so nothing repeats it.
     const summary = await screen.findByRole('complementary', { name: 'Booking summary' });
     expect(await within(summary).findByText('Test Patient One')).toBeInTheDocument();
@@ -775,7 +775,7 @@ describe('the booking sheet', () => {
     });
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
     const before = stub.calls.requests.filter((request) =>
       request.path.includes('availability'),
     ).length;
@@ -787,7 +787,7 @@ describe('the booking sheet', () => {
         'That time was just taken by another booking. Please choose another.',
       ),
     ).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: '09:30' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '9:30 am' })).toBeInTheDocument();
     await waitFor(() => {
       expect(
         stub.calls.requests.filter((request) => request.path.includes('availability')).length,
@@ -810,11 +810,11 @@ describe('the booking sheet', () => {
     });
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
     await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
     await screen.findByText(/just taken/);
 
-    await userEvent.click(await screen.findByRole('button', { name: '09:30' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:30 am' }));
     await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     /**
@@ -958,7 +958,7 @@ describe('the calendar views', () => {
     // 16 Nov 2026 is a Monday, so its week is Sunday the 15th to Saturday the 21st.
     expect(await screen.findByText('Nov 15 – Nov 21, 2026')).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: /09:00, Test Patient One, AI Booking/ }),
+      await screen.findByRole('button', { name: /9:00 am, Test Patient One, AI Booking/ }),
     ).toBeInTheDocument();
   });
 
@@ -1014,7 +1014,7 @@ describe('the calendar views', () => {
     at('view=week&date=2026-11-16');
 
     await userEvent.click(
-      await screen.findByRole('button', { name: /09:00, Test Patient One, AI Booking/ }),
+      await screen.findByRole('button', { name: /9:00 am, Test Patient One, AI Booking/ }),
     );
 
     const drawer = await screen.findByRole('dialog', { name: 'Test Patient One' });
@@ -1041,7 +1041,7 @@ describe('booking from a free slot on the overview (2026-11-27)', () => {
     expect(await within(dialog).findByLabelText('Select service')).toHaveValue(SERVICE_ID);
     expect(within(dialog).getByLabelText('Appointment date')).toHaveValue('2026-11-16');
     // The chosen time is already selected once the free times arrive.
-    expect(await within(dialog).findByRole('button', { name: '09:00' })).toHaveAttribute(
+    expect(await within(dialog).findByRole('button', { name: '9:00 am' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );

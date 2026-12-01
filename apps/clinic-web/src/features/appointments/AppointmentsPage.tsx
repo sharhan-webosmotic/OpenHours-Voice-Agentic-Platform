@@ -29,7 +29,7 @@ import { DateInput, Pager, SearchInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
-import { clinicToday, formatLongDate, formatMoney, formatTime24 } from '../../lib/clinicTime';
+import { clinicToday, formatLongDate, formatMoney, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { AppointmentDetail } from './AppointmentDetail';
@@ -650,7 +650,7 @@ export const AppointmentsPage = () => {
                           <span className="flex flex-col gap-0.5 leading-tight">
                             <span className="flex items-center gap-1.5">
                               <strong className="font-semibold text-[0.9375rem] text-default tabular-nums">
-                                {formatTime24(appointment.startAt, timeZone)}
+                                {formatTime(appointment.startAt, timeZone)}
                               </strong>
                               {byAgent && (
                                 <span

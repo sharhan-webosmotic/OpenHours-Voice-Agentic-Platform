@@ -7,7 +7,7 @@ import { Card, CardHeader, Chip } from '../../components/ui/Card';
 import { MetricRow } from '../../components/ui/Stat';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
-import { clinicDay, clinicToday, formatLongDate, formatTime24 } from '../../lib/clinicTime';
+import { clinicDay, clinicToday, formatLongDate, formatTime } from '../../lib/clinicTime';
 import { AppointmentDetail } from '../appointments/AppointmentDetail';
 import { RescheduleForm } from '../appointments/RescheduleForm';
 import { useAppointmentQuery } from '../appointments/api';
@@ -114,7 +114,7 @@ export const NextAppointmentCard = ({
       </p>
       <p className="m-0 pt-1 text-muted text-sm">
         {[
-          `${formatLongDate(next.startAt, timeZone)} at ${formatTime24(next.startAt, timeZone)}`,
+          `${formatLongDate(next.startAt, timeZone)} at ${formatTime(next.startAt, timeZone)}`,
           row?.doctorName,
         ]
           .filter((part) => part !== undefined)
@@ -261,7 +261,7 @@ const WhenColumn = ({
         {part({ day: 'numeric', month: 'short' })}
       </span>
       <span className="text-muted text-xs tabular-nums">
-        {`${part({ weekday: 'short' })} · ${formatTime24(startAt, timeZone)}`}
+        {`${part({ weekday: 'short' })} · ${formatTime(startAt, timeZone)}`}
       </span>
     </span>
   );

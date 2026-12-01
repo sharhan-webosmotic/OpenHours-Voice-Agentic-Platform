@@ -6,7 +6,7 @@ import { Avatar } from '../../components/ui/Avatar';
 import { Card } from '../../components/ui/Card';
 import { SexIcon } from '../../components/ui/SexIcon';
 import { Badge, Cell } from '../../components/ui/Table';
-import { ageOn, formatDate, formatDateOfBirth, formatTime24 } from '../../lib/clinicTime';
+import { ageOn, formatDate, formatDateOfBirth, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { statusBadge, statusLabel } from '../appointments/status';
 import { usePatientSummaryQuery } from './api';
@@ -201,7 +201,7 @@ export const PatientRow = ({
         ) : (
           <span className="flex flex-col gap-0.5">
             <span className="whitespace-nowrap font-medium text-default tabular-nums">
-              {`${formatDate(next.startAt, timeZone)} · ${formatTime24(next.startAt, timeZone)}`}
+              {`${formatDate(next.startAt, timeZone)} · ${formatTime(next.startAt, timeZone)}`}
             </span>
             <span className="text-muted text-xs">{next.serviceName ?? 'No service named'}</span>
           </span>

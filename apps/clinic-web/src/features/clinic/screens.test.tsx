@@ -456,7 +456,7 @@ describe('the overview', () => {
     // The booking sheet opens over the overview (2026-11-30), on that doctor, service and time.
     const dialog = await screen.findByRole('dialog', { name: /Book/ });
     expect(await within(dialog).findByLabelText('Select service')).toHaveValue(SERVICE_ID);
-    expect(await within(dialog).findByRole('button', { name: '09:00' })).toHaveAttribute(
+    expect(await within(dialog).findByRole('button', { name: '9:00 am' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
