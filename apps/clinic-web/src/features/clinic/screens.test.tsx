@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWith, stubClient, user } from '../../test-support/harness';
@@ -576,6 +576,16 @@ describe('the overview', () => {
   });
 
   it('draws a month grid whose days carry the appointments on them', async () => {
+    /**
+     * THE CLOCK IS PINNED to the fixture's day, because the grid opens on the current month.
+     * Unpinned, the test failed on 2026-12-01, the first day after the fixture's November.
+     * Only `Date` is faked, so Testing Library's waits keep their real timers.
+     */
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-16T06:00:00.000Z'));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     renderWith(<OverviewPage />, signedIn());
 
     const grid = await screen.findByRole('table', { name: /Appointments by day/ });

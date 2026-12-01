@@ -69,6 +69,8 @@ const callViewSchema = z.object({
 export const callListResponseSchema = z.object({
   items: z.array(callViewSchema),
   nextCursor: z.string().nullable(),
+  /** Every call the filters select, across all pages. */
+  total: z.number().int().nonnegative(),
 });
 
 export const callDetailResponseSchema = z.object({

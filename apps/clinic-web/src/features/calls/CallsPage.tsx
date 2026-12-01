@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
-import { CALL_STATUSES, type CallView, type OverviewRange } from '@clinicai/api-client';
+import { CALL_STATUSES, type CallView, type SarvamMappingView } from '@clinicai/api-client';
+import type { VoiceAgentStatus } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Avatar } from '../../components/ui/Avatar';
@@ -14,10 +15,8 @@ import { errorMessage } from '../../lib/problem';
 import { isClinicDay } from '@clinicai/shared';
 import { formatDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
-import { useCan } from '../../lib/useCan';
+import { VOICE_AGENT_BADGE, voiceAgentSentence } from '../../lib/voiceAgentState';
 import { useClinic } from '../clinic/api';
-import { useOverviewQuery } from '../overview/api';
-import { AgentCard, VoiceMetrics } from './dashboard';
 import { useCallQuery, useCallsQuery } from './api';
 import { CallDetail } from './CallDetail';
 import { PillSelect } from '../../components/ui/PillSelect';
@@ -71,6 +70,44 @@ const STATUS_OPTIONS = [
   ...CALL_STATUSES.map((status) => ({ value: status, label: statusLabel(status) })),
 ];
 
+/** "20 calls", or "3 calls match" while a filter narrows the log. */
+export const callCount = (total: number, filtered: boolean): string =>
+  `${String(total)} ${total === 1 ? 'call' : 'calls'}${filtered ? (total === 1 ? ' matches' : ' match') : ''}`;
+
+/**
+ * THE AGENT IN ONE LINE (2026-12-01), under the log's heading: the number callers ring and
+ * whether the agent is answering it. The dashboard of cards that used to sit above the log is
+ * gone, at the clinic's request: the overview carries the counts. The state stays because an
+ * agent that is not answering is the one thing reception must not miss here.
+ */
+const AgentLine = ({
+  mapping,
+  voiceAgent,
+}: {
+  readonly mapping: SarvamMappingView | null;
+  readonly voiceAgent: VoiceAgentStatus;
+}) => {
+  const badge = VOICE_AGENT_BADGE[voiceAgent.state];
+
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="m-0 flex flex-wrap items-center gap-2 text-muted text-sm">
+        <Phone size={14} aria-hidden="true" />
+        <span>
+          Agent number{' '}
+          <strong className="font-semibold text-default tabular-nums">
+            {mapping?.agentPhone == null ? 'not assigned' : formatPhone(mapping.agentPhone)}
+          </strong>
+        </span>
+        <Badge kind={badge.kind}>{badge.label}</Badge>
+      </p>
+      {voiceAgent.state !== 'LIVE' && (
+        <p className="m-0 font-semibold text-default text-xs">{voiceAgentSentence(voiceAgent)}</p>
+      )}
+    </div>
+  );
+};
+
 export const CallsPage = () => {
   const { data: clinic, isLoading: clinicLoading } = useClinic();
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
@@ -111,14 +148,6 @@ export const CallsPage = () => {
       setParams(next, { replace: true });
     }
   };
-  const [range, setRange] = useState<OverviewRange>('7d');
-
-  /**
-   * The dashboard needs `analytics:read`, which STAFF does not hold. They still get the call
-   * log and the agent's identity; the counts are not requested, so there is no 403 to show.
-   */
-  const canAnalyse = useCan('analytics', 'read');
-  const overview = useOverviewQuery({ range }, { skip: clinicLoading || !canAnalyse });
 
   /**
    * Debounced, and the search goes to the SERVER.
@@ -155,25 +184,23 @@ export const CallsPage = () => {
 
   return (
     <>
-      {clinic !== undefined && (
-        <AgentCard
-          mapping={clinic.sarvamMapping}
-          voiceAgent={clinic.voiceAgent}
-          lastCallAt={canAnalyse ? (overview.data?.agent.lastCallAt ?? null) : undefined}
-          timeZone={timeZone}
-          range={canAnalyse ? range : undefined}
-          onRangeChange={setRange}
-        />
-      )}
-
-      {canAnalyse && <VoiceMetrics overview={overview.data} />}
-
       <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-0.5">
-          <h2 className="m-0 font-bold text-default text-lg tracking-[-0.3px]">Call log</h2>
-          <p className="m-0 text-muted text-sm">
-            Every call the agent handled, with its transcript and recording.
-          </p>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="m-0 font-bold text-default text-lg tracking-[-0.3px]">Call log</h2>
+            {/*
+             * EVERY MATCHING CALL, from the server, not the 25 on this page. It follows the
+             * filters, so it never claims a total the list below cannot show.
+             */}
+            {data !== undefined && (
+              <span className="rounded-full bg-accent-surface px-2.5 py-0.5 font-semibold text-accent text-xs tabular-nums">
+                {callCount(data.total, filtered)}
+              </span>
+            )}
+          </div>
+          {clinic !== undefined && (
+            <AgentLine mapping={clinic.sarvamMapping} voiceAgent={clinic.voiceAgent} />
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

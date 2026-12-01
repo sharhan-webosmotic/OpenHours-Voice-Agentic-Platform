@@ -390,9 +390,9 @@ export const AppointmentsPage = () => {
                 navigate({ view: option });
               }}
               /*
-               * The redesign's segmented pill, ink-filled when selected. Tabs rather than the
-               * shared `Segmented` (a radio group): each choice swaps the panel below it, which
-               * is what a tab is, and the tests read the tab roles.
+               * The redesign's segmented pill, ink-filled when selected. Tabs rather than a radio
+               * group: each choice swaps the panel below it, which is what a tab is, and the
+               * tests read the tab roles.
                */
               className={cn(
                 'h-8 rounded-full px-4 font-semibold text-sm capitalize transition-colors',

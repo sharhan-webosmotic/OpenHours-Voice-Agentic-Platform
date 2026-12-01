@@ -280,41 +280,51 @@ export type ListFilters = {
  * arrived without one, so `createdAt` is the sort key with the id as the tiebreaker, which
  * keeps the cursor total.
  */
-export const list = async (db: TenantDb, filters: ListFilters): Promise<readonly CallRow[]> => {
+/** The calls the filters select, shared by the page and its count so the two cannot disagree. */
+const whereFor = (filters: Omit<ListFilters, 'cursor' | 'take'>) => {
   const digits = (filters.search ?? '').replace(/[^\d]/g, '');
 
-  return db.call.findMany({
-    where: {
-      organisationId: filters.organisationId,
-      ...(filters.direction === undefined ? {} : { direction: filters.direction }),
-      ...(filters.status === undefined || filters.status.length === 0
-        ? {}
-        : { status: { in: [...filters.status] } }),
-      ...(filters.from === undefined && filters.to === undefined
-        ? {}
-        : {
-            startedAt: {
-              ...(filters.from === undefined ? {} : { gte: filters.from }),
-              ...(filters.to === undefined ? {} : { lt: filters.to }),
-            },
-          }),
-      ...(filters.ownDoctorId === undefined
-        ? {}
-        : { appointment: { doctorId: filters.ownDoctorId } }),
-      ...(digits.length < 2
-        ? {}
-        : {
-            // The caller's number, not the clinic's: every row shares the agent number, so
-            // matching both would return the whole table for any fragment of it.
-            fromE164: { contains: digits },
-          }),
-    },
+  return {
+    organisationId: filters.organisationId,
+    ...(filters.direction === undefined ? {} : { direction: filters.direction }),
+    ...(filters.status === undefined || filters.status.length === 0
+      ? {}
+      : { status: { in: [...filters.status] } }),
+    ...(filters.from === undefined && filters.to === undefined
+      ? {}
+      : {
+          startedAt: {
+            ...(filters.from === undefined ? {} : { gte: filters.from }),
+            ...(filters.to === undefined ? {} : { lt: filters.to }),
+          },
+        }),
+    ...(filters.ownDoctorId === undefined
+      ? {}
+      : { appointment: { doctorId: filters.ownDoctorId } }),
+    ...(digits.length < 2
+      ? {}
+      : {
+          // The caller's number, not the clinic's: every row shares the agent number, so
+          // matching both would return the whole table for any fragment of it.
+          fromE164: { contains: digits },
+        }),
+  };
+};
+
+export const list = async (db: TenantDb, filters: ListFilters): Promise<readonly CallRow[]> =>
+  db.call.findMany({
+    where: whereFor(filters),
     select: CALL_SELECT,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: filters.take,
     ...(filters.cursor === undefined ? {} : { cursor: { id: filters.cursor }, skip: 1 }),
   });
-};
+
+/** How many calls the filters select across every page, for the heading of Call History. */
+export const count = async (
+  db: TenantDb,
+  filters: Omit<ListFilters, 'cursor' | 'take'>,
+): Promise<number> => db.call.count({ where: whereFor(filters) });
 
 export const findById = async (
   db: TenantDb,
