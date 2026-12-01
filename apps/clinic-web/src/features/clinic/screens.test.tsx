@@ -111,6 +111,8 @@ describe('services', () => {
     // No fixed price to enter once it is decided at the visit.
     expect(screen.queryByLabelText('Price in rupees')).toBeNull();
     await userEvent.click(screen.getByLabelText(/^Bookable/));
+    // A length means nothing for what is never booked, so it is not asked for.
+    expect(screen.queryByLabelText('Duration in minutes')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
 
     await waitFor(() => {
@@ -121,6 +123,8 @@ describe('services', () => {
         priceAtVisit: true,
         bookable: false,
         active: true,
+        // The hidden field's default is kept, so the save is not blocked by a field not shown.
+        durationMinutes: 30,
       });
     });
   });

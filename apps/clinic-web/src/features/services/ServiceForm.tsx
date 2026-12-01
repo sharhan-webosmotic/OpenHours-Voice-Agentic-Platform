@@ -49,6 +49,14 @@ const Choice = ({
   </label>
 );
 
+/**
+ * A duration nobody is shown (2026-12-01): an unbookable service hides the field, so an empty or
+ * odd value there must not block the save. The one typed is kept when it is usable, then the
+ * service's own, then 15 minutes, which is only stored, never used, until it is made bookable.
+ */
+const unbookedDuration = (typed: number, service: ServiceView | undefined): number =>
+  Number.isInteger(typed) && typed >= 5 && typed <= 480 ? typed : (service?.durationMinutes ?? 15);
+
 type ServiceFormValues = {
   readonly name: string;
   readonly durationMinutes: number;
@@ -99,7 +107,9 @@ export const ServiceForm = ({
 
     const input: ServiceInput = {
       name: values.name.trim(),
-      durationMinutes: Number(values.durationMinutes),
+      durationMinutes: values.bookable
+        ? Number(values.durationMinutes)
+        : unbookedDuration(Number(values.durationMinutes), service),
       // A price decided at the visit has no fixed price, whatever the hidden field still holds.
       priceMinor:
         values.priceAtVisit || values.priceRupees.trim() === ''
@@ -183,24 +193,8 @@ export const ServiceForm = ({
           {...register('priceAtVisit')}
         />
 
-        {/* The two figures side by side: they are read together, as "30 minutes, ₹700". */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field
-            label="Duration in minutes"
-            hint={
-              bookable
-                ? 'How long the appointment takes. It is what the slot grid is built from.'
-                : 'Used only if the service is made bookable.'
-            }
-            type="number"
-            min={5}
-            max={480}
-            step={5}
-            error={errors.durationMinutes?.message}
-            {...register('durationMinutes', { valueAsNumber: true })}
-          />
-
-          {!priceAtVisit && (
+        {!priceAtVisit && (
+          <div className="sm:max-w-[calc(50%-0.5rem)]">
             <Field
               label="Price in rupees"
               hint="Optional. Leave it empty if the clinic has not set a price."
@@ -210,14 +204,33 @@ export const ServiceForm = ({
               error={errors.priceRupees?.message}
               {...register('priceRupees')}
             />
-          )}
-        </div>
+          </div>
+        )}
 
         <Choice
           label="Bookable"
           hint="Offered by the AI receptionist and at the front desk. Leave it off for a charge that is only added at a visit, such as medicines."
           {...register('bookable')}
         />
+
+        {/*
+         * ONLY FOR A BOOKABLE SERVICE (2026-12-01), under the checkbox that asks for it: a length
+         * means nothing for a charge such as medicines, which is never put on the calendar.
+         */}
+        {bookable && (
+          <div className="sm:max-w-[calc(50%-0.5rem)]">
+            <Field
+              label="Duration in minutes"
+              hint="How long the appointment takes. It is what the slot grid is built from."
+              type="number"
+              min={5}
+              max={480}
+              step={5}
+              error={errors.durationMinutes?.message}
+              {...register('durationMinutes', { valueAsNumber: true })}
+            />
+          </div>
+        )}
 
         <Choice
           label="Active"
