@@ -7,6 +7,7 @@ import {
   formatDayTime,
   formatDuration,
   formatPhone,
+  formatRupees,
   words,
   yesNo,
 } from './reports.format.js';
@@ -111,6 +112,8 @@ const APPOINTMENT_COLUMNS: readonly ReportColumn[] = [
   { key: 'bookedBy', label: 'Booked by', width: 1.3 },
   { key: 'bookedOn', label: 'Booked on', width: 2 },
   { key: 'prescription', label: 'Prescription', width: 1.25 },
+  { key: 'amount', label: 'Amount', width: 1.2 },
+  { key: 'paidBy', label: 'Paid by', width: 0.9 },
   { key: 'notes', label: 'Rescheduled / cancelled', width: 1.9 },
 ];
 
@@ -135,7 +138,17 @@ export const buildAppointments = (
   firsts: Rows<typeof repository.firstVisits>,
   timeZone: string,
 ): Built => {
+  let charged = 0;
+  const paidBy = { CASH: 0, UPI: 0, CARD: 0 };
+
   const rows = appointments.map((appointment) => {
+    // The visit's bill (D-031): blank for a visit not billed, never a made-up zero.
+    const billed = appointment.visitCharges.length > 0;
+    const total = appointment.visitCharges.reduce((sum, charge) => sum + charge.amountMinor, 0);
+    charged += total;
+    if (appointment.paymentMode !== null) {
+      paidBy[appointment.paymentMode] += total;
+    }
     const notes = [
       appointment.rescheduledFromId === null ? '' : 'Rescheduled booking',
       appointment.status === 'CANCELLED'
@@ -155,6 +168,8 @@ export const buildAppointments = (
       bookedBy: words(appointment.source),
       bookedOn: formatDayTime(appointment.createdAt, timeZone),
       prescription: yesNo(appointment.prescriptions.length > 0),
+      amount: billed ? formatRupees(total) : '',
+      paidBy: words(appointment.paymentMode),
       notes: notes.join('. '),
     };
   });
@@ -172,8 +187,12 @@ export const buildAppointments = (
       { label: 'Follow-ups', value: by('visitType', FOLLOW_UP) },
       { label: 'Visited', value: by('status', words('COMPLETED')) },
       { label: 'Cancelled', value: by('status', words('CANCELLED')) },
-      { label: 'No show', value: by('status', words('NO_SHOW')) },
+      { label: 'Not visited', value: by('status', words('NO_SHOW')) },
       { label: 'Booked by the AI receptionist', value: by('bookedBy', words('VOICE_AGENT')) },
+      { label: 'Amount charged', value: formatRupees(charged) },
+      { label: 'Paid by cash', value: formatRupees(paidBy.CASH) },
+      { label: 'Paid by UPI', value: formatRupees(paidBy.UPI) },
+      { label: 'Paid by card', value: formatRupees(paidBy.CARD) },
     ],
   };
 };

@@ -74,7 +74,8 @@ const WORDS: Readonly<Record<string, string>> = {
   CONFIRMED: 'Confirmed',
   COMPLETED: 'Visited',
   CANCELLED: 'Cancelled',
-  NO_SHOW: 'No show',
+  // "Not visited" everywhere the clinic reads it (2026-11-30), as the dashboard says it.
+  NO_SHOW: 'Not visited',
   VOICE_AGENT: 'AI receptionist',
   DASHBOARD: 'Clinic desk',
   IMPORT: 'Import',
@@ -92,7 +93,21 @@ const WORDS: Readonly<Record<string, string>> = {
   NONE: 'No action',
   FEMALE: 'Female',
   MALE: 'Male',
+  // How a visit was paid (D-031).
+  CASH: 'Cash',
+  UPI: 'UPI',
+  CARD: 'Card',
 };
+
+/**
+ * Paise as rupees: "Rs 1,250", or "Rs 1,250.50". "Rs" rather than the rupee sign, because the
+ * PDF's built-in Helvetica has no glyph for it, and the preview says what the file says.
+ */
+export const formatRupees = (paise: number): string =>
+  `Rs ${new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: paise % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(paise / 100)}`;
 
 /** An enum value in words. An unknown one is shown as stored rather than hidden. */
 export const words = (value: string | null): string =>

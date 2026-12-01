@@ -95,6 +95,10 @@ export const appointmentsInWindow = async (db: TenantDb, organisationId: string,
       doctor: { select: { fullName: true } },
       service: { select: { name: true } },
       prescriptions: { where: { status: 'ISSUED' }, select: { id: true }, take: 1 },
+      // The visit's bill (D-031): its lines' amounts and how it was paid. The owner, who alone
+      // reads reports, reads charges too.
+      paymentMode: true,
+      visitCharges: { select: { amountMinor: true }, take: 30 },
     },
     orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
     take: window.take,

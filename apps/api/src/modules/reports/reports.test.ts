@@ -125,6 +125,8 @@ describe('building the reports', () => {
           doctor: { fullName: 'Dr Synthetic' },
           service: { name: 'Consultation' },
           prescriptions: [{ id: 'rx1' }],
+          paymentMode: 'UPI',
+          visitCharges: [{ amountMinor: 50_000 }, { amountMinor: 12_050 }],
         },
         {
           id: 'a2',
@@ -140,6 +142,8 @@ describe('building the reports', () => {
           doctor: { fullName: 'Dr Synthetic' },
           service: null,
           prescriptions: [],
+          paymentMode: null,
+          visitCharges: [],
         },
       ],
       new Map([['p1', { id: 'a1', startAt: at('2026-11-30T04:30:00Z') }]]),
@@ -162,6 +166,60 @@ describe('building the reports', () => {
     });
     expect(built.summary).toContainEqual({ label: 'First visits', value: '1' });
     expect(built.summary).toContainEqual({ label: 'Follow-ups', value: '1' });
+  });
+
+  it('writes each visit’s bill and the period’s totals, and leaves an unbilled visit blank (D-031)', () => {
+    const visit = {
+      patientId: 'p1',
+      endAt: at('2026-11-30T05:00:00Z'),
+      source: 'DASHBOARD' as const,
+      createdAt: at('2026-11-29T06:00:00Z'),
+      cancellationReason: null,
+      rescheduledFromId: null,
+      patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
+      doctor: { fullName: 'Dr Synthetic' },
+      service: { name: 'Consultation' },
+      prescriptions: [],
+    };
+    const built = buildAppointments(
+      [
+        {
+          ...visit,
+          id: 'a1',
+          startAt: at('2026-11-30T04:30:00Z'),
+          status: 'COMPLETED',
+          paymentMode: 'UPI',
+          visitCharges: [{ amountMinor: 50_000 }, { amountMinor: 12_050 }],
+        },
+        {
+          ...visit,
+          id: 'a2',
+          startAt: at('2026-11-30T06:30:00Z'),
+          status: 'COMPLETED',
+          paymentMode: 'CASH',
+          visitCharges: [{ amountMinor: 70_000 }],
+        },
+        {
+          ...visit,
+          id: 'a3',
+          startAt: at('2026-11-30T08:30:00Z'),
+          status: 'NO_SHOW',
+          paymentMode: null,
+          visitCharges: [],
+        },
+      ],
+      new Map(),
+      ZONE,
+    );
+
+    // "Rs", not the rupee sign: the PDF's Helvetica cannot draw it.
+    expect(built.rows[0]).toMatchObject({ amount: 'Rs 620.50', paidBy: 'UPI' });
+    expect(built.rows[1]).toMatchObject({ amount: 'Rs 700', paidBy: 'Cash' });
+    expect(built.rows[2]).toMatchObject({ amount: '', paidBy: '', status: 'Not visited' });
+    expect(built.summary).toContainEqual({ label: 'Amount charged', value: 'Rs 1,320.50' });
+    expect(built.summary).toContainEqual({ label: 'Paid by UPI', value: 'Rs 620.50' });
+    expect(built.summary).toContainEqual({ label: 'Paid by cash', value: 'Rs 700' });
+    expect(built.summary).toContainEqual({ label: 'Not visited', value: '1' });
   });
 
   it('counts a patient with no visits as not yet seen', () => {
