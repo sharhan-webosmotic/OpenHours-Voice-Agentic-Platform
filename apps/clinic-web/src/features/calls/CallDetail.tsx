@@ -123,10 +123,13 @@ export const CallDetail = ({
   call,
   timeZone,
   onClose,
+  playRecording = false,
 }: {
   readonly call: CallView;
   readonly timeZone: string;
   readonly onClose: () => void;
+  /** Opened from a row's play button, so the recording starts without a second press. */
+  readonly playRecording?: boolean;
 }) => {
   const detail = useCallQuery(call.id);
 
@@ -250,7 +253,11 @@ export const CallDetail = ({
         <div className="flex min-w-0 flex-col gap-5 md:-mr-4 md:overflow-y-auto md:py-6 md:pr-4">
           <section className="flex flex-col gap-2.5 rounded-2xl border border-border-chrome p-4">
             <SectionTitle>Recording</SectionTitle>
-            <CallRecording callId={call.id} hasRecording={call.hasRecording} />
+            <CallRecording
+              callId={call.id}
+              hasRecording={call.hasRecording}
+              autoPlay={playRecording}
+            />
           </section>
 
           <section className="flex flex-col gap-3">

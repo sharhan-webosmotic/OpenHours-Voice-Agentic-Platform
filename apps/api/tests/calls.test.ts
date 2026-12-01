@@ -26,6 +26,7 @@ let other: OrganisationGraph;
 let callId: string;
 let recordedCallId: string;
 let unlinkedCallId: string;
+const knownCalls = { before: '', during: '', stranger: '' };
 const emails = new Map<string, string>();
 
 const tokenFor = async (role: string): Promise<string> => {
@@ -111,6 +112,40 @@ beforeAll(async () => {
       },
     });
 
+    /**
+     * A PATIENT'S CALL OR A NEW CALLER'S (2026-12-01): one line registered on 1 November, rung
+     * from once after that and once before it, and a line nobody is registered on.
+     */
+    const line = `+91977${String(Date.now()).slice(-7)}`;
+    await tx.patient.create({
+      data: {
+        id: uuidV7(),
+        organisationId: clinic.organisationId,
+        fullName: 'Known Caller Test',
+        phone: line,
+        createdAt: new Date('2026-11-01T06:00:00.000Z'),
+      },
+    });
+    const knownCall = async (from: string, startedAt: string): Promise<string> => {
+      const id = uuidV7();
+      await tx.call.create({
+        data: {
+          id,
+          organisationId: clinic.organisationId,
+          externalCallId: `20261102/known_${id}`,
+          direction: 'INBOUND',
+          status: 'COMPLETED',
+          fromE164: from,
+          toE164: '+918000000001',
+          startedAt: new Date(startedAt),
+        },
+      });
+      return id;
+    };
+    knownCalls.before = await knownCall(line, '2026-11-05T06:00:00.000Z');
+    knownCalls.during = await knownCall(line, '2026-10-30T06:00:00.000Z');
+    knownCalls.stranger = await knownCall('+919700000999', '2026-11-05T06:00:00.000Z');
+
     await tx.callTranscriptTurn.createMany({
       data: [
         {
@@ -144,6 +179,7 @@ type ListBody = {
     readonly fromE164: string | null;
     readonly patient: unknown;
     readonly hasRecording: boolean;
+    readonly knownCaller: boolean | null;
   }[];
   readonly nextCursor: string | null;
   readonly total: number;
@@ -182,6 +218,16 @@ describe('a clinic role reads its own calls', () => {
     // Every row shares the agent number, so matching it too would return the whole table.
     const byAgent = jsonBody<ListBody>(await list('CLINIC_OWNER', '?q=8000000001'));
     expect(byAgent.items).toHaveLength(0);
+  });
+
+  it('tells a patient’s call from a new caller’s by when the line was registered', async () => {
+    const body = jsonBody<ListBody>(await list('CLINIC_OWNER', '?limit=100'));
+    const known = (id: string) => body.items.find((item) => item.id === id)?.knownCaller;
+
+    expect(known(knownCalls.before)).toBe(true);
+    // Registered after this call began: the agent may have registered them on it.
+    expect(known(knownCalls.during)).toBe(false);
+    expect(known(knownCalls.stranger)).toBe(false);
   });
 
   it('counts every call the filters select, not only the page it returns', async () => {
@@ -242,6 +288,7 @@ describe('a platform role reads the call and not the people on it', () => {
     for (const item of body.items) {
       expect(item.fromE164).toBeNull();
       expect(item.patient).toBeNull();
+      expect(item.knownCaller).toBeNull();
     }
 
     const detail = await request(app)

@@ -486,3 +486,69 @@ describe('what the agent pulled out of a call (2026-11-30)', () => {
     expect(within(row).getByText(/name said on the call/)).toBeInTheDocument();
   });
 });
+
+describe('the call table row (2026-12-01)', () => {
+  const withCalls = (items: readonly (typeof call)[]) =>
+    signedIn({
+      ...baseRoutes,
+      'GET /api/v1/calls': { body: { items, nextCursor: null, total: items.length } },
+    });
+
+  it('tags a patient’s call and a new caller’s, beside the name and not as a column', async () => {
+    renderWith(
+      <CallsPage />,
+      withCalls([
+        call,
+        { ...call, id: 'c-new', patient: null, knownCaller: false, fromE164: '+919700000999' },
+      ]),
+    );
+
+    expect(await screen.findByText('Patient')).toBeInTheDocument();
+    expect(screen.getByText('New caller')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /new caller|patient/i })).toBeNull();
+  });
+
+  it('says nothing about the caller when the server does not say', async () => {
+    renderWith(<CallsPage />, withCalls([{ ...call, knownCaller: null }]));
+
+    await screen.findByText('Test Patient One');
+    expect(screen.queryByText('Patient')).not.toBeInTheDocument();
+    expect(screen.queryByText('New caller')).not.toBeInTheDocument();
+  });
+
+  it('plays a recorded call from its row, opening the call already playing', async () => {
+    const stub = withCalls([call]);
+    renderWith(<CallsPage />, stub);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Play the call from Test Patient One' }),
+    );
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(stub.calls.requests.some((request) => request.path.includes('recording-url'))).toBe(
+        true,
+      );
+    });
+  });
+
+  it('offers no play button for a call with no recording, or a role that may not hear it', async () => {
+    const { unmount } = renderWith(<CallsPage />, withCalls([{ ...call, hasRecording: false }]));
+    await screen.findByText('Test Patient One');
+    expect(screen.queryByRole('button', { name: /Play the call/ })).not.toBeInTheDocument();
+    unmount();
+
+    renderWith(
+      <CallsPage />,
+      signedIn(
+        {
+          ...baseRoutes,
+          'GET /api/v1/calls': { body: { items: [call], nextCursor: null, total: 1 } },
+        },
+        'DOCTOR',
+      ),
+    );
+    await screen.findByText('Test Patient One');
+    expect(screen.queryByRole('button', { name: /Play the call/ })).not.toBeInTheDocument();
+  });
+});

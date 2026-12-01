@@ -275,6 +275,7 @@ export const call: CallView = {
   verification: 'VERIFIED',
   summary: null,
   callerName: null,
+  knownCaller: true,
   createdAt: '2026-11-02T06:31:40.000Z',
 };
 

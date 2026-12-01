@@ -60,12 +60,34 @@ export type CallView = {
    */
   readonly summary: string | null;
   readonly callerName: string | null;
+  /**
+   * Whether the line belonged to a patient BEFORE the call began (2026-12-01): a patient's call
+   * rather than a new caller's. Somebody the agent registered during the call is still a new
+   * caller. Null for a platform role, as whether a number is a patient's is the clinic's to know.
+   */
+  readonly knownCaller: boolean | null;
   readonly createdAt: string;
 };
 
 const iso = (value: Date | null): string | null => value?.toISOString() ?? null;
 
-const toView = (row: repository.CallRow): CallView => ({
+/** The other party's line: the caller on an incoming call, the person rung on an outgoing one. */
+const otherParty = (row: repository.CallRow): string =>
+  row.direction === 'INBOUND' ? row.fromE164 : row.toE164;
+
+const isKnownCaller = (row: repository.CallRow, registered: ReadonlyMap<string, Date>): boolean => {
+  const since = registered.get(otherParty(row));
+  return since !== undefined && since < (row.startedAt ?? row.createdAt);
+};
+
+const knownCallersOf = async (
+  db: TenantDb,
+  organisationId: string,
+  rows: readonly repository.CallRow[],
+): Promise<ReadonlyMap<string, Date>> =>
+  repository.firstRegisteredByPhone(db, organisationId, rows.map(otherParty));
+
+const toView = (row: repository.CallRow, registered: ReadonlyMap<string, Date>): CallView => ({
   id: row.id,
   externalCallId: row.externalCallId,
   direction: row.direction,
@@ -86,6 +108,7 @@ const toView = (row: repository.CallRow): CallView => ({
   verification: row.verification,
   summary: row.summary,
   callerName: row.callerName,
+  knownCaller: isKnownCaller(row, registered),
   createdAt: row.createdAt.toISOString(),
 });
 
@@ -97,6 +120,7 @@ const toMetadataView = (view: CallView): CallView => ({
   patient: null,
   summary: null,
   callerName: null,
+  knownCaller: null,
 });
 
 /**
@@ -191,7 +215,8 @@ export const list = async (
       scope,
     });
 
-    const views = page.map(toView);
+    const registered = await knownCallersOf(db, organisationId, page);
+    const views = page.map((row) => toView(row, registered));
 
     return {
       items: scope === 'metadata' ? views.map(toMetadataView) : views,
@@ -234,7 +259,7 @@ export const get = async (
 
     await recordRead(db, 'call', callId, { scope, transcriptTurns: transcript.length });
 
-    const view = toView(row);
+    const view = toView(row, await knownCallersOf(db, organisationId, [row]));
 
     return {
       call: scope === 'metadata' ? toMetadataView(view) : view,
