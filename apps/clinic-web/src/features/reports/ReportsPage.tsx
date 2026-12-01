@@ -21,7 +21,11 @@ import { ReportPreview } from './ReportPreview';
  *
  * THE PREVIEWED REPORT LIVES IN THE ADDRESS (`?type=&from=&to=`), as every screen's filters
  * do, so a reload or a shared link shows the same report. Days and a report type only, never
- * patient data. The inputs above it are a draft until "Preview" is pressed.
+ * patient data.
+ *
+ * ONE CLICK SHOWS A REPORT. Choosing a report or a quick period previews it at once, and the
+ * quick period in use is shown as chosen. Dates typed by hand stay a draft until "Preview" is
+ * pressed, so a half-typed date does not ask for a report on every keystroke.
  *
  * THE PDF IS THE PREVIEWED REPORT. "Download PDF" asks for exactly the type and period on
  * screen, so the file cannot be a different report from the one the person checked.
@@ -79,8 +83,9 @@ export const ReportsPage = () => {
   const [fetchPdf, pdf] = useReportPdfMutation();
   const [pdfError, setPdfError] = useState<string | undefined>(undefined);
 
-  const preview = (): void => {
-    const parsed = reportRangeSchema.safeParse({ from, to });
+  /** Shows the given report, or says what is wrong with its period. */
+  const show = (next: { readonly type: ReportKind } & Range): void => {
+    const parsed = reportRangeSchema.safeParse({ from: next.from, to: next.to });
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       const field = issue?.path[0] === 'from' ? 'The start date' : 'The end date';
@@ -89,7 +94,11 @@ export const ReportsPage = () => {
     }
     setRangeError(undefined);
     setPdfError(undefined);
-    setParams({ type, from, to }, { replace: true });
+    setParams({ type: next.type, from: next.from, to: next.to }, { replace: true });
+  };
+
+  const preview = (): void => {
+    show({ type, from, to });
   };
 
   const download = async (): Promise<void> => {
@@ -123,6 +132,7 @@ export const ReportsPage = () => {
                 aria-checked={type === kind}
                 onClick={() => {
                   setType(kind);
+                  show({ type: kind, from, to });
                 }}
                 className={cn(
                   'h-10 rounded-full border px-5 font-semibold text-sm transition-colors',
@@ -142,20 +152,30 @@ export const ReportsPage = () => {
           <DateInput label="From" value={from} onChange={setFrom} />
           <DateInput label="To" value={to} min={from} onChange={setTo} />
           <div className="flex flex-wrap gap-1.5" aria-label="Quick periods" role="group">
-            {presets(today).map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => {
-                  setFrom(preset.range.from);
-                  setTo(preset.range.to);
-                }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 font-semibold text-muted text-xs hover:bg-surface-muted hover:text-default"
-              >
-                <CalendarRange size={14} aria-hidden="true" />
-                {preset.label}
-              </button>
-            ))}
+            {presets(today).map((preset) => {
+              const chosen = preset.range.from === from && preset.range.to === to;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  aria-pressed={chosen}
+                  onClick={() => {
+                    setFrom(preset.range.from);
+                    setTo(preset.range.to);
+                    show({ type, ...preset.range });
+                  }}
+                  className={cn(
+                    'inline-flex h-10 items-center gap-1.5 rounded-full border px-3 font-semibold text-xs transition-colors',
+                    chosen
+                      ? 'border-accent bg-accent-surface text-accent'
+                      : 'border-transparent text-muted hover:bg-surface-muted hover:text-default',
+                  )}
+                >
+                  <CalendarRange size={14} aria-hidden="true" />
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
