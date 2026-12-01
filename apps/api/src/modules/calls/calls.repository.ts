@@ -379,6 +379,33 @@ export const solePatientByPhone = async (
 };
 
 /**
+ * When each of these lines was first registered to a patient (2026-12-01), for telling a
+ * patient's call from a new caller's in Call History. One query for a page of calls. A deleted
+ * record does not count, as it does not when a call is linked.
+ */
+export const firstRegisteredByPhone = async (
+  db: TenantDb,
+  organisationId: string,
+  phones: readonly string[],
+): Promise<ReadonlyMap<string, Date>> => {
+  const wanted = [...new Set(phones.filter((phone) => phone !== ''))];
+
+  if (wanted.length === 0) {
+    return new Map();
+  }
+
+  const rows = await db.patient.groupBy({
+    by: ['phone'],
+    where: { organisationId, phone: { in: wanted }, deletedAt: null },
+    _min: { createdAt: true },
+  });
+
+  return new Map(
+    rows.flatMap((row) => (row._min.createdAt === null ? [] : [[row.phone, row._min.createdAt]])),
+  );
+};
+
+/**
  * Incoming calls from these lines in a window, for matching an AI booking to the call it was
  * made on (2026-11-30). Only what the match needs: the line, when the call ran, and whether a
  * recording is stored. The key itself is never selected.

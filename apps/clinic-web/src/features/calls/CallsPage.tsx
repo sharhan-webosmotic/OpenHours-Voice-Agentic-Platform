@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
+import {
+  Phone,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
+  Play,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
 import { CALL_STATUSES, type CallView, type SarvamMappingView } from '@clinicai/api-client';
 import type { VoiceAgentStatus } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -15,6 +23,7 @@ import { errorMessage } from '../../lib/problem';
 import { isClinicDay } from '@clinicai/shared';
 import { formatDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
+import { useCan } from '../../lib/useCan';
 import { VOICE_AGENT_BADGE, voiceAgentSentence } from '../../lib/voiceAgentState';
 import { useClinic } from '../clinic/api';
 import { useCallQuery, useCallsQuery } from './api';
@@ -108,6 +117,34 @@ const AgentLine = ({
   );
 };
 
+/**
+ * A PATIENT'S CALL OR A NEW CALLER'S (2026-12-01), as a small tag beside the name rather than a
+ * column. Squared and outlined, so it never reads as the rounded status pill. The server decides
+ * it: the line was a patient's before the call began. Nothing for a platform role, which is not
+ * told whether a number is a patient's.
+ */
+const CallerTag = ({ known }: { readonly known: boolean | null }) => {
+  if (known === null) {
+    return null;
+  }
+
+  const Icon = known ? UserCheck : UserPlus;
+
+  return (
+    <span
+      className={cn(
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 font-semibold text-[0.6875rem]',
+        known
+          ? 'border-accent/25 bg-accent-surface/60 text-accent'
+          : 'border-warning/30 bg-warning-surface text-warning',
+      )}
+    >
+      <Icon size={11} strokeWidth={2.5} aria-hidden="true" />
+      {known ? 'Patient' : 'New caller'}
+    </span>
+  );
+};
+
 export const CallsPage = () => {
   const { data: clinic, isLoading: clinicLoading } = useClinic();
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
@@ -134,6 +171,9 @@ export const CallsPage = () => {
   );
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [selected, setSelected] = useState<CallView | undefined>(undefined);
+  const [playRecording, setPlayRecording] = useState(false);
+  /** Cosmetic, as every UI check is: the API refuses a recording link to a role without it. */
+  const canHearRecording = useCan('recordings', 'read');
 
   /** `?open=<id>` opens one call, which is how the top bar's search lands here. ID only. */
   const openParam = params.get('open') ?? '';
@@ -343,8 +383,11 @@ export const CallsPage = () => {
                         <Avatar name={call.patient.fullName} />
                       )}
                       <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="truncate font-semibold text-default">
-                          {callerLabel(call)}
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-semibold text-default">
+                            {callerLabel(call)}
+                          </span>
+                          <CallerTag known={call.knownCaller} />
                         </span>
                         {(call.patient !== null || saidOnTheCall(call)) &&
                           call.fromE164 !== null && (
@@ -382,15 +425,42 @@ export const CallsPage = () => {
                     <span className="tabular-nums">{durationLabel(call.durationSeconds)}</span>
                   </Cell>
                   <Cell>
-                    <Button
-                      kind="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setSelected(call);
-                      }}
-                    >
-                      Open details
-                    </Button>
+                    <span className="flex items-center gap-2">
+                      {/*
+                       * A fixed slot for the play button on every row (2026-12-01), so "Open
+                       * details" lines up whether or not a call was recorded.
+                       */}
+                      <span className="flex w-8 shrink-0 justify-center">
+                        {call.hasRecording && canHearRecording && (
+                          <button
+                            type="button"
+                            aria-label={`Play the call from ${callerLabel(call)}`}
+                            title="Play the call"
+                            onClick={() => {
+                              setPlayRecording(true);
+                              setSelected(call);
+                            }}
+                            className="grid size-8 shrink-0 place-items-center rounded-full bg-[image:var(--ca-gradient-brand)] text-inverse shadow-accent transition-transform hover:scale-105"
+                          >
+                            <Play
+                              size={13}
+                              aria-hidden="true"
+                              className="translate-x-px fill-current"
+                            />
+                          </button>
+                        )}
+                      </span>
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setPlayRecording(false);
+                          setSelected(call);
+                        }}
+                      >
+                        Open details
+                      </Button>
+                    </span>
                   </Cell>
                 </Row>
               );
@@ -417,7 +487,14 @@ export const CallsPage = () => {
         <Alert kind="danger">{errorMessage(linked.error, 'That call could not be opened.')}</Alert>
       )}
 
-      {shown !== undefined && <CallDetail call={shown} timeZone={timeZone} onClose={closeDetail} />}
+      {shown !== undefined && (
+        <CallDetail
+          call={shown}
+          timeZone={timeZone}
+          playRecording={playRecording}
+          onClose={closeDetail}
+        />
+      )}
     </>
   );
 };

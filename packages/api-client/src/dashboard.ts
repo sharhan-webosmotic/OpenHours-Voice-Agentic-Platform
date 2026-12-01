@@ -433,6 +433,11 @@ export type CallView = {
    */
   readonly summary: string | null;
   readonly callerName: string | null;
+  /**
+   * The line was a patient's before the call began: a patient's call rather than a new
+   * caller's (2026-12-01). Null for a platform role.
+   */
+  readonly knownCaller: boolean | null;
   readonly createdAt: string;
 };
 

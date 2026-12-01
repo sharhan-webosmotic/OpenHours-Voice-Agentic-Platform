@@ -63,6 +63,8 @@ const callViewSchema = z.object({
   /** Sarvam's summary and the name the caller gave. PHI; null for a platform role. */
   summary: z.string().nullable(),
   callerName: z.string().nullable(),
+  /** The line was a patient's before the call began. Null for a platform role. */
+  knownCaller: z.boolean().nullable(),
   createdAt: z.string(),
 });
 
