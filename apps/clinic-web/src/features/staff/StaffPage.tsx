@@ -61,7 +61,7 @@ export const StaffPage = () => {
 
   const doctor = clinic.doctors.find((candidate) => candidate.active) ?? clinic.doctors[0];
 
-  const bookable = clinic.services.filter((service) => service.active);
+  const bookable = clinic.services.filter((service) => service.active && service.bookable);
 
   return (
     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[24rem_minmax(0,1fr)]">

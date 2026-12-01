@@ -1,4 +1,9 @@
-import type { AppointmentSource, AppointmentStatus, PatientSex } from '@clinicai/shared';
+import type {
+  AppointmentSource,
+  AppointmentStatus,
+  PatientSex,
+  PaymentMode,
+} from '@clinicai/shared';
 
 /**
  * The clinic dashboard's read surface: paths and response types, hand-written.
@@ -35,6 +40,7 @@ export const DASHBOARD_PATHS = {
   prescriptionUpload: (appointmentId: string) =>
     `/api/v1/appointments/${appointmentId}/prescription`,
   visit: (appointmentId: string) => `/api/v1/appointments/${appointmentId}/visit`,
+  visitCharges: (appointmentId: string) => `/api/v1/appointments/${appointmentId}/charges`,
   prescriptionFileUrl: (prescriptionId: string) =>
     `/api/v1/prescriptions/${prescriptionId}/file-url`,
   /** A patient's previous medical reports (D-028): list, and upload one file per request. */
@@ -152,6 +158,24 @@ export type AppointmentView = {
    * there is none, or for a role without the whole clinic's call history; absent elsewhere.
    */
   readonly bookingCall?: { readonly id: string; readonly hasRecording: boolean } | null;
+  /**
+   * What the visit was charged and how it was paid (D-031). Null before it is billed, and for a
+   * role that may not read charges.
+   */
+  readonly billing: AppointmentBilling | null;
+  /** The service's price when booked, which the visit charges for it (D-031). */
+  readonly bookedPriceMinor: number | null;
+};
+
+export type AppointmentBilling = {
+  readonly totalMinor: number;
+  readonly paymentMode: PaymentMode | null;
+  readonly charges: readonly {
+    readonly id: string;
+    readonly serviceId: string;
+    readonly name: string;
+    readonly amountMinor: number;
+  }[];
 };
 
 export type PrescriptionUploadResult = { readonly prescriptionId: string };

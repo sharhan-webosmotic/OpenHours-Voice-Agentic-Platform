@@ -36,6 +36,7 @@ import type { StubRoutes } from './harness';
 export const ORGANISATION_ID = 'org-1';
 export const PATIENT_ID = '0199ff00-0000-7000-8000-00000000d222';
 export const DOCTOR_ID = '0199ff00-0000-7000-8000-00000000e333';
+export const MEDICINE_SERVICE_ID = '0199ff00-0000-7000-8000-00000000f446';
 export const SERVICE_ID = '0199ff00-0000-7000-8000-00000000f444';
 export const APPOINTMENT_ID = '0199ff00-0000-7000-8000-000000010555';
 
@@ -93,13 +94,33 @@ export const clinic: ClinicDetailView = {
   telephony: null,
   faqs: [],
   services: [
-    { id: SERVICE_ID, name: 'Consultation', durationMinutes: 30, priceMinor: 50000, active: true },
+    {
+      id: SERVICE_ID,
+      name: 'Consultation',
+      durationMinutes: 30,
+      priceMinor: 50000,
+      active: true,
+      bookable: true,
+      priceAtVisit: false,
+    },
     {
       id: '0199ff00-0000-7000-8000-00000000f445',
       name: 'Retired Service',
       durationMinutes: 15,
       priceMinor: null,
       active: false,
+      bookable: true,
+      priceAtVisit: false,
+    },
+    // Priced at the visit and never booked (D-031): offered only when a visit is closed.
+    {
+      id: MEDICINE_SERVICE_ID,
+      name: 'Medicine',
+      durationMinutes: 15,
+      priceMinor: null,
+      active: true,
+      bookable: false,
+      priceAtVisit: true,
     },
   ],
   doctors: [
@@ -143,6 +164,8 @@ export const appointment: AppointmentView = {
   prescription: null,
   followUp: null,
   createdAt: '2026-11-01T00:00:00.000Z',
+  billing: null,
+  bookedPriceMinor: 50000,
 };
 
 export const patientList: PatientListPage = {

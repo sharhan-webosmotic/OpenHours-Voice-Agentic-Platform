@@ -115,6 +115,7 @@ model Organisation {
   prescriptions       Prescription[]
   prescriptionItems   PrescriptionItem[]
   patientReports      PatientReport[]
+  visitCharges        VisitCharge[]
   followUps           FollowUp[]
   outboundCalls       OutboundCall[]
   forwardingSchedules ForwardingSchedule[]
@@ -158,6 +159,7 @@ model User {
   doctorProfile     Doctor?
   assignedFollowUps FollowUp[]
   uploadedReports   PatientReport[]
+  addedVisitCharges VisitCharge[]
   supportSessions   SupportSession[]
 
   @@index([organisationId, status])
@@ -596,6 +598,10 @@ model Service {
   /// Integer minor units (paise). Never a float: money must not be approximated.
   priceMinor      Int?      @map("price_minor")
   active          Boolean   @default(true)
+  /// Whether it can be booked, at the desk or by the voice agent (D-031).
+  bookable        Boolean   @default(true)
+  /// The price is decided at the visit, such as medicines (D-031). Then `priceMinor` is NULL.
+  priceAtVisit    Boolean   @default(false) @map("price_at_visit")
   deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -603,6 +609,7 @@ model Service {
   organisation Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   doctors      DoctorService[]
   appointments Appointment[]
+  visitCharges VisitCharge[]
 
   @@unique([organisationId, name])
   @@index([organisationId, active, deletedAt])
@@ -693,6 +700,8 @@ model Appointment {
   /// because a service's price changes and a past booking's must not change with it. Null
   /// for appointments booked before the column existed, which cannot be recovered.
   priceMinor         Int?              @map("price_minor")
+  /// How the visit was paid for, set with its charges (D-031). Null before the visit is billed.
+  paymentMode        PaymentMode?      @map("payment_mode")
   notes              String?
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -706,6 +715,7 @@ model Appointment {
   calls           Call[]
   prescriptions   Prescription[]
   followUps       FollowUp[]
+  visitCharges    VisitCharge[]
 
   @@unique([organisationId, idempotencyKey])
   @@index([organisationId, startAt])
@@ -870,6 +880,37 @@ model PatientReport {
 
   @@index([organisationId, patientId, createdAt])
   @@map("patient_reports")
+}
+
+/// How a visit was paid for (D-031).
+enum PaymentMode {
+  CASH
+  UPI
+  CARD
+}
+
+/// One line of what a visit was charged (D-031). The name and the amount are copied when the
+/// charge is made, so a service renamed or repriced later leaves past bills as they were.
+model VisitCharge {
+  id             String   @id @db.Uuid
+  organisationId String   @map("organisation_id") @db.Uuid
+  appointmentId  String   @map("appointment_id") @db.Uuid
+  serviceId      String   @map("service_id") @db.Uuid
+  /// The service's name when it was charged.
+  name           String
+  /// Integer paise. Never a float: money must not be approximated.
+  amountMinor    Int      @map("amount_minor")
+  /// Who added it. Null only if that login is later removed.
+  addedByUserId  String?  @map("added_by_user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  appointment  Appointment  @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  service      Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  addedBy      User?        @relation(fields: [addedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, appointmentId])
+  @@map("visit_charges")
 }
 
 model PrescriptionItem {

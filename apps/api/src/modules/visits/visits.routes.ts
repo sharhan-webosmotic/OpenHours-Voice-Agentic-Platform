@@ -3,7 +3,9 @@ import {
   PRESCRIPTION_FILE_MAX_BYTES,
   PRESCRIPTION_FILE_TYPES,
   completeVisitSchema,
+  visitChargesSchema,
   type CompleteVisitInput,
+  type VisitChargesInput,
 } from '@clinicai/shared';
 import { registerRoute } from '../../common/route-registry.js';
 import { validate, validatedData } from '../../common/validate.js';
@@ -49,6 +51,17 @@ registerRoute({
   permission: 'prescriptions:write',
   phiSensitive: true,
   auditAction: 'appointment.visit_completed',
+});
+
+registerRoute({
+  method: 'put',
+  path: '/api/v1/appointments/:appointmentId/charges',
+  summary: 'Correct a closed visit’s charges and how it was paid',
+  params: schemas.appointmentParamsSchema,
+  body: visitChargesSchema,
+  permission: 'visit_charges:write',
+  phiSensitive: true,
+  auditAction: 'visit.charges_updated',
 });
 
 registerRoute({
@@ -113,6 +126,21 @@ export const visitsRouter = (): Router => {
       >(req);
 
       await service.completeVisit(currentPrincipal(), params.appointmentId, body);
+
+      res.status(204).end();
+    },
+  );
+
+  router.put(
+    '/:appointmentId/charges',
+    ...AUTHENTICATED,
+    validate({ params: schemas.appointmentParamsSchema, body: visitChargesSchema }),
+    async (req: Request, res: Response) => {
+      const { params, body } = validatedData<schemas.AppointmentParams, unknown, VisitChargesInput>(
+        req,
+      );
+
+      await service.updateCharges(currentPrincipal(), params.appointmentId, body);
 
       res.status(204).end();
     },

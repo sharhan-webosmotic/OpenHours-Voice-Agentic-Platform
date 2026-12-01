@@ -29,11 +29,12 @@ import { DateInput, Pager, SearchInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
-import { clinicToday, formatLongDate, formatTime24 } from '../../lib/clinicTime';
+import { clinicToday, formatLongDate, formatMoney, formatTime24 } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { AppointmentDetail } from './AppointmentDetail';
 import { RowOutcome, VisitOutcome } from './VisitOutcome';
+import { PAYMENT_LABELS } from './Charges';
 import { useBooking } from './BookingProvider';
 import { RescheduleForm } from './RescheduleForm';
 import { useAppointmentQuery, useAppointmentsQuery } from './api';
@@ -718,6 +719,23 @@ export const AppointmentsPage = () => {
                               }}
                             />
                           )}
+                        {/*
+                         * A CLOSED VISIT'S BILL (D-031), where an open one has its buttons: the
+                         * total, and how it was paid under it. Null for a role that may not read
+                         * charges, and before a visit is billed.
+                         */}
+                        {appointment.status === 'COMPLETED' && appointment.billing !== null && (
+                          <span className="inline-flex flex-col items-end leading-tight">
+                            <strong className="font-bold text-default text-sm tabular-nums">
+                              {formatMoney(appointment.billing.totalMinor)}
+                            </strong>
+                            {appointment.billing.paymentMode !== null && (
+                              <small className="font-medium text-muted text-xs">
+                                {PAYMENT_LABELS[appointment.billing.paymentMode]}
+                              </small>
+                            )}
+                          </span>
+                        )}
                       </Cell>
                     </Row>
                   );

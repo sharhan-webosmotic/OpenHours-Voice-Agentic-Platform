@@ -93,8 +93,24 @@ const configuration = (overrides: Partial<ClinicConfiguration> = {}): ClinicConf
     },
   ],
   services: [
-    { id: 's1', name: 'Cleaning', durationMinutes: 30, priceMinor: 150_000, active: true },
-    { id: 's2', name: 'Retired Service', durationMinutes: 30, priceMinor: null, active: false },
+    {
+      id: 's1',
+      name: 'Cleaning',
+      durationMinutes: 30,
+      priceMinor: 150_000,
+      active: true,
+      bookable: true,
+      priceAtVisit: false,
+    },
+    {
+      id: 's2',
+      name: 'Retired Service',
+      durationMinutes: 30,
+      priceMinor: null,
+      active: false,
+      bookable: true,
+      priceAtVisit: false,
+    },
   ],
   doctors: [
     {
@@ -244,8 +260,24 @@ describe('what is baked in', () => {
   it('converts a price from minor units and refuses to quote one that is not recorded', () => {
     const text = render({
       services: [
-        { id: 's1', name: 'Cleaning', durationMinutes: 30, priceMinor: 150_000, active: true },
-        { id: 's2', name: 'Whitening', durationMinutes: 45, priceMinor: null, active: true },
+        {
+          id: 's1',
+          name: 'Cleaning',
+          durationMinutes: 30,
+          priceMinor: 150_000,
+          active: true,
+          bookable: true,
+          priceAtVisit: false,
+        },
+        {
+          id: 's2',
+          name: 'Whitening',
+          durationMinutes: 45,
+          priceMinor: null,
+          active: true,
+          bookable: true,
+          priceAtVisit: false,
+        },
       ],
     });
 
@@ -253,6 +285,34 @@ describe('what is baked in', () => {
     // only at the edges, and this is an edge.
     expect(text).toContain('approximately 1500 rupees');
     expect(text).toMatch(/Whitening: 45 minutes, price not recorded, so do not quote one/);
+  });
+
+  it('leaves out what cannot be booked, and quotes no price decided at the visit (D-031)', () => {
+    const text = render({
+      services: [
+        {
+          id: 's1',
+          name: 'Medicine',
+          durationMinutes: 15,
+          priceMinor: null,
+          active: true,
+          bookable: false,
+          priceAtVisit: true,
+        },
+        {
+          id: 's2',
+          name: 'Dressing',
+          durationMinutes: 20,
+          priceMinor: null,
+          active: true,
+          bookable: true,
+          priceAtVisit: true,
+        },
+      ],
+    });
+
+    expect(text).not.toContain('Medicine');
+    expect(text).toMatch(/Dressing: 20 minutes, price decided at the visit, so do not quote one/);
   });
 
   it('includes only the active frequently asked answers, verbatim', () => {

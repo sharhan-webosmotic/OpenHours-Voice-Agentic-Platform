@@ -911,3 +911,40 @@ name is added, because families share a number (as the patient phone index alrea
 **Also decided:** the patient directory's number column is headed Phone rather than Contact.
 
 **Dependency:** exceljs, pinned at 4.4.0, reads and writes the workbook on the API.
+
+## D-031 A visit is billed when it is closed: its services, an amount where needed, and how it was paid
+
+Decided 2026-12-01 with the clinic, for the pilot.
+
+**What:** "Mark as visited" carries the visit's bill. The service it was booked for is already on
+it, other services (a check-up, a report) can be added, and a service whose price is decided at
+the visit (medicines) takes an amount the desk enters. A total is shown, and how the visit was paid
+is recorded: Cash, UPI or Card. A closed visit's bill shows in the appointment drawer and its total
+in the appointment list, and can be corrected later from the drawer.
+
+**Services gain two flags.** `bookable` decides whether a service can be booked, at the desk or by
+the voice agent. One that is not appears only when a visit is closed. `price_at_visit` means there
+is no fixed price, and the database refuses a service that has both. The service form's old "Bookable"
+checkbox, which set `active`, is now labelled "Active", and "Bookable" is the new flag. Existing
+services stay bookable with a fixed price.
+
+**The server prices every fixed line.** A fixed-price service is charged at the service's price,
+and the booked service at the price quoted when it was booked (`appointments.price_minor`), so a
+browser cannot charge a different amount. One that differs is refused. An amount is taken only for
+a service priced at the visit, or one with no price recorded. The name and amount are copied onto
+each `visit_charges` row, so a service renamed or repriced later leaves past bills as they were.
+Amounts are integer paise, bounded by the API and a database CHECK.
+
+**Who:** a new `visit_charges` resource. Owner, Manager and Staff read and record. A Doctor reads
+the bills of their own patients' visits, records none, and closes a visit without one. Platform
+roles and the voice agent have no grant. A charge needs a payment mode, and a payment mode a charge.
+
+**The voice agent is unchanged in how it talks.** It still asks whether a call is a first visit, a
+follow-up or something else, and it never lists services. A service that is not bookable is left out of
+everything it can offer or quote, and a bookable one priced at the visit is described as such
+rather than given a price.
+
+**Audit:** closing a visit and correcting its charges record the number of lines and the payment
+mode, never an amount, so no sum sits in an audit row beside a patient's visit.
+
+**Not included:** tax, discounts, receipts or invoices, revenue in the reports, and unpaid balances.

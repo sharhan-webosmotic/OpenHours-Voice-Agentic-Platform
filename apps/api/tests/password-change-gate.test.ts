@@ -248,7 +248,7 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
   const callId = () => org.ids.calls ?? '';
 
   const routes: readonly {
-    readonly method: 'get' | 'post' | 'patch';
+    readonly method: 'get' | 'post' | 'patch' | 'put';
     readonly registered: string;
     readonly path: () => string;
   }[] = [
@@ -303,6 +303,12 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
       method: 'post',
       registered: `${appointments}/:appointmentId/visit`,
       path: () => `${appointments}/${appointmentId()}/visit`,
+    },
+    // A visit's bill (D-031): a temporary password corrects no charges.
+    {
+      method: 'put',
+      registered: `${appointments}/:appointmentId/charges`,
+      path: () => `${appointments}/${appointmentId()}/charges`,
     },
     {
       method: 'get',

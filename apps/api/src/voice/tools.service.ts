@@ -275,14 +275,16 @@ const titleCase = (weekday: string): string =>
  *
  * `null` is a price nobody has set, which is not the same as free, so it is said as such.
  */
-const spokenFee = (priceMinor: number | null): string =>
-  priceMinor === null
-    ? 'fee not listed'
-    : new Intl.NumberFormat('en-IN', {
-        style: 'currency',
-        currency: 'INR',
-        maximumFractionDigits: priceMinor % 100 === 0 ? 0 : 2,
-      }).format(priceMinor / 100);
+const spokenFee = (priceMinor: number | null, priceAtVisit: boolean): string =>
+  priceAtVisit
+    ? 'fee decided at the visit'
+    : priceMinor === null
+      ? 'fee not listed'
+      : new Intl.NumberFormat('en-IN', {
+          style: 'currency',
+          currency: 'INR',
+          maximumFractionDigits: priceMinor % 100 === 0 ? 0 : 2,
+        }).format(priceMinor / 100);
 
 /**
  * "Cardiac consultation (first visit), 15 minutes, ₹700; Heart check-up, 45 minutes, ₹3,000."
@@ -297,12 +299,13 @@ const spokenServices = (
     readonly name: string;
     readonly durationMinutes: number;
     readonly priceMinor: number | null;
+    readonly priceAtVisit: boolean;
   }[],
 ): string =>
   services
     .map(
       (service) =>
-        `${service.name}, ${String(service.durationMinutes)} minutes, ${spokenFee(service.priceMinor)}`,
+        `${service.name}, ${String(service.durationMinutes)} minutes, ${spokenFee(service.priceMinor, service.priceAtVisit)}`,
     )
     .join('; ');
 

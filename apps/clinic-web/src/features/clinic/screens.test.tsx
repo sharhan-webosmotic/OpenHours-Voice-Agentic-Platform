@@ -93,6 +93,45 @@ describe('services', () => {
     });
   });
 
+  it('adds a charge priced at the visit and never booked, such as medicines (D-031)', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`POST /api/v1/organisations/${ORGANISATION_ID}/services`]: {
+        status: 201,
+        body: { serviceId: SERVICE_ID },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+    await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
+
+    await userEvent.type(screen.getByLabelText('Service name'), 'Medicines');
+    await userEvent.type(screen.getByLabelText('Price in rupees'), '250');
+    await userEvent.click(screen.getByLabelText(/Price decided at the visit/));
+    // No fixed price to enter once it is decided at the visit.
+    expect(screen.queryByLabelText('Price in rupees')).toBeNull();
+    await userEvent.click(screen.getByLabelText(/^Bookable/));
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'POST');
+      expect(sent?.body).toMatchObject({
+        name: 'Medicines',
+        priceMinor: null,
+        priceAtVisit: true,
+        bookable: false,
+        active: true,
+      });
+    });
+  });
+
+  it('says on each card whether a service is booked or charged at the visit', async () => {
+    renderWith(<ServicesPage />, signedIn());
+
+    expect(await screen.findByText('Charged at the visit, never booked.')).toBeInTheDocument();
+    expect(screen.getByText('At the visit')).toBeInTheDocument();
+  });
+
   it('deactivates rather than deletes', async () => {
     const stub = signedIn({
       ...baseRoutes,
@@ -100,7 +139,12 @@ describe('services', () => {
     });
 
     renderWith(<ServicesPage />, stub);
-    await userEvent.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    // The Consultation's card: the fixture also has Medicine, in use but never booked (D-031).
+    const [consultation] = await screen.findAllByRole('button', { name: 'Deactivate' });
+    if (consultation === undefined) {
+      throw new Error('no Deactivate button');
+    }
+    await userEvent.click(consultation);
 
     await waitFor(() => {
       const sent = stub.calls.requests.find((request) => request.method === 'PATCH');

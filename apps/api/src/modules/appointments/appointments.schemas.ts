@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { APPOINTMENT_SOURCES, APPOINTMENT_STATUSES } from '@clinicai/shared';
+import { APPOINTMENT_SOURCES, APPOINTMENT_STATUSES, PAYMENT_MODES } from '@clinicai/shared';
 
 /**
  * Request and response shapes for the appointment endpoints.
@@ -105,6 +105,23 @@ export const appointmentSchema = z.object({
    * clinic's call history.
    */
   bookingCall: z.object({ id: z.uuid(), hasRecording: z.boolean() }).nullable().optional(),
+  /** What the visit was charged and how it was paid (D-031). Null for a role that may not read it. */
+  billing: z
+    .object({
+      totalMinor: z.number().int().nonnegative(),
+      paymentMode: z.enum(PAYMENT_MODES).nullable(),
+      charges: z.array(
+        z.object({
+          id: z.uuid(),
+          serviceId: z.uuid(),
+          name: z.string(),
+          amountMinor: z.number().int().nonnegative(),
+        }),
+      ),
+    })
+    .nullable(),
+  /** The service's price when booked, in paise (D-031). */
+  bookedPriceMinor: z.number().int().nonnegative().nullable(),
 });
 
 export const appointmentListResponseSchema = z.object({

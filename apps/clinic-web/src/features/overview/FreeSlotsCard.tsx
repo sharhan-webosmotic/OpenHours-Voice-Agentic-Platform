@@ -98,7 +98,7 @@ export const FreeSlotsCard = ({
 }) => {
   const { data: clinic } = useClinic();
   const doctors = (clinic?.doctors ?? []).filter((row) => row.active);
-  const services = (clinic?.services ?? []).filter((row) => row.active);
+  const services = (clinic?.services ?? []).filter((row) => row.active && row.bookable);
 
   const [doctorId, setDoctorId] = useState('');
   const [serviceId, setServiceId] = useState('');

@@ -31,7 +31,7 @@ export const VisitOutcome = ({
 
   return (
     <VisitForm
-      appointmentId={appointment.id}
+      appointment={appointment}
       today={formatIsoDay(now.toISOString(), timeZone)}
       onCancel={onClose}
       onDone={(followUpOn) => {

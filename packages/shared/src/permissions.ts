@@ -80,6 +80,7 @@ export const RESOURCES = [
   'call_history',
   'recordings',
   'prescriptions',
+  'visit_charges',
   'follow_ups',
   'reminder_settings',
   'forwarding_schedules',
@@ -261,6 +262,21 @@ export const PERMISSIONS: Matrix = {
     DOCTOR: rw('own'),
     STAFF: rw(),
     // Rule 9: the agent never diagnoses, prescribes or decides anything clinical.
+    VOICE_AGENT: none,
+  },
+  /**
+   * WHAT A VISIT WAS CHARGED, AND HOW IT WAS PAID (clinic decision, 2026-12-01, D-031). The
+   * desk records it while closing the visit and may correct it later. A doctor sees the charges
+   * on their own patients' visits and records none. Money is the clinic's own business: no
+   * platform role reads it, and the agent never touches it.
+   */
+  visit_charges: {
+    SUPER_ADMIN: none,
+    INTERNAL_ADMIN: none,
+    CLINIC_OWNER: rw(),
+    CLINIC_MANAGER: rw(),
+    DOCTOR: r('own'),
+    STAFF: rw(),
     VOICE_AGENT: none,
   },
   follow_ups: {

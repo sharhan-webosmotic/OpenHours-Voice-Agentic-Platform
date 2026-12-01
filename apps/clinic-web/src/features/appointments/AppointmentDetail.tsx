@@ -17,6 +17,7 @@ import { formatIsoDay, formatLongDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCancelMutation, useChangeStatusMutation, usePrescriptionFileUrlMutation } from './api';
 import { sourceLabel, statusBadge, statusLabel } from './status';
+import { VisitBill } from './VisitBill';
 
 /**
  * One appointment, in a wide modal (the 2026-11-25 redesign; it was the drawer from
@@ -70,6 +71,7 @@ export const AppointmentDetail = ({
   readonly playRecording?: boolean | undefined;
 }) => {
   const canWrite = useCan('appointments', 'write');
+  const canReadCharges = useCan('visit_charges', 'read');
   const [cancel, cancelling] = useCancelMutation();
   const [changeStatus, changing] = useChangeStatusMutation();
 
@@ -402,6 +404,9 @@ export const AppointmentDetail = ({
               )}
             </section>
           )}
+
+          {/* The bill (D-031): only for a closed visit, and only for a role that may read it. */}
+          {completed && canReadCharges && <VisitBill appointment={appointment} />}
         </aside>
       </div>
 

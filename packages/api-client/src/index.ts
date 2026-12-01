@@ -59,6 +59,7 @@ export {
   type AgendaResult,
   type AppointmentListPage,
   type AppointmentListQuery,
+  type AppointmentBilling,
   type AppointmentView,
   type PrescriptionFileUrl,
   type PrescriptionUploadResult,

@@ -11,6 +11,7 @@ import {
   type AppointmentStatus,
   type CancelAppointmentInput,
   type CreateAppointmentInput,
+  type PaymentMode,
   type RescheduleAppointmentInput,
 } from '@clinicai/shared';
 import {
@@ -118,7 +119,45 @@ export type AppointmentView = {
    * and null for a role that may not read the whole clinic's call history.
    */
   readonly bookingCall?: { readonly id: string; readonly hasRecording: boolean } | null;
+  /**
+   * What the visit was charged and how it was paid (D-031). Null before it is billed, and for a
+   * role that may not read charges.
+   */
+  readonly billing: AppointmentBilling | null;
+  /**
+   * The service's price when this was booked, which is what the visit charges for it (D-031).
+   * Null when no price was set, or for a booking made before prices were kept.
+   */
+  readonly bookedPriceMinor: number | null;
 };
+
+export type AppointmentBilling = {
+  readonly totalMinor: number;
+  readonly paymentMode: PaymentMode | null;
+  readonly charges: readonly {
+    readonly id: string;
+    readonly serviceId: string;
+    readonly name: string;
+    readonly amountMinor: number;
+  }[];
+};
+
+/** The bill, summed here from its lines so the total can never disagree with them. */
+const billingOf = (row: repository.AppointmentListRow): AppointmentBilling | null =>
+  row.visitCharges.length === 0 && row.paymentMode === null
+    ? null
+    : {
+        totalMinor: row.visitCharges.reduce((sum, charge) => sum + charge.amountMinor, 0),
+        paymentMode: row.paymentMode,
+        charges: row.visitCharges.map((charge) => ({ ...charge })),
+      };
+
+/**
+ * Charges are shown only to a role the matrix lets read them (D-031). A doctor's list and
+ * detail are already their own patients', which is the scope their row grants.
+ */
+const billingVisibleTo = (principal: Principal): boolean =>
+  permissionScope(principal.role, 'visit_charges', 'read') !== false;
 
 const toView = (row: repository.AppointmentListRow): AppointmentView => ({
   id: row.id,
@@ -150,6 +189,8 @@ const toView = (row: repository.AppointmentListRow): AppointmentView => ({
           notes: row.followUps[0].notes,
         },
   createdAt: row.createdAt.toISOString(),
+  billing: billingOf(row),
+  bookedPriceMinor: row.priceMinor,
 });
 
 /**
@@ -171,6 +212,7 @@ const maskView = (view: AppointmentView): AppointmentView => ({
   // Clinical records: a platform role has no grant to prescriptions or follow-ups at all.
   prescription: null,
   followUp: null,
+  billing: null,
 });
 
 /** How long after a call's end a booking still counts as made on it: the webhook can lag. */
@@ -329,7 +371,10 @@ const listWithin = async (
       db,
       principal,
       organisationId,
-      page.map((row) => (masked ? maskView(toView(row)) : toView(row))),
+      page.map((row) => {
+        const view = masked ? maskView(toView(row)) : toView(row);
+        return billingVisibleTo(principal) ? view : { ...view, billing: null };
+      }),
     ),
     nextCursor: rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,
   };
@@ -355,7 +400,8 @@ const getWithin = async (
 
   await recordRead(db, 'appointment', appointmentId);
 
-  const view = toView(row);
+  const full = toView(row);
+  const view = billingVisibleTo(principal) ? full : { ...full, billing: null };
   const [withCall] = await withBookingCalls(db, principal, organisationId, [
     shouldMask(scope, false) ? maskView(view) : view,
   ]);

@@ -29,9 +29,67 @@ export const followUpInputSchema = z.object({
 
 export type FollowUpInput = z.infer<typeof followUpInputSchema>;
 
-export const completeVisitSchema = z.object({
-  prescriptionId: z.uuid(),
-  followUp: followUpInputSchema.nullable().default(null),
+/** How a visit was paid for (D-031). */
+export const PAYMENT_MODES = ['CASH', 'UPI', 'CARD'] as const;
+
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+
+/** The most one charge may be: ten lakh rupees, in paise. A typo guard, not a business rule. */
+export const VISIT_CHARGE_MAX_MINOR = 100_000_000;
+
+/** More lines than any visit has, and few enough to bound the work one request asks for. */
+export const VISIT_CHARGES_MAX = 30;
+
+/**
+ * One line of a visit's bill (D-031): a service, and an amount only when its price is decided
+ * at the visit. A fixed-price service's amount is the SERVER'S, from the service, so a browser
+ * cannot charge a different price by sending one; one sent for it is refused.
+ */
+export const visitChargeInputSchema = z.object({
+  serviceId: z.uuid(),
+  amountMinor: z.number().int().min(0).max(VISIT_CHARGE_MAX_MINOR).nullable().default(null),
 });
+
+export type VisitChargeInput = z.infer<typeof visitChargeInputSchema>;
+
+/** Charges need a payment mode, and a payment mode needs charges: either half alone is unfinished. */
+const paymentModeMatchesCharges = (
+  value: { readonly charges: readonly unknown[]; readonly paymentMode: PaymentMode | null },
+  context: z.RefinementCtx,
+): void => {
+  if (value.charges.length > 0 && value.paymentMode === null) {
+    context.addIssue({
+      code: 'custom',
+      message: 'say how the visit was paid',
+      path: ['paymentMode'],
+    });
+  }
+  if (value.charges.length === 0 && value.paymentMode !== null) {
+    context.addIssue({
+      code: 'custom',
+      message: 'a payment mode needs at least one charge',
+      path: ['paymentMode'],
+    });
+  }
+};
+
+/** The charges and how they were paid, together: a bill with no payment mode is unfinished. */
+export const visitChargesSchema = z
+  .object({
+    charges: z.array(visitChargeInputSchema).max(VISIT_CHARGES_MAX).default([]),
+    paymentMode: z.enum(PAYMENT_MODES).nullable().default(null),
+  })
+  .superRefine(paymentModeMatchesCharges);
+
+export type VisitChargesInput = z.infer<typeof visitChargesSchema>;
+
+export const completeVisitSchema = z
+  .object({
+    prescriptionId: z.uuid(),
+    followUp: followUpInputSchema.nullable().default(null),
+    charges: z.array(visitChargeInputSchema).max(VISIT_CHARGES_MAX).default([]),
+    paymentMode: z.enum(PAYMENT_MODES).nullable().default(null),
+  })
+  .superRefine(paymentModeMatchesCharges);
 
 export type CompleteVisitInput = z.infer<typeof completeVisitSchema>;

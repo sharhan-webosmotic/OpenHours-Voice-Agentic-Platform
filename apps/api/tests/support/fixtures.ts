@@ -282,6 +282,32 @@ export const createOrganisationGraph = async (
     },
   });
 
+  // A row in each table added after the suite was written (D-028, D-031), so the isolation
+  // assertions on them prove something rather than passing over an empty table.
+  const patientReportId = uuidV7();
+  await tx.patientReport.create({
+    data: {
+      id: patientReportId,
+      organisationId,
+      patientId,
+      fileKey: `patient-reports/${organisationId}/${patientReportId}`,
+      fileContentType: 'application/pdf',
+      fileSizeBytes: 1024,
+    },
+  });
+
+  const visitChargeId = uuidV7();
+  await tx.visitCharge.create({
+    data: {
+      id: visitChargeId,
+      organisationId,
+      appointmentId,
+      serviceId,
+      name: 'Consultation',
+      amountMinor: 50_000,
+    },
+  });
+
   const callId = uuidV7();
   await tx.call.create({
     data: {
@@ -454,6 +480,8 @@ export const createOrganisationGraph = async (
       webhook_events: webhookEventId,
       prescriptions: prescriptionId,
       prescription_items: prescriptionItemId,
+      patient_reports: patientReportId,
+      visit_charges: visitChargeId,
       follow_ups: followUpId,
       outbound_calls: outboundCallId,
       forwarding_schedules: forwardingScheduleId,

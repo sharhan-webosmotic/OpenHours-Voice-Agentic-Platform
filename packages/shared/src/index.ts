@@ -61,13 +61,21 @@ export {
 } from './patient.js';
 
 export {
+  PAYMENT_MODES,
   PRESCRIPTION_FILE_MAX_BYTES,
   PRESCRIPTION_FILE_TYPES,
+  VISIT_CHARGE_MAX_MINOR,
+  VISIT_CHARGES_MAX,
   completeVisitSchema,
   followUpInputSchema,
+  visitChargeInputSchema,
+  visitChargesSchema,
   type CompleteVisitInput,
   type FollowUpInput,
+  type PaymentMode,
   type PrescriptionFileType,
+  type VisitChargeInput,
+  type VisitChargesInput,
 } from './visit.js';
 
 export {

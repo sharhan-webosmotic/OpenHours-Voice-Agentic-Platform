@@ -15,6 +15,7 @@ import {
 import type {
   AppointmentStatus,
   CompleteVisitInput,
+  VisitChargesInput,
   CancelAppointmentInput,
   CreateAppointmentInput,
   RescheduleAppointmentInput,
@@ -184,6 +185,22 @@ export const appointmentsApi = api.injectEndpoints({
       ],
     }),
 
+    /** Corrects a closed visit's charges and how it was paid (D-031): the whole bill, replaced. */
+    updateVisitCharges: build.mutation<
+      void,
+      { readonly appointmentId: string; readonly input: VisitChargesInput }
+    >({
+      query: ({ appointmentId, input }) => ({
+        path: DASHBOARD_PATHS.visitCharges(appointmentId),
+        method: 'PUT',
+        body: input,
+      }),
+      invalidatesTags: (_result, _error, { appointmentId }) => [
+        { type: 'Appointment', id: appointmentId },
+        { type: 'Appointment', id: 'LIST' },
+      ],
+    }),
+
     /**
      * A short-lived link to a prescription's file. A mutation, not a query: the URL expires in
      * minutes, so it is fetched at the click that opens it and never cached.
@@ -205,5 +222,6 @@ export const {
   useChangeStatusMutation,
   useUploadPrescriptionMutation,
   useCompleteVisitMutation,
+  useUpdateVisitChargesMutation,
   usePrescriptionFileUrlMutation,
 } = appointmentsApi;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { AppointmentView } from '@clinicai/api-client';
 import {
   PRESCRIPTION_FILE_MAX_BYTES,
   PRESCRIPTION_FILE_TYPES,
@@ -10,13 +11,26 @@ import { Field } from '../../components/ui/Field';
 import { Overlay } from '../../components/ui/Overlay';
 import { TextAreaField } from '../../components/ui/Input';
 import { errorMessage } from '../../lib/problem';
+import { useCan } from '../../lib/useCan';
+import { useClinic } from '../clinic/api';
 import { useCompleteVisitMutation, useUploadPrescriptionMutation } from './api';
+import {
+  ChargesEditor,
+  chargesInput,
+  chargesProblem,
+  startingCharges,
+  type ChargesValue,
+} from './Charges';
 import { PrescriptionPicker } from './PrescriptionPicker';
 
 /**
  * "Mark as visited" (D-024): the prescription the doctor wrote, as a photo or PDF, required,
  * and a follow-up date, optional. Anyone at the clinic may record it; the front desk usually
  * does, from a phone photo of the page.
+ *
+ * THE BILL (D-031) is closed with the visit, in the same request: the booked service is already
+ * on it, other services can be added, and an amount is entered where the price is decided at the
+ * visit. Shown only to a role that records charges; a doctor closes the visit without one.
  *
  * TWO REQUESTS, ONE ACTION. The file is uploaded first and the visit then closed with it. If
  * the second fails, the upload is kept in state, so trying again does not upload twice.
@@ -39,12 +53,12 @@ const fileProblem = (file: File | undefined): string | undefined => {
 };
 
 export const VisitForm = ({
-  appointmentId,
+  appointment,
   today,
   onDone,
   onCancel,
 }: {
-  readonly appointmentId: string;
+  readonly appointment: AppointmentView;
   /** The clinic's today, `YYYY-MM-DD`: a follow-up cannot be set before it. */
   readonly today: string;
   /** Called once the visit is saved, with the follow-up's day when one was set. */
@@ -53,6 +67,12 @@ export const VisitForm = ({
 }) => {
   const [upload, uploading] = useUploadPrescriptionMutation();
   const [complete, completing] = useCompleteVisitMutation();
+  const appointmentId = appointment.id;
+  const canCharge = useCan('visit_charges', 'write');
+  const services = useClinic().data?.services ?? [];
+  const [charges, setCharges] = useState<ChargesValue | undefined>(undefined);
+  /** Started once the clinic's services are known, with the booked service on it. */
+  const bill = charges ?? startingCharges(services, appointment);
 
   const [file, setFile] = useState<File | undefined>(undefined);
   const [dueOn, setDueOn] = useState('');
@@ -61,6 +81,7 @@ export const VisitForm = ({
   const [fileError, setFileError] = useState<string | undefined>(undefined);
   const [dueError, setDueError] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [billError, setBillError] = useState<string | undefined>(undefined);
 
   const busy = uploading.isLoading || completing.isLoading;
 
@@ -68,10 +89,12 @@ export const VisitForm = ({
     setProblem(undefined);
     const chosen = prescriptionId === undefined ? fileProblem(file) : undefined;
     const lateDue = dueOn !== '' && dueOn < today ? 'Choose today or a later day.' : undefined;
+    const billProblem = canCharge ? chargesProblem(bill, services, appointment) : undefined;
     setFileError(chosen);
     setDueError(lateDue);
+    setBillError(billProblem);
 
-    if (chosen !== undefined || lateDue !== undefined) {
+    if (chosen !== undefined || lateDue !== undefined || billProblem !== undefined) {
       return;
     }
 
@@ -93,6 +116,8 @@ export const VisitForm = ({
         input: {
           prescriptionId: id,
           followUp: dueOn === '' ? null : { dueOn, notes: note.trim() === '' ? null : note.trim() },
+          charges: canCharge ? [...chargesInput(bill, services, appointment)] : [],
+          paymentMode: canCharge && bill.lines.length > 0 ? bill.paymentMode : null,
         },
       }).unwrap();
 
@@ -167,6 +192,26 @@ export const VisitForm = ({
               setNote(event.target.value);
             }}
           />
+        )}
+
+        {canCharge && (
+          <div className="flex flex-col gap-2 border-border-chrome border-t pt-5">
+            <ChargesEditor
+              appointment={appointment}
+              services={services}
+              value={bill}
+              disabled={busy}
+              onChange={(next) => {
+                setCharges(next);
+                setBillError(undefined);
+              }}
+            />
+            {billError !== undefined && (
+              <p role="alert" className="m-0 font-medium text-danger text-xs">
+                {billError}
+              </p>
+            )}
+          </div>
         )}
 
         {problem !== undefined && <Alert kind="danger">{problem}</Alert>}

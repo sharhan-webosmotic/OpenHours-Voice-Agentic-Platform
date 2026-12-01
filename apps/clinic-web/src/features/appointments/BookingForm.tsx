@@ -147,7 +147,8 @@ export const BookingForm = ({
     [clinic],
   );
   const services = useMemo(
-    () => (clinic?.services ?? []).filter((service) => service.active),
+    // Bookable only (D-031): a charge such as medicines is added at the visit, never booked.
+    () => (clinic?.services ?? []).filter((service) => service.active && service.bookable),
     [clinic],
   );
 

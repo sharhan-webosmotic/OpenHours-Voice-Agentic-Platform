@@ -443,18 +443,37 @@ export type TelephonyInput = z.infer<typeof telephonySchema>;
 
 // ─── Services and doctors ───────────────────────────────────────────────────────
 
-export const serviceSchema = z.object({
+const serviceFields = z.object({
   name: requiredText(200),
   /** Positive, and a real appointment length rather than a whole day. */
   durationMinutes: z.number().int().min(5, 'must be at least 5 minutes').max(480),
   /** Integer paise. Never a float: money must not be approximated (root CLAUDE.md). */
   priceMinor: z.number().int().min(0).max(100_000_000).nullable(),
   active: z.boolean(),
+  /** Whether it can be booked, at the desk or by the voice agent (D-031). */
+  bookable: z.boolean(),
+  /**
+   * The price is decided at the visit, such as medicines (D-031): no fixed price, and the desk
+   * enters the amount while closing the visit. The API and the database both refuse one that
+   * also carries a fixed price.
+   */
+  priceAtVisit: z.boolean(),
 });
+
+/**
+ * DEFAULTS ON CREATE ONLY. An update is partial, and a default there would quietly set a flag
+ * the request never mentioned, so a rename would make a service bookable again.
+ */
+export const serviceSchema = serviceFields
+  .extend({ bookable: z.boolean().default(true), priceAtVisit: z.boolean().default(false) })
+  .refine((value) => !value.priceAtVisit || value.priceMinor === null, {
+    message: 'a price decided at the visit has no fixed price',
+    path: ['priceMinor'],
+  });
 
 export type ServiceInput = z.infer<typeof serviceSchema>;
 
-export const updateServiceSchema = serviceSchema
+export const updateServiceSchema = serviceFields
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: 'nothing to update' });
 

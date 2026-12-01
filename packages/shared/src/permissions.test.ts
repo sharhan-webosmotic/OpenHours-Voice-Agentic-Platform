@@ -130,6 +130,16 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
     STAFF: 'RW',
     VOICE_AGENT: '-',
   },
+  // D-031 (2026-12-01): the desk records a visit's charges; a doctor reads their own.
+  visit_charges: {
+    SUPER_ADMIN: '-',
+    INTERNAL_ADMIN: '-',
+    CLINIC_OWNER: 'RW',
+    CLINIC_MANAGER: 'RW',
+    DOCTOR: 'R:own',
+    STAFF: 'RW',
+    VOICE_AGENT: '-',
+  },
   follow_ups: {
     SUPER_ADMIN: '-',
     INTERNAL_ADMIN: '-',

@@ -394,6 +394,19 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
     },
   ],
   [
+    'PUT /api/v1/appointments/:appointmentId/charges',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const id = await bookForAudit(token);
+      await recordVisit(app, token, id);
+      const response = await request(app)
+        .put(`/api/v1/appointments/${id}/charges`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ charges: [], paymentMode: null });
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
     'POST /api/v1/patients/import',
     async () => {
       const token = await loginAs(ownerEmail);

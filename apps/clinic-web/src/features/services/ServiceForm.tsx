@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, type UseFormRegister } from 'react-hook-form';
 import { serviceSchema, type ServiceInput } from '@clinicai/shared';
 import type { ServiceView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
@@ -22,13 +22,40 @@ import { useCreateServiceMutation, useUpdateServiceMutation } from '../clinic/ap
  * AN EMPTY PRICE IS "NOT SET", NOT ZERO. A clinic that has not decided what to charge is a
  * different thing from one that charges nothing, and the schema's nullable `priceMinor` keeps
  * them apart.
+ *
+ * ─── ACTIVE, BOOKABLE AND PRICED AT THE VISIT ARE THREE QUESTIONS (D-031) ───────
+ *
+ * The checkbox that read "Bookable" used to set `active`. It is now "Active": whether the
+ * clinic uses the service at all. "Bookable" is its own flag, so a charge such as medicines can
+ * be in use at a visit without ever being offered for booking. "Price decided at the visit"
+ * takes the fixed price away: the desk enters the amount when it closes the visit.
  */
+
+/** One yes-or-no setting, with what it means under it. */
+const Choice = ({
+  label,
+  hint,
+  ...input
+}: {
+  readonly label: string;
+  readonly hint: string;
+} & ReturnType<UseFormRegister<ServiceFormValues>>) => (
+  <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-surface-muted px-4 py-3">
+    <input type="checkbox" className="mt-0.5 size-4 accent-accent" {...input} />
+    <span className="flex flex-col gap-0.5">
+      <span className="font-semibold text-default text-sm">{label}</span>
+      <span className="text-muted text-xs">{hint}</span>
+    </span>
+  </label>
+);
 
 type ServiceFormValues = {
   readonly name: string;
   readonly durationMinutes: number;
   readonly priceRupees: string;
   readonly active: boolean;
+  readonly bookable: boolean;
+  readonly priceAtVisit: boolean;
 };
 
 export const ServiceForm = ({
@@ -49,6 +76,7 @@ export const ServiceForm = ({
     register,
     handleSubmit,
     setError,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<ServiceFormValues>({
     defaultValues: {
@@ -59,8 +87,12 @@ export const ServiceForm = ({
           ? ''
           : String(service.priceMinor / 100),
       active: service?.active ?? true,
+      bookable: service?.bookable ?? true,
+      priceAtVisit: service?.priceAtVisit ?? false,
     },
   });
+  const priceAtVisit = watch('priceAtVisit');
+  const bookable = watch('bookable');
 
   const submit = handleSubmit(async (values) => {
     setFormError(undefined);
@@ -68,9 +100,14 @@ export const ServiceForm = ({
     const input: ServiceInput = {
       name: values.name.trim(),
       durationMinutes: Number(values.durationMinutes),
+      // A price decided at the visit has no fixed price, whatever the hidden field still holds.
       priceMinor:
-        values.priceRupees.trim() === '' ? null : Math.round(Number(values.priceRupees) * 100),
+        values.priceAtVisit || values.priceRupees.trim() === ''
+          ? null
+          : Math.round(Number(values.priceRupees) * 100),
       active: values.active,
+      bookable: values.bookable,
+      priceAtVisit: values.priceAtVisit,
     };
 
     /**
@@ -140,11 +177,21 @@ export const ServiceForm = ({
           {...register('name', { required: 'is required' })}
         />
 
+        <Choice
+          label="Price decided at the visit"
+          hint="For charges such as medicines. There is no fixed price: the amount is entered when the visit is marked as visited."
+          {...register('priceAtVisit')}
+        />
+
         {/* The two figures side by side: they are read together, as "30 minutes, ₹700". */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
             label="Duration in minutes"
-            hint="How long the appointment takes. It is what the slot grid is built from."
+            hint={
+              bookable
+                ? 'How long the appointment takes. It is what the slot grid is built from.'
+                : 'Used only if the service is made bookable.'
+            }
             type="number"
             min={5}
             max={480}
@@ -153,26 +200,30 @@ export const ServiceForm = ({
             {...register('durationMinutes', { valueAsNumber: true })}
           />
 
-          <Field
-            label="Price in rupees"
-            hint="Optional. Leave it empty if the clinic has not set a price."
-            type="number"
-            min={0}
-            step={1}
-            error={errors.priceRupees?.message}
-            {...register('priceRupees')}
-          />
+          {!priceAtVisit && (
+            <Field
+              label="Price in rupees"
+              hint="Optional. Leave it empty if the clinic has not set a price."
+              type="number"
+              min={0}
+              step={1}
+              error={errors.priceRupees?.message}
+              {...register('priceRupees')}
+            />
+          )}
         </div>
 
-        <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-surface-muted px-4 py-3">
-          <input type="checkbox" className="mt-0.5 size-4 accent-accent" {...register('active')} />
-          <span className="flex flex-col gap-0.5">
-            <span className="font-semibold text-default text-sm">Bookable</span>
-            <span className="text-muted text-xs">
-              Offered by the AI receptionist and at the front desk.
-            </span>
-          </span>
-        </label>
+        <Choice
+          label="Bookable"
+          hint="Offered by the AI receptionist and at the front desk. Leave it off for a charge that is only added at a visit, such as medicines."
+          {...register('bookable')}
+        />
+
+        <Choice
+          label="Active"
+          hint="In use at the clinic. An inactive service is not booked or charged."
+          {...register('active')}
+        />
       </form>
     </Overlay>
   );

@@ -68,6 +68,7 @@ export type ResolvableTargets = {
     readonly name: string;
     readonly durationMinutes: number;
     readonly priceMinor: number | null;
+    readonly priceAtVisit: boolean;
   }[];
 };
 
@@ -90,8 +91,9 @@ export const resolvableTargets = async (
       take: 50,
     }),
     db.service.findMany({
-      where: { organisationId, active: true, deletedAt: null },
-      select: { id: true, name: true, durationMinutes: true, priceMinor: true },
+      // Bookable only (D-031): the agent never offers or quotes a charge the desk adds.
+      where: { organisationId, active: true, bookable: true, deletedAt: null },
+      select: { id: true, name: true, durationMinutes: true, priceMinor: true, priceAtVisit: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 50,
     }),
@@ -165,8 +167,9 @@ export const clinicInformation = async (
       take: 50,
     }),
     db.service.findMany({
-      where: { organisationId, active: true, deletedAt: null },
-      select: { id: true, name: true, durationMinutes: true, priceMinor: true },
+      // Bookable only (D-031): the agent never offers or quotes a charge the desk adds.
+      where: { organisationId, active: true, bookable: true, deletedAt: null },
+      select: { id: true, name: true, durationMinutes: true, priceMinor: true, priceAtVisit: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 50,
     }),

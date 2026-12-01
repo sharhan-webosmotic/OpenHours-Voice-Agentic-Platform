@@ -13,6 +13,7 @@ import {
   telephonySchema,
   timezoneSchema,
   updateOrganisationSchema,
+  updateServiceSchema,
   type DayHours,
 } from './clinic.js';
 
@@ -390,6 +391,29 @@ describe('telephonySchema', () => {
 });
 
 describe('serviceSchema', () => {
+  const medicine = { name: 'Medicine', durationMinutes: 15, active: true };
+
+  it('creates a service bookable, with a fixed price, unless told otherwise (D-031)', () => {
+    expect(serviceSchema.parse({ ...medicine, priceMinor: 100 })).toMatchObject({
+      bookable: true,
+      priceAtVisit: false,
+    });
+  });
+
+  it('refuses a price decided at the visit that also carries a fixed price', () => {
+    expect(
+      serviceSchema.safeParse({ ...medicine, priceMinor: 100, priceAtVisit: true }).success,
+    ).toBe(false);
+    expect(
+      serviceSchema.safeParse({ ...medicine, priceMinor: null, priceAtVisit: true }).success,
+    ).toBe(true);
+  });
+
+  it('leaves the flags alone on an update that does not name them', () => {
+    // A default here would make a renamed unbookable service bookable again.
+    expect(updateServiceSchema.parse({ name: 'Medicines' })).toEqual({ name: 'Medicines' });
+  });
+
   it('rejects a non-positive duration', () => {
     expect(
       serviceSchema.safeParse({

@@ -10,6 +10,7 @@ import {
   availability,
   baseRoutes,
   DOCTOR_ID,
+  MEDICINE_SERVICE_ID,
   PATIENT_ID,
   SERVICE_ID,
   appointmentList,
@@ -33,8 +34,10 @@ import { RowOutcome, VisitOutcome } from './VisitOutcome';
 
 const PRESCRIPTION_ID = '0192f0a1-0000-7000-8000-00000000c0de';
 
-const signedIn = (routes = baseRoutes) =>
-  stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes });
+const signedIn = (
+  routes = baseRoutes,
+  role: 'CLINIC_OWNER' | 'DOCTOR' | 'STAFF' = 'CLINIC_OWNER',
+) => stubClient({ user: user(role), bootSucceeds: true, routes });
 
 describe('the appointment list', () => {
   it('shows an appointment at the clinic time, not the browser time', async () => {
@@ -471,6 +474,8 @@ describe('the visit outcome from the row (2026-11-30)', () => {
     await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
     await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
     await userEvent.type(within(visit).getByLabelText('Follow-up note'), 'Review the ECG.');
+    // The booked service is already on the bill (D-031); only how it was paid is asked.
+    await userEvent.click(within(visit).getByRole('button', { name: 'Cash' }));
     await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
 
     await waitFor(() => {
@@ -478,6 +483,8 @@ describe('the visit outcome from the row (2026-11-30)', () => {
       expect(closed?.body).toEqual({
         prescriptionId: PRESCRIPTION_ID,
         followUp: { dueOn: '2026-11-23', notes: 'Review the ECG.' },
+        charges: [{ serviceId: SERVICE_ID, amountMinor: null }],
+        paymentMode: 'CASH',
       });
     });
     // The file went as itself, before the visit was closed with it.
@@ -1228,5 +1235,168 @@ describe('a row opens its appointment (2026-11-30)', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View details' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the visit bill (D-031)', () => {
+  const visitRoutes = {
+    ...baseRoutes,
+    [`POST /api/v1/appointments/${APPOINTMENT_ID}/prescription`]: {
+      status: 201,
+      body: { prescriptionId: '0199ff00-0000-7000-8000-00000000d001' },
+    },
+    [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: { status: 204 },
+  };
+
+  const openVisit = async (role: 'CLINIC_OWNER' | 'DOCTOR' = 'CLINIC_OWNER') => {
+    const stub = signedIn(visitRoutes, role);
+    renderWith(
+      <VisitOutcome
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        now={new Date('2026-11-16T04:00:00.000Z')}
+      />,
+      stub,
+    );
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
+    return { stub, visit };
+  };
+
+  it('starts with the booked service at its quoted price, and adds medicines at an entered amount', async () => {
+    const { stub, visit } = await openVisit();
+    const bill = await within(visit).findByRole('region', { name: 'Charges' });
+
+    expect(
+      await within(bill).findByRole('button', { name: 'Remove Consultation' }),
+    ).toBeInTheDocument();
+    expect(within(bill).getAllByText('₹500').length).toBeGreaterThan(0);
+
+    await userEvent.selectOptions(
+      within(bill).getByLabelText('Add a service'),
+      MEDICINE_SERVICE_ID,
+    );
+    await userEvent.type(within(bill).getByLabelText('Amount for Medicine in rupees'), '120');
+    // The total adds the entered amount to the fixed price: ₹500 + ₹120.
+    expect(within(bill).getByText('₹620')).toBeInTheDocument();
+
+    await userEvent.click(within(bill).getByRole('button', { name: 'UPI' }));
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    await waitFor(() => {
+      const closed = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
+      expect(closed?.body).toMatchObject({
+        charges: [
+          { serviceId: SERVICE_ID, amountMinor: null },
+          { serviceId: MEDICINE_SERVICE_ID, amountMinor: 12_000 },
+        ],
+        paymentMode: 'UPI',
+      });
+    });
+  });
+
+  it('asks how the visit was paid, and for the amount of medicines, before sending anything', async () => {
+    const { stub, visit } = await openVisit();
+    const bill = await within(visit).findByRole('region', { name: 'Charges' });
+    await within(bill).findByRole('button', { name: 'Remove Consultation' });
+
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+    expect(await within(visit).findByText(/Choose how the visit was paid/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(
+      within(bill).getByLabelText('Add a service'),
+      MEDICINE_SERVICE_ID,
+    );
+    await userEvent.click(within(bill).getByRole('button', { name: 'Cash' }));
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+    expect(await within(visit).findByText(/Enter the amount for Medicine/)).toBeInTheDocument();
+
+    expect(stub.calls.requests.some((request) => request.path.endsWith('/visit'))).toBe(false);
+  });
+
+  it('lets a doctor close a visit without a bill, which they do not record', async () => {
+    const { stub, visit } = await openVisit('DOCTOR');
+
+    expect(within(visit).queryByRole('region', { name: 'Charges' })).toBeNull();
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    await waitFor(() => {
+      const closed = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
+      expect(closed?.body).toMatchObject({ charges: [], paymentMode: null });
+    });
+  });
+
+  it('shows a closed visit’s bill in the drawer, and corrects it in place', async () => {
+    const billed = {
+      ...appointment,
+      status: 'COMPLETED' as const,
+      billing: {
+        totalMinor: 62_000,
+        paymentMode: 'UPI' as const,
+        charges: [
+          { id: 'c1', serviceId: SERVICE_ID, name: 'Consultation', amountMinor: 50_000 },
+          { id: 'c2', serviceId: MEDICINE_SERVICE_ID, name: 'Medicine', amountMinor: 12_000 },
+        ],
+      },
+    };
+    const stub = signedIn({
+      ...baseRoutes,
+      [`GET /api/v1/appointments/${APPOINTMENT_ID}`]: { body: billed },
+      [`PUT /api/v1/appointments/${APPOINTMENT_ID}/charges`]: { status: 204 },
+    });
+    renderWith(
+      <AppointmentDetail
+        appointment={billed}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      stub,
+    );
+
+    expect(await screen.findByText('Paid by UPI')).toBeInTheDocument();
+    expect(screen.getByText('₹620')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit charges' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit charges' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Medicine' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Card' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save charges' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'PUT');
+      expect(sent?.body).toEqual({
+        charges: [{ serviceId: SERVICE_ID, amountMinor: null }],
+        paymentMode: 'CARD',
+      });
+    });
+  });
+
+  it('shows a billed visit’s total and payment in its list row', async () => {
+    renderWith(
+      <AppointmentsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/appointments': {
+          body: {
+            ...appointmentList,
+            items: [
+              {
+                ...appointment,
+                status: 'COMPLETED',
+                billing: { totalMinor: 125_000, paymentMode: 'UPI', charges: [] },
+              },
+            ],
+          },
+        },
+      }),
+      ['/appointments?view=list'],
+    );
+
+    const row = await screen.findByRole('row', { name: /Test Patient One/ });
+    expect(within(row).getByText('₹1,250')).toBeInTheDocument();
+    expect(within(row).getByText('UPI')).toBeInTheDocument();
   });
 });

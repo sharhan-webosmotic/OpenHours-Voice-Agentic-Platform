@@ -1,4 +1,4 @@
-import type { AppointmentSource, AppointmentStatus, Weekday } from '@clinicai/shared';
+import type { AppointmentSource, AppointmentStatus, PaymentMode, Weekday } from '@clinicai/shared';
 import type { TenantDb } from '../../db/tenant-client.js';
 import { uuidV7 } from '../../common/uuid.js';
 
@@ -30,8 +30,10 @@ export type AppointmentRow = {
   readonly rescheduledFromId: string | null;
   /** PHI. See the column's note in the schema. */
   readonly notes: string | null;
-  /** The listed price when booked. Internal: no response carries it yet. */
+  /** The listed price when booked, which the visit charges for the booked service (D-031). */
   readonly priceMinor: number | null;
+  /** How the visit was paid for (D-031). Null until it is billed. */
+  readonly paymentMode: PaymentMode | null;
   readonly createdAt: Date;
 };
 
@@ -49,6 +51,7 @@ const APPOINTMENT_SELECT = {
   rescheduledFromId: true,
   notes: true,
   priceMinor: true,
+  paymentMode: true,
   createdAt: true,
 } as const;
 
@@ -71,6 +74,13 @@ const LIST_SELECT = {
     orderBy: { dueAt: 'asc' },
     take: 1,
   },
+  /** What the visit was charged (D-031). A handful of lines, bounded as the API bounds them. */
+  visitCharges: {
+    select: { id: true, serviceId: true, name: true, amountMinor: true },
+    // The id is a v7 uuid, so its order is the order the lines were added.
+    orderBy: { id: 'asc' },
+    take: 30,
+  },
 } as const;
 
 export type AppointmentListRow = AppointmentRow & {
@@ -91,6 +101,14 @@ export type AppointmentListRow = AppointmentRow & {
     readonly dueAt: Date;
     readonly notes: string | null;
   }[];
+  readonly visitCharges: readonly VisitChargeRow[];
+};
+
+export type VisitChargeRow = {
+  readonly id: string;
+  readonly serviceId: string;
+  readonly name: string;
+  readonly amountMinor: number;
 };
 
 /**
@@ -412,7 +430,8 @@ export const slotInputs = async (
         select: { timezone: true, openingHoursCollectedAt: true },
       }),
       db.service.findFirst({
-        where: { id: serviceId, organisationId, active: true, deletedAt: null },
+        // Bookable only (D-031): a charge such as medicines is added at the visit, never booked.
+        where: { id: serviceId, organisationId, active: true, bookable: true, deletedAt: null },
         select: { id: true, durationMinutes: true, priceMinor: true },
       }),
       db.doctor.findFirst({
@@ -514,7 +533,7 @@ export const bookingTargets = async (
       select: { id: true },
     }),
     db.service.findFirst({
-      where: { id: serviceId, organisationId, active: true, deletedAt: null },
+      where: { id: serviceId, organisationId, active: true, bookable: true, deletedAt: null },
       select: { durationMinutes: true },
     }),
   ]);
