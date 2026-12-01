@@ -152,6 +152,8 @@ export const callsInWindow = async (db: TenantDb, organisationId: string, window
       hasRecording: true,
       createdAt: true,
       appointmentId: true,
+      // The name the caller gave on the call, for a caller with no patient record (2026-12-01).
+      callerName: true,
       patient: { select: { fullName: true } },
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],

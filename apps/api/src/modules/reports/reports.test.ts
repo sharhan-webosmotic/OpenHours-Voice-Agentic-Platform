@@ -3,6 +3,8 @@ import { reportRangeSchema } from '@clinicai/shared';
 import {
   FIRST_VISIT,
   FOLLOW_UP,
+  KNOWN_CALLER,
+  NEW_CALLER,
   buildAppointments,
   buildCalls,
   buildPatients,
@@ -17,6 +19,9 @@ import {
 } from './reports.format.js';
 import { renderReportPdf } from './reports.pdf.js';
 import type { ReportDocument } from './reports.schemas.js';
+import type { callsInWindow } from './reports.repository.js';
+
+type CallRow = Awaited<ReturnType<typeof callsInWindow>>[number];
 
 /**
  * Reports (D-029), without a database: the wording, the first-visit rule and the PDF itself.
@@ -187,27 +192,26 @@ describe('building the reports', () => {
     expect(built.summary).toContainEqual({ label: 'Not yet seen', value: '1' });
   });
 
+  const call = (overrides: Partial<CallRow> = {}): CallRow => ({
+    id: 'c1',
+    direction: 'OUTBOUND',
+    status: 'COMPLETED',
+    outcome: 'BOOKED',
+    fromE164: '+918000000000',
+    toE164: '+919876543210',
+    startedAt: at('2026-11-30T04:30:00Z'),
+    endedAt: at('2026-11-30T04:34:05Z'),
+    durationSeconds: 245,
+    hasRecording: true,
+    createdAt: at('2026-11-30T04:30:00Z'),
+    appointmentId: null,
+    callerName: null,
+    patient: null,
+    ...overrides,
+  });
+
   it('shows the other party of a call, and an answered call as answered', () => {
-    const built = buildCalls(
-      [
-        {
-          id: 'c1',
-          direction: 'OUTBOUND',
-          status: 'COMPLETED',
-          outcome: 'BOOKED',
-          fromE164: '+918000000000',
-          toE164: '+919876543210',
-          startedAt: at('2026-11-30T04:30:00Z'),
-          endedAt: at('2026-11-30T04:34:05Z'),
-          durationSeconds: 245,
-          hasRecording: true,
-          createdAt: at('2026-11-30T04:30:00Z'),
-          appointmentId: null,
-          patient: null,
-        },
-      ],
-      ZONE,
-    );
+    const built = buildCalls([call()], new Map(), ZONE);
 
     expect(built.rows[0]).toMatchObject({
       direction: 'Outgoing',
@@ -218,6 +222,53 @@ describe('building the reports', () => {
       recording: 'Yes',
     });
     expect(built.summary).toContainEqual({ label: 'Average answered call', value: '4:05' });
+  });
+
+  it('names the caller as Call History does: the patient, else the name given on the call', () => {
+    const built = buildCalls(
+      [
+        call({ id: 'c1', patient: { fullName: 'Synthetic Patient' }, callerName: 'Synthetc' }),
+        call({ id: 'c2', callerName: 'Synthetic Caller' }),
+        call({ id: 'c3' }),
+      ],
+      new Map(),
+      ZONE,
+    );
+
+    expect(built.rows.map((row) => row.contact)).toEqual([
+      'Synthetic Patient',
+      'Synthetic Caller (name given on the call)',
+      'Unknown caller',
+    ]);
+  });
+
+  it('tags a line that was a patient’s before the call as Patient, and any other as New caller', () => {
+    const patientLine = '+919876543210';
+    const built = buildCalls(
+      [
+        // Registered the day before: a patient's call.
+        call({ id: 'c1', toE164: patientLine }),
+        // Registered by the agent during the call: still a new caller, as Call History says.
+        call({ id: 'c2', toE164: '+919876500002' }),
+        // Never registered.
+        call({ id: 'c3', toE164: '+919876500003' }),
+        // An incoming call is tagged by the caller's line, not the clinic's.
+        call({ id: 'c4', direction: 'INBOUND', fromE164: patientLine, toE164: '+918000000000' }),
+      ],
+      new Map([
+        [patientLine, at('2026-11-29T04:30:00Z')],
+        ['+919876500002', at('2026-11-30T04:32:00Z')],
+      ]),
+      ZONE,
+    );
+
+    expect(built.rows.map((row) => row.caller)).toEqual([
+      KNOWN_CALLER,
+      NEW_CALLER,
+      NEW_CALLER,
+      KNOWN_CALLER,
+    ]);
+    expect(built.summary).toContainEqual({ label: 'Patients / new callers', value: '2 / 2' });
   });
 });
 

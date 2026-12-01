@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { FIRST_VISIT, FOLLOW_UP } from './reports.documents.js';
+import { FIRST_VISIT, FOLLOW_UP, KNOWN_CALLER, NEW_CALLER } from './reports.documents.js';
 import type { ReportDocument } from './reports.schemas.js';
 
 /**
@@ -29,6 +29,10 @@ const HEADER_FILL = '#0b4f8a';
 const STRIPE = '#f8fafc';
 const FIRST_VISIT_COLOUR = '#047857';
 const FOLLOW_UP_COLOUR = '#1d4ed8';
+const NEW_CALLER_COLOUR = '#b45309';
+
+/** The columns whose value is a tag, printed bold in its colour. */
+const TAGGED = new Set(['visitType', 'caller']);
 
 /** Each column's width in points, shared out by its relative weight. */
 const columnWidths = (document: ReportDocument, total: number): number[] => {
@@ -124,12 +128,15 @@ const drawTableHeader = (
   pdf.y = top + height;
 };
 
+const TAG_COLOURS: Readonly<Record<string, string>> = {
+  [FIRST_VISIT]: FIRST_VISIT_COLOUR,
+  [FOLLOW_UP]: FOLLOW_UP_COLOUR,
+  [KNOWN_CALLER]: FOLLOW_UP_COLOUR,
+  [NEW_CALLER]: NEW_CALLER_COLOUR,
+};
+
 const cellColour = (key: string, value: string): string =>
-  key === 'visitType' && value === FIRST_VISIT
-    ? FIRST_VISIT_COLOUR
-    : key === 'visitType' && value === FOLLOW_UP
-      ? FOLLOW_UP_COLOUR
-      : INK;
+  (TAGGED.has(key) ? TAG_COLOURS[value] : undefined) ?? INK;
 
 const drawRows = (pdf: PDFKit.PDFDocument, document: ReportDocument, widths: number[]): void => {
   const bottom = pdf.page.height - MARGIN - 16;
@@ -161,7 +168,7 @@ const drawRows = (pdf: PDFKit.PDFDocument, document: ReportDocument, widths: num
     document.columns.forEach((column, index) => {
       const width = widths[index] ?? 0;
       const value = row[column.key] ?? '';
-      const highlighted = column.key === 'visitType' && value !== '';
+      const highlighted = TAGGED.has(column.key) && value !== '';
       pdf
         .font(highlighted ? BOLD : FONT)
         .fontSize(BODY_SIZE)

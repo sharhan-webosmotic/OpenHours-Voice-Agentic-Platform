@@ -14,6 +14,7 @@ import { withOrganisationScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
 import { createObjectStorage, type StorageClient } from '../../storage/object-storage.js';
 import { record } from '../audit/audit.service.js';
+import { knownCallersOf } from '../calls/calls.service.js';
 import { organisationTimeZone } from '../appointments/appointments.repository.js';
 import { buildAppointments, buildCalls, buildPatients, type Built } from './reports.documents.js';
 import { formatClinicDay, formatDayTime } from './reports.format.js';
@@ -64,7 +65,10 @@ const build = async (
   }
 
   const calls = await repository.callsInWindow(db, organisationId, window);
-  return { ...buildCalls(calls.slice(0, REPORT_MAX_ROWS), timeZone), fetched: calls.length };
+  const kept = calls.slice(0, REPORT_MAX_ROWS);
+  // Whether each line was a patient's before its call, by the same rule Call History uses.
+  const registered = await knownCallersOf(db, organisationId, kept);
+  return { ...buildCalls(kept, registered, timeZone), fetched: calls.length };
 };
 
 const generate = async (
