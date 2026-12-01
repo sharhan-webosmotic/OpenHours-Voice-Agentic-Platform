@@ -254,35 +254,31 @@ describe('the call drawer', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('renders the review controls as present and inert', async () => {
+  it('offers no control the platform cannot honour', async () => {
     renderWith(<CallsPage />, signedIn());
     await openDetails();
 
     const dialog = await screen.findByRole('dialog');
 
-    /**
-     * A missing control is a visible difference from the prototype; a working-looking one is
-     * a lie. Disabled is neither, and it is the same arrangement as the header's search box.
-     */
-    for (const label of ['Mark as reviewed', 'Create follow-up']) {
-      const control = within(dialog).getByRole('button', { name: new RegExp(label) });
-      expect(control).toBeDisabled();
-      expect(control).toHaveAttribute('aria-disabled', 'true');
-    }
+    // Removed at the clinic's request (2026-12-01): they were disabled, marked "Soon".
+    expect(within(dialog).queryByRole('button', { name: /Mark as reviewed/ })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /Create follow-up/ })).toBeNull();
   });
 
-  it('links to the related appointment, and says so when there is none', async () => {
+  it('links to the related appointment from the overview', async () => {
     renderWith(<CallsPage />, signedIn());
     await openDetails();
 
+    const overview = within(await screen.findByRole('dialog')).getByRole('region', {
+      name: 'Overview',
+    });
+
     expect(
-      within(await screen.findByRole('dialog')).getByRole('link', {
-        name: 'View related appointment',
-      }),
+      within(overview).getByRole('link', { name: 'View related appointment' }),
     ).toBeInTheDocument();
   });
 
-  it('says when no appointment is linked rather than linking nowhere', async () => {
+  it('links nowhere when no appointment is linked', async () => {
     renderWith(
       <CallsPage />,
       signedIn({
@@ -299,10 +295,23 @@ describe('the call drawer', () => {
 
     const dialog = await screen.findByRole('dialog');
 
-    expect(within(dialog).getByText('No appointment is linked to this call.')).toBeInTheDocument();
     expect(
       within(dialog).queryByRole('link', { name: 'View related appointment' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('opens as a drawer, with the player in its fixed foot below the transcript', async () => {
+    renderWith(<CallsPage />, signedIn());
+    await openDetails();
+
+    const dialog = await screen.findByRole('dialog');
+    const play = within(dialog).getByRole('button', { name: 'Play recording' });
+    const transcript = within(dialog).getByText('Transcript');
+
+    // The player comes after the transcript in the document: the foot bar, not a card above it.
+    expect(
+      transcript.compareDocumentPosition(play) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('says a transcript is missing rather than showing an empty conversation', async () => {

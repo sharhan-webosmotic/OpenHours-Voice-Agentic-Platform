@@ -64,8 +64,7 @@ import {
  * The capture carries "AI call records and summaries are fictional", which was true of it and
  * is not true here: these rows are real calls. Its REVIEW column ("Needs review", "Reviewed")
  * has no field behind it, and a column that said the same thing on every row would be
- * decoration. The call detail carries the disabled "Mark as reviewed" control instead, which is
- * where somebody would look for it.
+ * decoration. A call has no review state yet, so nothing on this screen offers one.
  */
 
 const DIRECTION_OPTIONS = [
