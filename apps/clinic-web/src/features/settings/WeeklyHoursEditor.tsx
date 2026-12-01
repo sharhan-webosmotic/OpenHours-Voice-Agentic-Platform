@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Plus, X } from 'lucide-react';
 import { WEEKDAYS, type Weekday } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -9,16 +10,17 @@ import { cn } from '../../components/ui/cn';
  * A week of hours, edited one day at a time, from the availability reference.
  *
  * The day list on the left is the week at a glance, each with a switch that opens or closes
- * it; the panel on the right edits the selected day's hours and its break. The whole week is
- * saved together, because the API replaces a week whole: a day saved on its own would be a
- * request the server does not accept.
+ * it; the panel on the right edits the selected day's hours. The whole week is saved together,
+ * because the API replaces a week whole: a day saved on its own would be a request the server
+ * does not accept.
  *
- * ─── A DAY IS AT MOST TWO SEGMENTS ──────────────────────────────────────────────
+ * ─── A DAY IS A LIST OF TIME RANGES (2026-12-01) ────────────────────────────────
  *
- * Hours are stored as segments, and "starts, break starts, break ends, ends" is two segments
- * with the gap between them. A day stored with more than one gap cannot be shown in these
- * four fields without losing one, so it is shown read-only with a warning rather than
- * silently rewritten on the next save.
+ * Clinic timings are flexible: 10 to 12 and 1 to 3, or three sittings in a day. So a day is no
+ * longer "hours and a break" but its own ranges, each added with "Add hours" and removed on its
+ * own, up to the four the API accepts. They are stored as segments already, so nothing about the
+ * data changed: a day saved with a break was always two segments. The ranges are put in order
+ * when saved, and two that overlap or touch are refused here, as the API would refuse them.
  */
 
 export type Segment = { readonly opensAtMinute: number; readonly closesAtMinute: number };
@@ -27,15 +29,12 @@ export type WeekHours = readonly {
   readonly segments: readonly Segment[];
 }[];
 
-type DayDraft = {
-  readonly open: boolean;
-  readonly start: string;
-  readonly end: string;
-  readonly breakStart: string;
-  readonly breakEnd: string;
-  /** More than one break: shown, never rewritten here. */
-  readonly complex: boolean;
-};
+/** The most ranges in a day, as `dayHoursSchema` allows. */
+const MAX_RANGES = 4;
+
+type Range = { readonly key: number; readonly start: string; readonly end: string };
+
+type DayDraft = { readonly open: boolean; readonly ranges: readonly Range[] };
 
 export const DAY_NAMES: Record<Weekday, string> = {
   MONDAY: 'Monday',
@@ -58,54 +57,68 @@ const toMinutes = (value: string): number => {
   return (hours ?? 0) * 60 + (minutes ?? 0);
 };
 
-const toDraft = (segments: readonly Segment[]): DayDraft => {
-  const [first, second] = segments;
-  const last = segments.at(-1);
-
-  if (first === undefined || last === undefined) {
-    return {
-      open: false,
-      start: '09:00',
-      end: '17:00',
-      breakStart: '',
-      breakEnd: '',
-      complex: false,
-    };
-  }
-
-  return {
-    open: true,
-    start: toTime(first.opensAtMinute),
-    end: toTime(last.closesAtMinute),
-    breakStart: second === undefined ? '' : toTime(first.closesAtMinute),
-    breakEnd: second === undefined ? '' : toTime(second.opensAtMinute),
-    complex: segments.length > 2,
-  };
+/** "10 am", "1:30 pm": short, for the day list, on the 12-hour clock the clinic reads. */
+const shortTime = (value: string): string => {
+  const minutes = toMinutes(value);
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  const twelve = hour % 12 === 0 ? 12 : hour % 12;
+  return `${String(twelve)}${minute === 0 ? '' : `:${String(minute).padStart(2, '0')}`} ${hour < 12 ? 'am' : 'pm'}`;
 };
 
-const toSegments = (draft: DayDraft, original: readonly Segment[]): readonly Segment[] => {
+const DEFAULT_RANGE = { start: '09:00', end: '17:00' };
+
+const toDraft = (segments: readonly Segment[]): DayDraft =>
+  segments.length === 0
+    ? { open: false, ranges: [{ key: 0, ...DEFAULT_RANGE }] }
+    : {
+        open: true,
+        ranges: segments.map((segment, key) => ({
+          key,
+          start: toTime(segment.opensAtMinute),
+          end: toTime(segment.closesAtMinute),
+        })),
+      };
+
+const toSegments = (draft: DayDraft): readonly Segment[] =>
+  draft.open
+    ? draft.ranges
+        .map((range) => ({
+          opensAtMinute: toMinutes(range.start),
+          closesAtMinute: toMinutes(range.end),
+        }))
+        .sort((a, b) => a.opensAtMinute - b.opensAtMinute)
+    : [];
+
+/** What is wrong with a day's ranges, in a sentence, or undefined. */
+const rangeProblem = (draft: DayDraft, name: string): string | undefined => {
   if (!draft.open) {
-    return [];
+    return undefined;
   }
-  if (draft.complex) {
-    return original;
+  if (draft.ranges.some((range) => range.start === '' || range.end === '')) {
+    return `${name}: give every range a start and an end.`;
   }
-  return draft.breakStart !== '' && draft.breakEnd !== ''
-    ? [
-        { opensAtMinute: toMinutes(draft.start), closesAtMinute: toMinutes(draft.breakStart) },
-        { opensAtMinute: toMinutes(draft.breakEnd), closesAtMinute: toMinutes(draft.end) },
-      ]
-    : [{ opensAtMinute: toMinutes(draft.start), closesAtMinute: toMinutes(draft.end) }];
+  const segments = toSegments(draft);
+  if (segments.some((segment) => segment.closesAtMinute <= segment.opensAtMinute)) {
+    return `${name}: each range must end after it starts.`;
+  }
+  for (const [index, segment] of segments.entries()) {
+    const next = segments[index + 1];
+    if (next !== undefined && next.opensAtMinute <= segment.closesAtMinute) {
+      return `${name}: two ranges overlap or meet. Leave a gap between them, or join them into one.`;
+    }
+  }
+  return undefined;
 };
 
-/** `09:00 to 17:00`, or `Day off`. */
-export const daySummary = (segments: readonly Segment[]): string => {
-  const first = segments[0];
-  const last = segments.at(-1);
-  return first === undefined || last === undefined
-    ? 'Day off'
-    : `${toTime(first.opensAtMinute)} to ${toTime(last.closesAtMinute)}`;
-};
+/** `10 am to 12 pm, 1 pm to 3 pm`, or `Day off`. */
+const daySummary = (draft: DayDraft): string =>
+  draft.open
+    ? [...draft.ranges]
+        .sort((a, b) => toMinutes(a.start) - toMinutes(b.start))
+        .map((range) => `${shortTime(range.start)} to ${shortTime(range.end)}`)
+        .join(', ')
+    : 'Day off';
 
 const draftsFrom = (week: WeekHours): Record<Weekday, DayDraft> =>
   Object.fromEntries(
@@ -156,15 +169,20 @@ const TimeField = ({
   label,
   value,
   disabled,
+  hideLabel = false,
   onChange,
 }: {
   readonly label: string;
   readonly value: string;
   readonly disabled: boolean;
+  /** For a second or later range: the first row's "From" and "To" head the column. */
+  readonly hideLabel?: boolean;
   readonly onChange: (value: string) => void;
 }) => (
   <label className="flex flex-col gap-1.5">
-    <span className="font-semibold text-default text-xs">{label}</span>
+    <span className={cn('font-semibold text-default text-xs', hideLabel && 'sr-only')}>
+      {label}
+    </span>
     <input
       type="time"
       value={value}
@@ -206,25 +224,50 @@ export const WeeklyHoursEditor = ({
   const original = (weekday: Weekday) =>
     week.find((day) => day.weekday === weekday)?.segments ?? [];
   const toWeek = (): WeekHours =>
-    WEEKDAYS.map((weekday) => ({
-      weekday,
-      segments: toSegments(drafts[weekday], original(weekday)),
-    }));
+    WEEKDAYS.map((weekday) => ({ weekday, segments: toSegments(drafts[weekday]) }));
   // Compared through the same conversion, so a week that round-trips unchanged is not dirty.
   const baseline = WEEKDAYS.map((weekday) => ({
     weekday,
-    segments: toSegments(toDraft(original(weekday)), original(weekday)),
+    segments: toSegments(toDraft(original(weekday))),
   }));
   const dirty = JSON.stringify(toWeek()) !== JSON.stringify(baseline);
 
   const update = (weekday: Weekday, change: Partial<DayDraft>): void => {
     setSaved(false);
+    setProblem(undefined);
     setDrafts((current) => ({ ...current, [weekday]: { ...current[weekday], ...change } }));
+  };
+
+  const setRange = (key: number, change: Partial<Range>): void => {
+    update(selected, {
+      ranges: drafts[selected].ranges.map((range) =>
+        range.key === key ? { ...range, ...change } : range,
+      ),
+    });
   };
 
   const day = drafts[selected];
   const name = DAY_NAMES[selected];
-  const editable = canWrite && !day.complex;
+  const editable = canWrite;
+
+  /**
+   * A new range starts an hour after the day's last one ends, for an hour, so it rarely needs
+   * more than one change; at the end of the day it starts from the morning.
+   */
+  const addRange = (): void => {
+    const lastEnd = Math.max(0, ...day.ranges.map((range) => toMinutes(range.end)));
+    const opens = lastEnd + 60 <= 23 * 60 ? lastEnd + 60 : 9 * 60;
+    update(selected, {
+      ranges: [
+        ...day.ranges,
+        {
+          key: Math.max(-1, ...day.ranges.map((range) => range.key)) + 1,
+          start: toTime(opens),
+          end: toTime(Math.min(opens + 60, 23 * 60 + 59)),
+        },
+      ],
+    });
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -265,14 +308,12 @@ export const WeeklyHoursEditor = ({
                   />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="font-semibold text-default text-sm">{DAY_NAMES[weekday]}</span>
-                    <span className="text-muted text-xs tabular-nums">
-                      {draft.open ? `${draft.start} to ${draft.end}` : 'Day off'}
-                    </span>
+                    <span className="text-muted text-xs tabular-nums">{daySummary(draft)}</span>
                   </span>
                   <Switch
                     checked={draft.open}
                     label={`${DAY_NAMES[weekday]} open`}
-                    disabled={!canWrite || draft.complex}
+                    disabled={!canWrite}
                     onChange={(open) => {
                       update(weekday, { open });
                     }}
@@ -301,60 +342,64 @@ export const WeeklyHoursEditor = ({
             </Badge>
           </div>
 
-          {day.complex && (
-            <Alert kind="warning">
-              {name} has more than one break, which these fields cannot show. It is kept exactly as
-              it is when the week is saved.
-            </Alert>
-          )}
-
           {day.open ? (
-            <>
-              <div className="flex flex-col gap-3">
-                <span className="font-semibold text-default text-sm">Hours</span>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <TimeField
-                    label="Starts"
-                    value={day.start}
-                    disabled={!editable}
-                    onChange={(start) => {
-                      update(selected, { start });
-                    }}
-                  />
-                  <TimeField
-                    label="Ends"
-                    value={day.end}
-                    disabled={!editable}
-                    onChange={(end) => {
-                      update(selected, { end });
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-col gap-3 border-border-chrome border-t pt-4">
-                <span className="font-semibold text-default text-sm">
-                  Break time <span className="pl-1 font-normal text-subtle text-xs">Optional</span>
-                </span>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <TimeField
-                    label="Break starts"
-                    value={day.breakStart}
-                    disabled={!editable}
-                    onChange={(breakStart) => {
-                      update(selected, { breakStart });
-                    }}
-                  />
-                  <TimeField
-                    label="Break ends"
-                    value={day.breakEnd}
-                    disabled={!editable}
-                    onChange={(breakEnd) => {
-                      update(selected, { breakEnd });
-                    }}
-                  />
-                </div>
-              </div>
-            </>
+            <div className="flex flex-col gap-3">
+              <span className="font-semibold text-default text-sm">Hours</span>
+              <ol className="m-0 flex list-none flex-col gap-2.5 p-0" aria-label={`${name} hours`}>
+                {day.ranges.map((range, index) => (
+                  <li key={range.key} className="flex items-end gap-3">
+                    <div className="grid flex-1 grid-cols-2 gap-3">
+                      <TimeField
+                        label={index === 0 ? 'From' : `From (${String(index + 1)})`}
+                        value={range.start}
+                        disabled={!editable}
+                        hideLabel={index > 0}
+                        onChange={(start) => {
+                          setRange(range.key, { start });
+                        }}
+                      />
+                      <TimeField
+                        label={index === 0 ? 'To' : `To (${String(index + 1)})`}
+                        value={range.end}
+                        disabled={!editable}
+                        hideLabel={index > 0}
+                        onChange={(end) => {
+                          setRange(range.key, { end });
+                        }}
+                      />
+                    </div>
+                    {editable && day.ranges.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove hours ${String(index + 1)} on ${name}`}
+                        onClick={() => {
+                          update(selected, {
+                            ranges: day.ranges.filter((candidate) => candidate.key !== range.key),
+                          });
+                        }}
+                        className="grid size-10 shrink-0 place-items-center rounded-control text-muted hover:bg-danger-surface hover:text-danger"
+                      >
+                        <X size={16} aria-hidden="true" />
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ol>
+              {editable && day.ranges.length < MAX_RANGES && (
+                <button
+                  type="button"
+                  onClick={addRange}
+                  className="inline-flex h-9 w-fit items-center gap-1.5 rounded-full border border-accent/30 border-dashed bg-accent-surface/40 px-3.5 font-semibold text-accent text-xs hover:bg-accent-surface"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Add hours
+                </button>
+              )}
+              <p className="m-0 text-muted text-xs">
+                Add a range for each sitting, such as 10 am to 12 pm and 1 pm to 3 pm. Up to{' '}
+                {MAX_RANGES} a day.
+              </p>
+            </div>
           ) : (
             <p className="m-0 rounded-lg border border-border border-dashed bg-surface-sunken px-4 py-5 text-muted text-sm">
               {`${noun} is not available on ${name}. No appointment slots will be offered.`}
@@ -382,7 +427,13 @@ export const WeeklyHoursEditor = ({
             loading={saving}
             disabled={!dirty}
             onClick={() => {
-              setProblem(undefined);
+              const invalid = ORDER.map((weekday) =>
+                rangeProblem(drafts[weekday], DAY_NAMES[weekday]),
+              ).find((message) => message !== undefined);
+              setProblem(invalid);
+              if (invalid !== undefined) {
+                return;
+              }
               void onSave(toWeek()).then((message) => {
                 setProblem(message);
                 setSaved(message === undefined);

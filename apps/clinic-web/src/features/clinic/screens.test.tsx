@@ -233,6 +233,10 @@ describe('clinic settings', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.path).toContain('/booking-policy');
     expect(sent[0]?.body).toMatchObject({ minimumNoticeMinutes: 120 });
+    // No longer asked (2026-12-01), so cleared: nothing unseen spaces out the day or is read out.
+    expect(sent[0]?.body).toMatchObject({ defaultBufferMinutes: null, noShowPolicy: null });
+    expect(screen.queryByLabelText(/Gap after each appointment/)).toBeNull();
+    expect(screen.queryByLabelText('No-show policy')).toBeNull();
   });
 
   const openHours = async (stub = signedIn()) => {
@@ -262,8 +266,8 @@ describe('clinic settings', () => {
 
     // Monday is selected first, and the fixture opens it 09:00 to 17:00.
     expect(await screen.findByRole('heading', { name: 'Monday availability' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Starts')).toHaveValue('09:00');
-    expect(screen.getByLabelText('Ends')).toHaveValue('17:00');
+    expect(screen.getByLabelText('From')).toHaveValue('09:00');
+    expect(screen.getByLabelText('To')).toHaveValue('17:00');
     expect(screen.getByRole('switch', { name: 'Saturday open' })).toHaveAttribute(
       'aria-checked',
       'false',
@@ -290,29 +294,59 @@ describe('clinic settings', () => {
     expect(await screen.findByText('Weekly schedule saved.')).toBeInTheDocument();
   });
 
-  it('writes a break as two segments, on that day only', async () => {
+  it('takes as many sittings in a day as the clinic keeps, up to four (2026-12-01)', async () => {
     const stub = await openHours(withHoursSave());
 
-    await userEvent.type(await screen.findByLabelText('Break starts'), '13:00');
-    await userEvent.type(screen.getByLabelText('Break ends'), '14:00');
+    // Monday: 9 am to 1 pm, then 2 pm to 5 pm, then 6 pm to 8 pm.
+    const firstEnd = await screen.findByLabelText('To');
+    await userEvent.clear(firstEnd);
+    await userEvent.type(firstEnd, '13:00');
+    await userEvent.click(screen.getByRole('button', { name: 'Add hours' }));
+    await userEvent.clear(screen.getByLabelText('From (2)'));
+    await userEvent.type(screen.getByLabelText('From (2)'), '14:00');
+    await userEvent.clear(screen.getByLabelText('To (2)'));
+    await userEvent.type(screen.getByLabelText('To (2)'), '17:00');
+    await userEvent.click(screen.getByRole('button', { name: 'Add hours' }));
+    await userEvent.clear(screen.getByLabelText('From (3)'));
+    await userEvent.type(screen.getByLabelText('From (3)'), '18:00');
+    await userEvent.clear(screen.getByLabelText('To (3)'));
+    await userEvent.type(screen.getByLabelText('To (3)'), '20:00');
+    // The day list says it on the 12-hour clock.
+    expect(screen.getByText('9 am to 1 pm, 2 pm to 5 pm, 6 pm to 8 pm')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save weekly schedule' }));
 
     const days = await savedWeek(stub);
-    // D-013: a break IS the gap between two opening segments.
+    // D-013: each sitting is a segment, and the gaps between them are the breaks.
     expect(days.find((day) => day.weekday === 'MONDAY')?.segments).toEqual([
       { opensAtMinute: 540, closesAtMinute: 780 },
       { opensAtMinute: 840, closesAtMinute: 1020 },
+      { opensAtMinute: 1080, closesAtMinute: 1200 },
     ]);
-    // Each day is its own: Tuesday keeps its hours without a break.
+    // Each day is its own: Tuesday keeps its one range.
     expect(days.find((day) => day.weekday === 'TUESDAY')?.segments).toEqual([
       { opensAtMinute: 540, closesAtMinute: 1020 },
     ]);
   });
 
+  it('refuses two sittings that overlap, and removes one on request', async () => {
+    const stub = await openHours(withHoursSave());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add hours' }));
+    await userEvent.clear(screen.getByLabelText('From (2)'));
+    await userEvent.type(screen.getByLabelText('From (2)'), '16:00');
+    await userEvent.click(screen.getByRole('button', { name: 'Save weekly schedule' }));
+
+    expect(await screen.findByText(/Monday: two ranges overlap or meet/)).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.method === 'PUT')).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove hours 2 on Monday' }));
+    expect(screen.queryByLabelText('From (2)')).toBeNull();
+  });
+
   it('refuses hours the API would refuse, before sending anything', async () => {
     const stub = await openHours(withHoursSave());
 
-    const ends = await screen.findByLabelText('Ends');
+    const ends = await screen.findByLabelText('To');
     await userEvent.clear(ends);
     await userEvent.type(ends, '08:00');
     await userEvent.click(screen.getByRole('button', { name: 'Save weekly schedule' }));
@@ -324,8 +358,9 @@ describe('clinic settings', () => {
   it('shows the hours to a role that may not change them, with nothing to press', async () => {
     await openHours(signedIn(baseRoutes, 'STAFF'));
 
-    expect(await screen.findByLabelText('Starts')).toBeDisabled();
+    expect(await screen.findByLabelText('From')).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Monday open' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Add hours' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save weekly schedule' })).not.toBeInTheDocument();
   });
 
@@ -356,8 +391,9 @@ describe('clinic settings', () => {
       renderWith(<SettingsPage />, stub, ['/settings?section=doctors']);
 
       // The doctor's Monday, 10:00 to 16:00 with a break, not the clinic's 09:00 to 17:00.
-      expect(await screen.findByLabelText('Starts')).toHaveValue('10:00');
-      expect(screen.getByLabelText('Break starts')).toHaveValue('12:30');
+      expect(await screen.findByLabelText('From')).toHaveValue('10:00');
+      expect(screen.getByLabelText('To')).toHaveValue('12:30');
+      expect(screen.getByLabelText('From (2)')).toHaveValue('13:30');
       expect(screen.getByLabelText('Doctor')).toHaveValue(DOCTOR_ID);
 
       await userEvent.click(screen.getByRole('switch', { name: 'Tuesday open' }));
@@ -378,7 +414,7 @@ describe('clinic settings', () => {
     it('lets a role that may not change it read it', async () => {
       renderWith(<SettingsPage />, signedIn(routes, 'STAFF'), ['/settings?section=doctors']);
 
-      expect(await screen.findByLabelText('Starts')).toBeDisabled();
+      expect(await screen.findByLabelText('From')).toBeDisabled();
       expect(
         screen.queryByRole('button', { name: 'Save weekly schedule' }),
       ).not.toBeInTheDocument();
