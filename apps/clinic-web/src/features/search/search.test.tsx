@@ -101,6 +101,48 @@ describe('the top bar search', () => {
   });
 });
 
+describe('the search on screens below 1280 pixels', () => {
+  it('opens from the search button with the field focused, and closes again', async () => {
+    renderWith(<AppRoutes />, signedIn(), ['/patients']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Open search' }));
+
+    expect(await searchBox()).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Open search' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close search' }));
+
+    expect(screen.getByRole('button', { name: 'Open search' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close search' })).not.toBeInTheDocument();
+  });
+
+  it('closes the list on the first Escape and the search on the second', async () => {
+    renderWith(<AppRoutes />, signedIn(), ['/patients']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Open search' }));
+    await userEvent.type(await searchBox(), 'Test');
+    expect(await screen.findByRole('listbox', { name: 'Search results' })).toBeInTheDocument();
+
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox', { name: 'Search results' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close search' })).toBeInTheDocument();
+
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Open search' })).toBeInTheDocument();
+    expect(await searchBox()).toHaveValue('');
+  });
+
+  it('opens with Ctrl+K as well', async () => {
+    renderWith(<AppRoutes />, signedIn(), ['/patients']);
+    await screen.findByRole('button', { name: 'Open search' });
+
+    await userEvent.keyboard('{Control>}k{/Control}');
+
+    expect(await screen.findByRole('button', { name: 'Close search' })).toBeInTheDocument();
+    expect(await searchBox()).toHaveFocus();
+  });
+});
+
 describe('opening a record by its address', () => {
   it('opens an appointment from ?open=', async () => {
     const stub = signedIn();

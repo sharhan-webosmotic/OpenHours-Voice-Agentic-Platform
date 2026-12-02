@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import {
   Activity,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Plus,
   BarChart3,
   BellRing,
@@ -10,6 +12,7 @@ import {
   CalendarDays,
   ClipboardList,
   LayoutDashboard,
+  Menu,
   PhoneCall,
   Settings,
   ShieldCheck,
@@ -19,7 +22,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { isUserRole, type Role, type UserRole } from '@clinicai/shared';
-import { Logo } from '../components/ui/Logo';
+import { Logo, LogoMark } from '../components/ui/Logo';
 import { cn } from '../components/ui/cn';
 import { BookingProvider, useBooking } from '../features/appointments/BookingProvider';
 import { GlobalSearch } from '../features/search/GlobalSearch';
@@ -101,10 +104,41 @@ const NewAppointmentButton = () => {
       onClick={() => {
         openBooking();
       }}
-      className="flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
+      className="flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-accent font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong max-sm:w-10 sm:pr-4 sm:pl-3"
     >
       <Plus size={18} aria-hidden="true" />
-      New Appointment
+      <span className="max-sm:sr-only">New Appointment</span>
+    </button>
+  );
+};
+
+const SIDEBAR_ID = 'app-sidebar';
+
+const SidebarToggle = ({
+  collapsed,
+  onToggle,
+  className,
+}: {
+  readonly collapsed: boolean;
+  readonly onToggle: () => void;
+  readonly className?: string | undefined;
+}) => {
+  const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  const Glyph = collapsed ? ChevronRight : ChevronLeft;
+
+  return (
+    <button
+      type="button"
+      aria-controls={SIDEBAR_ID}
+      aria-expanded={!collapsed}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+      className={cn('group grid size-10 shrink-0 place-items-center rounded-full', className)}
+    >
+      <span className="grid size-7 place-items-center rounded-full border border-border-strong bg-surface text-muted shadow-control transition-colors group-hover:text-default">
+        <Glyph size={14} strokeWidth={2.25} aria-hidden="true" />
+      </span>
     </button>
   );
 };
@@ -134,6 +168,32 @@ export const AppShell = ({
   const visible = visibleNavigation(items, role);
   // The sidebar is the design's six; `visible` still names every page, for the page title.
   const menu = visible.filter((item) => item.inMenu !== false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const rail = collapsed && !drawerOpen;
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  const closeDrawer = useCallback(() => {
+    setDrawerOpen(false);
+    menuButton.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!drawerOpen) {
+      return undefined;
+    }
+    closeButton.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeDrawer();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [drawerOpen, closeDrawer]);
 
   return (
     /**
@@ -148,31 +208,109 @@ export const AppShell = ({
      * booking opens it over the current screen rather than on the appointments page.
      */
     <BookingProvider>
-      <div className="grid min-h-screen grid-cols-[252px_minmax(0,1fr)] bg-background">
+      <div
+        className={cn(
+          'grid min-h-screen bg-background lg:transition-[grid-template-columns] lg:duration-200',
+          collapsed ? 'lg:grid-cols-[76px_minmax(0,1fr)]' : 'lg:grid-cols-[252px_minmax(0,1fr)]',
+        )}
+      >
+        {drawerOpen && (
+          <button
+            type="button"
+            aria-label="Close the menu"
+            tabIndex={-1}
+            onClick={closeDrawer}
+            className="fixed inset-0 z-40 cursor-default bg-scrim backdrop-blur-[3px] lg:hidden"
+          />
+        )}
+
         {/*
          * The column stretches with the page (so its white and its edge run the full height
          * of a long page) and the panel inside it sticks to the window.
          */}
-        <div className="border-r border-border-chrome bg-surface">
-          <aside className="sticky top-0 flex h-screen flex-col px-4 pb-4">
-            <div className="flex h-[76px] shrink-0 items-center px-2">
-              <Logo subtitle={subtitle} />
+        <div
+          className={cn(
+            'overflow-hidden border-r border-border-chrome bg-surface',
+            'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:w-[272px] max-lg:max-w-[85vw] max-lg:shadow-modal',
+            drawerOpen
+              ? 'max-lg:visible max-lg:translate-x-0 max-lg:[transition:transform_200ms,visibility_0s]'
+              : 'max-lg:invisible max-lg:-translate-x-full max-lg:[transition:transform_200ms,visibility_0s_200ms]',
+          )}
+        >
+          <aside
+            id={SIDEBAR_ID}
+            className="sticky top-0 flex h-screen flex-col overflow-y-auto px-4 pb-4"
+          >
+            <div
+              className={cn(
+                'flex h-[76px] shrink-0 items-center',
+                rail ? 'justify-center' : 'justify-between pl-2',
+              )}
+            >
+              {rail ? <LogoMark /> : <Logo subtitle={subtitle} />}
+              {!rail && (
+                <SidebarToggle
+                  collapsed={false}
+                  className="max-lg:hidden"
+                  onToggle={() => {
+                    setCollapsed(true);
+                  }}
+                />
+              )}
+              {drawerOpen && (
+                <button
+                  ref={closeButton}
+                  type="button"
+                  aria-label="Close menu"
+                  onClick={closeDrawer}
+                  className="group grid size-10 shrink-0 place-items-center rounded-full lg:hidden"
+                >
+                  <span className="grid size-7 place-items-center rounded-full border border-border-strong bg-surface text-muted shadow-control transition-colors group-hover:text-default">
+                    <X size={14} strokeWidth={2.25} aria-hidden="true" />
+                  </span>
+                </button>
+              )}
             </div>
+
+            {rail && (
+              <div className="flex justify-center pb-2">
+                <SidebarToggle
+                  collapsed={collapsed}
+                  onToggle={() => {
+                    setCollapsed(false);
+                  }}
+                />
+              </div>
+            )}
 
             {/* `aria-label` because there are two navigation landmarks on some pages. */}
             <nav aria-label="Main" className="flex flex-col gap-5 pt-2">
-              {groupsOf(menu).map((group) => (
+              {groupsOf(menu).map((group, index) => (
                 <div key={group.label} className="flex flex-col gap-1">
-                  <span className="px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
-                    {group.label}
-                  </span>
+                  {rail ? (
+                    index > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="mx-2 mb-1 border-border-chrome border-t"
+                      />
+                    )
+                  ) : (
+                    <span className="whitespace-nowrap px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
+                      {group.label}
+                    </span>
+                  )}
                   {group.items.map((item) => (
                     <NavLink
                       key={item.path}
                       to={item.path}
+                      title={rail ? item.label : undefined}
+                      onClick={() => {
+                        setDrawerOpen(false);
+                      }}
                       className={({ isActive }) =>
                         cn(
-                          'flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
+                          'flex h-10 items-center gap-3 rounded-xl text-sm transition-colors',
+                          rail ? 'justify-center' : 'px-3',
                           isActive
                             ? 'bg-accent font-semibold text-inverse shadow-accent'
                             : 'font-medium text-muted hover:bg-surface-muted hover:text-default',
@@ -180,7 +318,7 @@ export const AppShell = ({
                       }
                     >
                       <Icon name={item.icon} />
-                      <span>{item.label}</span>
+                      <span className={rail ? 'sr-only' : 'whitespace-nowrap'}>{item.label}</span>
                     </NavLink>
                   ))}
                 </div>
@@ -189,12 +327,28 @@ export const AppShell = ({
 
             <div className="flex-1" />
 
-            <TodayStamp />
+            <TodayStamp compact={rail} />
           </aside>
         </div>
 
         <div className="flex min-w-0 flex-col">
-          <header className="sticky top-0 z-30 flex h-[76px] items-center gap-3 bg-background/85 px-8 backdrop-blur-md">
+          <header className="sticky top-0 z-30 flex h-16 items-center gap-2 sm:h-[76px] bg-background/85 px-4 backdrop-blur-md sm:gap-3 sm:px-6 lg:px-8">
+            <button
+              ref={menuButton}
+              type="button"
+              aria-label="Open menu"
+              aria-controls={SIDEBAR_ID}
+              aria-expanded={drawerOpen}
+              onClick={() => {
+                setDrawerOpen(true);
+              }}
+              className="group -ml-1 grid size-10 shrink-0 place-items-center rounded-full lg:hidden"
+            >
+              <span className="grid size-9 place-items-center rounded-full border border-border-strong bg-surface text-muted shadow-control transition-colors group-hover:text-default">
+                <Menu size={18} aria-hidden="true" />
+              </span>
+            </button>
+
             <PageTitle items={visible} />
 
             <div className="flex-1" />
@@ -206,7 +360,7 @@ export const AppShell = ({
             <PersonMenu role={role} personName={personName} onSignOut={onSignOut} />
           </header>
 
-          <main className="min-w-0 flex-1 px-8 pt-2 pb-10">
+          <main className="min-w-0 flex-1 px-4 pt-2 pb-10 sm:px-6 lg:px-8">
             <Outlet />
           </main>
         </div>
@@ -243,10 +397,27 @@ const groupsOf = (
  * applications wait on it. Everything that MATTERS clinically, every appointment time, every
  * agenda boundary, is rendered in the clinic's zone by `lib/clinicTime`. This is a greeting.
  */
-const TodayStamp = () => {
+const TodayStamp = ({ compact }: { readonly compact: boolean }) => {
   const today = new Date();
   const part = (options: Intl.DateTimeFormatOptions): string =>
     new Intl.DateTimeFormat('en-IN', options).format(today);
+
+  if (compact) {
+    return (
+      <time
+        dateTime={today.toISOString().slice(0, 10)}
+        title={part({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+        className="mx-auto flex size-11 shrink-0 flex-col items-center justify-center rounded-xl bg-surface shadow-control"
+      >
+        <span className="font-bold text-[0.625rem] text-accent uppercase leading-none">
+          {part({ month: 'short' })}
+        </span>
+        <span className="font-bold text-default text-md leading-tight">
+          {part({ day: 'numeric' })}
+        </span>
+      </time>
+    );
+  }
 
   return (
     <div className="flex items-center gap-3 rounded-2xl bg-surface-muted p-3">
@@ -303,7 +474,7 @@ const PersonMenu = ({
         onClick={() => {
           setOpen((previous) => !previous);
         }}
-        className="flex h-11 shrink-0 items-center gap-2.5 rounded-full border border-border-chrome bg-surface py-1 pr-3 pl-1 text-left shadow-control hover:border-border-strong"
+        className="flex h-11 shrink-0 items-center gap-2.5 rounded-full border border-border-chrome bg-surface py-1 pr-1 pl-1 text-left shadow-control hover:border-border-strong sm:pr-3"
       >
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-contrast font-bold text-accent text-xs">
           {initialsOf(personName ?? label)}
@@ -314,7 +485,7 @@ const PersonMenu = ({
             {personName === undefined ? 'Signed in' : label}
           </span>
         </span>
-        <ChevronDown size={16} aria-hidden="true" className="text-muted" />
+        <ChevronDown size={16} aria-hidden="true" className="text-muted max-sm:hidden" />
       </button>
 
       {open && (
@@ -432,16 +603,20 @@ const PageTitle = ({ items }: { readonly items: readonly NavItem[] }) => {
    */
   if (active === undefined || active.path === '/dashboard') {
     return (
-      <p className="m-0 flex flex-col leading-tight">
-        <span className="font-bold text-default text-xl tracking-[-0.4px]">Dashboard</span>
-        <span className="text-muted text-xs">Everything happening at the clinic today</span>
+      <p className="m-0 flex min-w-0 flex-col leading-tight">
+        <span className="truncate font-bold text-default text-lg tracking-[-0.4px] sm:text-xl">
+          Dashboard
+        </span>
+        <span className="truncate text-muted text-xs">
+          Everything happening at the clinic today
+        </span>
       </p>
     );
   }
 
   return (
     <div className="flex min-w-0 flex-col leading-tight">
-      <h1 className="m-0 truncate font-bold text-default text-xl tracking-[-0.4px]">
+      <h1 className="m-0 truncate font-bold text-default text-lg tracking-[-0.4px] sm:text-xl">
         {active.label}
       </h1>
       <span className="truncate text-muted text-xs">{SUBTITLES[active.path] ?? 'ClinicAI'}</span>
