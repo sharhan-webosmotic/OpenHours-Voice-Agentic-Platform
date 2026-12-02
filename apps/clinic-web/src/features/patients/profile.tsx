@@ -248,15 +248,26 @@ const Marker = ({ item }: { readonly item: HistoryItem }) => {
 const WhenColumn = ({
   startAt,
   timeZone,
+  inline = false,
 }: {
   readonly startAt: string;
   readonly timeZone: string;
+  /** On one line inside the visit's card, for a phone, where the column has no room. */
+  readonly inline?: boolean;
 }) => {
   const part = (options: Intl.DateTimeFormatOptions): string =>
     new Intl.DateTimeFormat('en-GB', { timeZone, ...options }).format(new Date(startAt));
 
+  if (inline) {
+    return (
+      <span aria-hidden="true" className="text-muted text-xs tabular-nums sm:hidden">
+        {`${part({ day: 'numeric', month: 'short' })} · ${part({ weekday: 'short' })} · ${formatTime(startAt, timeZone)}`}
+      </span>
+    );
+  }
+
   return (
-    <span className="flex flex-col items-end whitespace-nowrap text-right leading-tight">
+    <span className="flex flex-col items-end whitespace-nowrap text-right leading-tight max-sm:sr-only">
       <span className="font-semibold text-default text-sm tabular-nums">
         {part({ day: 'numeric', month: 'short' })}
       </span>
@@ -283,7 +294,7 @@ const TimelineEntry = ({
   const missed = MISSED.has(item.status);
 
   return (
-    <li className="grid grid-cols-[72px_20px_minmax(0,1fr)] items-center gap-x-4 pb-3 last:pb-0">
+    <li className="grid grid-cols-[72px_20px_minmax(0,1fr)] items-center gap-x-4 pb-3 last:pb-0 max-sm:grid-cols-[20px_minmax(0,1fr)] max-sm:gap-x-3">
       <WhenColumn startAt={item.startAt} timeZone={timeZone} />
 
       <span className="relative z-10 flex justify-center">
@@ -292,13 +303,14 @@ const TimelineEntry = ({
 
       <div
         className={cn(
-          'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-2.5 transition-colors',
+          'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-2.5 transition-colors max-sm:px-3',
           missed
             ? 'border-border-chrome border-dashed bg-surface'
             : 'border-border-chrome bg-surface hover:border-accent/40 hover:bg-accent-surface/30',
         )}
       >
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 max-sm:basis-full">
+          <WhenColumn startAt={item.startAt} timeZone={timeZone} inline />
           <strong
             className={cn(
               'truncate font-semibold text-sm',
@@ -378,11 +390,11 @@ export const PatientTimeline = ({
         {/* The line itself, behind the markers, centred on their column. */}
         <span
           aria-hidden="true"
-          className="absolute top-3 bottom-3 left-[97px] w-0.5 rounded-full bg-border-chrome"
+          className="absolute top-3 bottom-3 left-[97px] w-0.5 max-sm:left-[9px] rounded-full bg-border-chrome"
         />
         {byMonth(patient.appointments, timeZone).map((group) => (
           <section key={group.month} aria-label={group.month} className="relative">
-            <h4 className="m-0 mb-3 ml-[84px] inline-flex rounded-full border border-border-chrome bg-surface px-3 py-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
+            <h4 className="m-0 mb-3 ml-[84px] inline-flex max-sm:ml-0 rounded-full border border-border-chrome bg-surface px-3 py-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
               {group.month}
             </h4>
             <ol className="m-0 mb-4 list-none p-0">
