@@ -69,7 +69,7 @@ describe('the specific denials that shape the product', () => {
     /**
      * The case that forced the landing route to be computed. `analytics` is `none` for
      * STAFF, and both Dashboard and Reports read it, so a staff member has neither. A
-     * hardcoded redirect to /overview would have put every staff member on the no-access
+     * hardcoded redirect to /dashboard would have put every staff member on the no-access
      * page at every sign-in.
      */
     expect(visible).not.toContain('Dashboard');
@@ -104,8 +104,8 @@ describe('landingPath', () => {
   });
 
   it('does not send STAFF to the overview they cannot read', () => {
-    expect(landingPath(CLINIC_NAV, 'STAFF')).not.toBe('/overview');
-    expect(landingPath(CLINIC_NAV, 'CLINIC_OWNER')).toBe('/overview');
+    expect(landingPath(CLINIC_NAV, 'STAFF')).not.toBe('/dashboard');
+    expect(landingPath(CLINIC_NAV, 'CLINIC_OWNER')).toBe('/dashboard');
   });
 
   /**

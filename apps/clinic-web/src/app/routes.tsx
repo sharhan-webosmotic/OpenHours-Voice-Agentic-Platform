@@ -121,7 +121,7 @@ const ReportsPage = page(async () => ({
  * ends up with an item that navigates nowhere.
  */
 const ELEMENTS: Record<(typeof CLINIC_NAV)[number]['path'], ReactElement> = {
-  '/overview': <OverviewPage />,
+  '/dashboard': <OverviewPage />,
   '/appointments': <AppointmentsPage />,
   '/patients': <PatientsPage />,
   '/staff': <StaffPage />,
@@ -163,7 +163,7 @@ const Shell = () => {
 /**
  * Sends a signed-in user to the first page their role actually reaches.
  *
- * NOT A CONSTANT `/overview`, and that is not a nicety. Overview reads `analytics`, which
+ * NOT A CONSTANT `/dashboard`, and that is not a nicety. Overview reads `analytics`, which
  * the matrix denies to STAFF, so a fixed redirect would drop every staff member on a page
  * they may not read, at every single sign-in, and the only thing they would ever see is the
  * no-access screen. A role that reaches nothing in this application gets the explanation

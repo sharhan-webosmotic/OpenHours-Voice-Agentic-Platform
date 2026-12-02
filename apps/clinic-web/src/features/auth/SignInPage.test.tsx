@@ -144,7 +144,7 @@ describe('where it goes next', () => {
 describe('the session ending on its own', () => {
   it('is reported once, neutrally, and not as an error', async () => {
     const stub = stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true });
-    renderWith(<AppRoutes />, stub, ['/overview']);
+    renderWith(<AppRoutes />, stub, ['/dashboard']);
 
     await screen.findByRole('heading', { name: 'Dashboard' });
 

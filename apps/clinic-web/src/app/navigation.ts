@@ -21,7 +21,7 @@ import {
  *
  * THE LANDING ROUTE IS COMPUTED, NOT CONSTANT, and that is not a detail. `analytics` is
  * denied to STAFF, so Overview and Reports do not exist for a staff member: a hardcoded
- * redirect to `/overview` would drop every staff member on a page they may not read, on
+ * redirect to `/dashboard` would drop every staff member on a page they may not read, on
  * every sign-in. `landingPath` returns the first item their role actually reaches.
  */
 
@@ -55,7 +55,7 @@ export type NavItem = {
  */
 export const CLINIC_NAV = [
   {
-    path: '/overview',
+    path: '/dashboard',
     label: 'Dashboard',
     resource: 'analytics',
     action: 'read',
