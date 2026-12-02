@@ -88,6 +88,10 @@ export type ServiceView = {
   readonly durationMinutes: number;
   readonly priceMinor: number | null;
   readonly active: boolean;
+  /** Whether it can be booked, at the desk or by the voice agent (D-031). */
+  readonly bookable: boolean;
+  /** The price is decided at the visit, so `priceMinor` is null (D-031). */
+  readonly priceAtVisit: boolean;
 };
 
 export type DoctorView = {

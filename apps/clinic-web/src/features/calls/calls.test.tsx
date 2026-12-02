@@ -62,7 +62,9 @@ describe('the call list', () => {
       <CallsPage />,
       signedIn({
         ...baseRoutes,
-        'GET /api/v1/calls': { body: { items: [{ ...call, patient: null }], nextCursor: null } },
+        'GET /api/v1/calls': {
+          body: { items: [{ ...call, patient: null }], nextCursor: null, total: 1 },
+        },
       }),
     );
 
@@ -100,7 +102,7 @@ describe('the call list', () => {
   it('distinguishes a clinic with no calls from filters that matched nothing', async () => {
     const stub = signedIn({
       ...baseRoutes,
-      'GET /api/v1/calls': { body: { items: [], nextCursor: null } },
+      'GET /api/v1/calls': { body: { items: [], nextCursor: null, total: 0 } },
     });
 
     renderWith(<CallsPage />, stub);
@@ -130,18 +132,18 @@ describe('the call drawer', () => {
     expect(within(dialog).getAllByText('Caller')).not.toHaveLength(0);
   });
 
-  it('claims no summary, because nothing generates one', async () => {
+  it('invents no summary when none came back for the call', async () => {
     renderWith(<CallsPage />, signedIn());
     await openDetails();
 
     const dialog = await screen.findByRole('dialog');
 
     /**
-     * The prototype's drawer leads with a generated "Conversation summary". A summary of a
-     * clinical conversation invented by this screen would be read as the clinic's own record
-     * of the call, so the card keeps its place and says what exists instead.
+     * A summary of a clinical conversation invented by this screen would be read as the
+     * clinic's own record of the call. Only Sarvam's own, from the agent's output variable, is
+     * shown (2026-11-30); without one, the card says so.
      */
-    expect(within(dialog).getByText(/No summary is generated/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/No summary came back for this call/)).toBeInTheDocument();
   });
 
   it('plays a recording only when asked, and says the play is logged', async () => {
@@ -187,7 +189,7 @@ describe('the call drawer', () => {
       signedIn({
         ...baseRoutes,
         'GET /api/v1/calls': {
-          body: { items: [{ ...call, hasRecording: false }], nextCursor: null },
+          body: { items: [{ ...call, hasRecording: false }], nextCursor: null, total: 1 },
         },
       }),
     );
@@ -218,7 +220,9 @@ describe('the call drawer', () => {
       <CallsPage />,
       signedIn({
         ...baseRoutes,
-        'GET /api/v1/calls': { body: { items: [{ ...call, ...overrides }], nextCursor: null } },
+        'GET /api/v1/calls': {
+          body: { items: [{ ...call, ...overrides }], nextCursor: null, total: 1 },
+        },
       }),
     );
     await openDetails();
@@ -250,41 +254,37 @@ describe('the call drawer', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('renders the review controls as present and inert', async () => {
+  it('offers no control the platform cannot honour', async () => {
     renderWith(<CallsPage />, signedIn());
     await openDetails();
 
     const dialog = await screen.findByRole('dialog');
 
-    /**
-     * A missing control is a visible difference from the prototype; a working-looking one is
-     * a lie. Disabled is neither, and it is the same arrangement as the header's search box.
-     */
-    for (const label of ['Mark as reviewed', 'Create follow-up']) {
-      const control = within(dialog).getByRole('button', { name: new RegExp(label) });
-      expect(control).toBeDisabled();
-      expect(control).toHaveAttribute('aria-disabled', 'true');
-    }
+    // Removed at the clinic's request (2026-12-01): they were disabled, marked "Soon".
+    expect(within(dialog).queryByRole('button', { name: /Mark as reviewed/ })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /Create follow-up/ })).toBeNull();
   });
 
-  it('links to the related appointment, and says so when there is none', async () => {
+  it('links to the related appointment from the overview', async () => {
     renderWith(<CallsPage />, signedIn());
     await openDetails();
 
+    const overview = within(await screen.findByRole('dialog')).getByRole('region', {
+      name: 'Overview',
+    });
+
     expect(
-      within(await screen.findByRole('dialog')).getByRole('link', {
-        name: 'View related appointment',
-      }),
+      within(overview).getByRole('link', { name: 'View related appointment' }),
     ).toBeInTheDocument();
   });
 
-  it('says when no appointment is linked rather than linking nowhere', async () => {
+  it('links nowhere when no appointment is linked', async () => {
     renderWith(
       <CallsPage />,
       signedIn({
         ...baseRoutes,
         'GET /api/v1/calls': {
-          body: { items: [{ ...call, appointmentId: null }], nextCursor: null },
+          body: { items: [{ ...call, appointmentId: null }], nextCursor: null, total: 1 },
         },
         [`GET /api/v1/calls/${CALL_ID}`]: {
           body: { ...callDetail, call: { ...call, appointmentId: null } },
@@ -295,10 +295,23 @@ describe('the call drawer', () => {
 
     const dialog = await screen.findByRole('dialog');
 
-    expect(within(dialog).getByText('No appointment is linked to this call.')).toBeInTheDocument();
     expect(
       within(dialog).queryByRole('link', { name: 'View related appointment' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('opens as a drawer, with the player in its fixed foot below the transcript', async () => {
+    renderWith(<CallsPage />, signedIn());
+    await openDetails();
+
+    const dialog = await screen.findByRole('dialog');
+    const play = within(dialog).getByRole('button', { name: 'Play recording' });
+    const transcript = within(dialog).getByText('Transcript');
+
+    // The player comes after the transcript in the document: the foot bar, not a card above it.
+    expect(
+      transcript.compareDocumentPosition(play) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('says a transcript is missing rather than showing an empty conversation', async () => {
@@ -364,27 +377,187 @@ describe('the voice agent dashboard', () => {
     expect(screen.getByText(/still needs the tool secret/)).toBeInTheDocument();
   });
 
-  it('shows a live agent with its number and versions', async () => {
+  it('shows the agent number beside its state, in the log heading', async () => {
     renderWith(<CallsPage />, signedIn(mapped));
 
     expect(await screen.findByText('Live')).toBeInTheDocument();
     expect(screen.getByText('+91 80000 12345')).toBeInTheDocument();
-    expect(screen.getByText('Sarvam app version').nextSibling).toHaveTextContent('3');
   });
 
-  it('works out the booking rate from the same counts the overview shows', async () => {
-    renderWith(<CallsPage />, signedIn(mapped));
-
-    // 3 bookings from 6 answered calls.
-    expect(await screen.findByText('50%')).toBeInTheDocument();
-  });
-
-  it('does not ask for analytics on behalf of a role that may not read them', async () => {
-    const stub = signedIn(mapped, 'STAFF');
+  it('no longer carries the dashboard cards, nor asks for the counts behind them', async () => {
+    const stub = signedIn(mapped);
     renderWith(<CallsPage />, stub);
 
     expect(await screen.findByText('Call log')).toBeInTheDocument();
     expect(screen.queryByText('Booking rate')).not.toBeInTheDocument();
+    expect(screen.queryByText('Prompt version')).not.toBeInTheDocument();
     expect(stub.calls.requests.some((request) => request.path.includes('/analytics/'))).toBe(false);
+  });
+});
+
+describe('the number of calls (2026-12-01)', () => {
+  it('shows every call the server counted, not the rows on this page', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/calls': { body: { items: [call], nextCursor: 'next', total: 20 } },
+      }),
+    );
+
+    expect(await screen.findByText('20 calls')).toBeInTheDocument();
+  });
+
+  it('says the count is of matches while a filter narrows the log', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/calls': { body: { items: [call], nextCursor: null, total: 1 } },
+      }),
+    );
+
+    await userEvent.selectOptions(await screen.findByLabelText('Call type'), 'INBOUND');
+
+    expect(await screen.findByText('1 call matches')).toBeInTheDocument();
+  });
+});
+
+describe('the call list a card opens (2026-11-27)', () => {
+  it('starts on the day and the status the link names', async () => {
+    const stub = signedIn();
+    renderWith(<CallsPage />, stub, ['/calls?day=2026-11-02&direction=INBOUND&status=MISSED']);
+
+    await waitFor(() => {
+      const asked = stub.calls.requests.find((request) =>
+        request.path.startsWith('/api/v1/calls?'),
+      );
+      expect(asked?.path).toContain('from=2026-11-02');
+      expect(asked?.path).toContain('direction=INBOUND');
+      expect(asked?.path).toContain('status=MISSED');
+    });
+  });
+
+  it('ignores a link value that names nothing real', async () => {
+    const stub = signedIn();
+    renderWith(<CallsPage />, stub, ['/calls?day=yesterday&status=LOST']);
+
+    await waitFor(() => {
+      const asked = stub.calls.requests.find((request) =>
+        request.path.startsWith('/api/v1/calls?'),
+      );
+      expect(asked).toBeDefined();
+      expect(asked?.path).not.toContain('status=');
+      expect(asked?.path).not.toContain('from=');
+    });
+  });
+});
+
+describe('what the agent pulled out of a call (2026-11-30)', () => {
+  it('shows the summary, and says the AI receptionist wrote it', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/calls': {
+          body: {
+            items: [{ ...call, summary: 'Caller booked an ECG for Tuesday.' }],
+            nextCursor: null,
+            total: 1,
+          },
+        },
+      }),
+    );
+
+    await openDetails();
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText('Caller booked an ECG for Tuesday.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Written by the AI receptionist/)).toBeInTheDocument();
+  });
+
+  it('names a caller with no record by the name they gave, and says where it came from', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/calls': {
+          body: {
+            items: [{ ...call, patient: null, callerName: 'Test Spoken' }],
+            nextCursor: null,
+            total: 1,
+          },
+        },
+      }),
+    );
+
+    const row = await screen.findByRole('row', { name: /Test Spoken/ });
+    expect(within(row).getByText(/name said on the call/)).toBeInTheDocument();
+  });
+});
+
+describe('the call table row (2026-12-01)', () => {
+  const withCalls = (items: readonly (typeof call)[]) =>
+    signedIn({
+      ...baseRoutes,
+      'GET /api/v1/calls': { body: { items, nextCursor: null, total: items.length } },
+    });
+
+  it('tags a patient’s call and a new caller’s, beside the name and not as a column', async () => {
+    renderWith(
+      <CallsPage />,
+      withCalls([
+        call,
+        { ...call, id: 'c-new', patient: null, knownCaller: false, fromE164: '+919700000999' },
+      ]),
+    );
+
+    expect(await screen.findByText('Patient')).toBeInTheDocument();
+    expect(screen.getByText('New caller')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /new caller|patient/i })).toBeNull();
+  });
+
+  it('says nothing about the caller when the server does not say', async () => {
+    renderWith(<CallsPage />, withCalls([{ ...call, knownCaller: null }]));
+
+    await screen.findByText('Test Patient One');
+    expect(screen.queryByText('Patient')).not.toBeInTheDocument();
+    expect(screen.queryByText('New caller')).not.toBeInTheDocument();
+  });
+
+  it('plays a recorded call from its row, opening the call already playing', async () => {
+    const stub = withCalls([call]);
+    renderWith(<CallsPage />, stub);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Play the call from Test Patient One' }),
+    );
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(stub.calls.requests.some((request) => request.path.includes('recording-url'))).toBe(
+        true,
+      );
+    });
+  });
+
+  it('offers no play button for a call with no recording, or a role that may not hear it', async () => {
+    const { unmount } = renderWith(<CallsPage />, withCalls([{ ...call, hasRecording: false }]));
+    await screen.findByText('Test Patient One');
+    expect(screen.queryByRole('button', { name: /Play the call/ })).not.toBeInTheDocument();
+    unmount();
+
+    renderWith(
+      <CallsPage />,
+      signedIn(
+        {
+          ...baseRoutes,
+          'GET /api/v1/calls': { body: { items: [call], nextCursor: null, total: 1 } },
+        },
+        'DOCTOR',
+      ),
+    );
+    await screen.findByText('Test Patient One');
+    expect(screen.queryByRole('button', { name: /Play the call/ })).not.toBeInTheDocument();
   });
 });

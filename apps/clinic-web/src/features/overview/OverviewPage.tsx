@@ -1,9 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { ChevronRight, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
-import type { AppointmentView, CallView, OverviewRange } from '@clinicai/api-client';
+import type { AppointmentView, CallView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
-import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { CardHeader } from '../../components/ui/Card';
 import { cn } from '../../components/ui/cn';
@@ -13,17 +12,20 @@ import { useAuth } from '../../app/AuthProvider';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { useClinic } from '../clinic/api';
-import { useAgendaQuery, useAppointmentsQuery } from '../appointments/api';
-import { statusBadge, statusLabel } from '../appointments/status';
+import { useAgendaQuery } from '../appointments/api';
 import { useCallsQuery } from '../calls/api';
+import { CallDetail } from '../calls/CallDetail';
 import {
   callerLabel,
+  saidOnTheCall,
+  directionLabel,
   durationLabel,
   statusBadge as callBadge,
   statusLabel as callStatus,
 } from '../calls/status';
 import { useOverviewQuery } from './api';
 import { CalendarCard } from './CalendarCard';
+import { FreeSlotsCard } from './FreeSlotsCard';
 import { HeroCard, KpiRow, Panel, type TodayCounts } from './cards';
 
 /**
@@ -44,27 +46,37 @@ import { HeroCard, KpiRow, Panel, type TodayCounts } from './cards';
  */
 
 /**
- * Today's appointments as the hero counts them. Booked is everything not cancelled; "still
- * to come" is what has not started yet, so the figure falls through the day.
+ * Today's appointments as the hero counts them, in the calendar's words (2026-11-27): completed,
+ * pending (scheduled or confirmed, whatever the time) and cancelled (a no-show with it, as the
+ * calendar's red dot has it). The total is every appointment today, so the three add up to it.
+ * "Next" is the first pending one still ahead of now.
  */
 const todayCounts = (
   appointments: readonly AppointmentView[] | undefined,
   now: Date,
+  timeZone: string,
 ): TodayCounts | undefined => {
   if (appointments === undefined) {
     return undefined;
   }
 
-  const kept = appointments.filter((row) => row.status !== 'CANCELLED');
+  const pending = appointments.filter(
+    (row) => row.status === 'SCHEDULED' || row.status === 'CONFIRMED',
+  );
+  const next = pending
+    .filter((row) => new Date(row.startAt).getTime() > now.getTime())
+    .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())[0];
+
   return {
-    booked: kept.length,
-    seen: kept.filter((row) => row.status === 'COMPLETED').length,
-    toCome: kept.filter(
-      (row) =>
-        (row.status === 'SCHEDULED' || row.status === 'CONFIRMED') &&
-        new Date(row.startAt).getTime() > now.getTime(),
-    ).length,
-    missed: kept.filter((row) => row.status === 'NO_SHOW').length,
+    total: appointments.length,
+    completed: appointments.filter((row) => row.status === 'COMPLETED').length,
+    pending: pending.length,
+    cancelled: appointments.filter((row) => row.status === 'CANCELLED' || row.status === 'NO_SHOW')
+      .length,
+    next:
+      next === undefined
+        ? null
+        : { time: formatTime(next.startAt, timeZone), name: next.patient.fullName },
   };
 };
 
@@ -74,16 +86,19 @@ const firstName = (fullName: string): string => fullName.trim().split(/\s+/)[0] 
 export const OverviewPage = () => {
   const { user } = useAuth();
   const { data: clinic, isLoading: clinicLoading } = useClinic();
-  const [range, setRange] = useState<OverviewRange>('7d');
   const now = new Date();
 
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
   const today = clinicLoading ? '' : clinicToday(timeZone);
 
-  const overview = useOverviewQuery({ range }, { skip: clinicLoading });
+  /**
+   * TODAY, ALWAYS (2026-11-27). The reception desk works the day in front of it, so the figures
+   * are today's, each compared with yesterday, and there is no period to choose.
+   */
+  const overview = useOverviewQuery({ range: 'today' }, { skip: clinicLoading });
   // The same day query the calendar makes, so this costs no second request.
   const todayAgenda = useAgendaQuery({ range: 'day', on: today }, { skip: today === '' });
-  const counts = todayCounts(todayAgenda.data?.appointments, now);
+  const counts = todayCounts(todayAgenda.data?.appointments, now, timeZone);
 
   if (clinicLoading || today === '') {
     return <Spinner />;
@@ -109,11 +124,8 @@ export const OverviewPage = () => {
             <HeroCard
               personName={firstName(user?.fullName ?? '')}
               timeZone={timeZone}
-              agent={overview.data?.agent}
               voiceAgent={clinic?.voiceAgent}
               today={counts}
-              range={range}
-              onRangeChange={setRange}
               now={now}
             />
           </div>
@@ -134,10 +146,14 @@ export const OverviewPage = () => {
             </div>
           )}
 
-          <KpiRow overview={overview.data} range={range} />
-          <div className="grid gap-5 @5xl:grid-cols-2">
-            <UpcomingAppointments timeZone={timeZone} now={now} />
+          <KpiRow overview={overview.data} range="today" today={today} />
+          {/*
+           * Side by side from 1600px, the calls a little wider, filling down to the calendar's
+           * foot; stacked below that. The breakpoint is shared with CalendarCard's height rule.
+           */}
+          <div className="grid gap-5 min-[100rem]:flex-1 min-[100rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
             <RecentCalls timeZone={timeZone} />
+            <FreeSlotsCard timeZone={timeZone} today={today} />
           </div>
         </div>
 
@@ -157,36 +173,6 @@ const ViewAll = ({ to, label }: { readonly to: string; readonly label: string })
     View all
     <ChevronRight size={14} aria-hidden="true" />
   </Link>
-);
-
-/** One row of a compact list: who, what, when, and the status, as the reference's lists. */
-const ListRow = ({
-  name,
-  detail,
-  when,
-  whenDetail,
-  badge,
-  leading,
-}: {
-  readonly name: string;
-  readonly detail: string;
-  readonly when: string;
-  readonly whenDetail?: string | undefined;
-  readonly badge: ReactNode;
-  readonly leading: ReactNode;
-}) => (
-  <li className="flex items-center gap-3.5 border-border-chrome border-t py-3 first:border-t-0 first:pt-0 last:pb-0">
-    {leading}
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <strong className="truncate font-semibold text-default text-sm">{name}</strong>
-      <span className="truncate text-muted text-xs">{detail}</span>
-    </span>
-    <span className="hidden shrink-0 flex-col items-end gap-0.5 @lg:flex">
-      <span className="font-semibold text-default text-xs tabular-nums">{when}</span>
-      {whenDetail !== undefined && <span className="text-muted text-xs">{whenDetail}</span>}
-    </span>
-    <span className="flex w-[118px] shrink-0 justify-end">{badge}</span>
-  </li>
 );
 
 /** The direction of a call as a small tile: in, out, or missed. */
@@ -211,12 +197,28 @@ const CallGlyph = ({ call }: { readonly call: CallView }) => {
   );
 };
 
-/** "Recent AI Calls": the four newest, newest first. */
+/** The number the call came from, or went to, as the desk would dial it back. */
+const otherNumber = (call: CallView): string | null =>
+  call.direction === 'OUTBOUND' ? call.toE164 : call.fromE164;
+
+const HEAD =
+  'px-3 pb-2.5 text-left font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px] first:pl-0 last:pr-0';
+const CELL = 'border-border-chrome border-t px-3 py-3 align-middle first:pl-0 last:pr-0';
+
+/**
+ * "Recent AI Calls": the five newest, newest first. Each row gives the caller and their number,
+ * the time and date, the length and direction, and the status, and opens the same call sheet
+ * as the Calls screen. What came of the call and its recording are in that sheet: the card
+ * shares its row with the free slots, so it keeps to what the desk reads at a glance.
+ *
+ * Narrower columns drop out as the card narrows, the caller and the status last.
+ */
 const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
-  const { data, isLoading } = useCallsQuery({ limit: 4 });
+  const { data, isLoading } = useCallsQuery({ limit: 5 });
+  const [open, setOpen] = useState<CallView | undefined>(undefined);
 
   return (
-    <Panel className="@container p-5">
+    <Panel className="@container h-full p-5">
       <CardHeader
         title="Recent AI Calls"
         description="Latest conversations handled by ClinicAI"
@@ -232,70 +234,86 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
       )}
 
       {data !== undefined && data.items.length > 0 && (
-        <ul aria-label="The four most recent calls" className="m-0 list-none p-0">
-          {data.items.map((call) => (
-            <ListRow
-              key={call.id}
-              leading={<CallGlyph call={call} />}
-              name={callerLabel(call)}
-              detail={`${call.direction === 'OUTBOUND' ? 'Outgoing' : 'Incoming'} · ${durationLabel(call.durationSeconds)}`}
-              when={formatTime(call.startedAt ?? call.createdAt, timeZone).toUpperCase()}
-              whenDetail={formatDate(call.startedAt ?? call.createdAt, timeZone)}
-              badge={<Badge kind={callBadge(call.status)}>{callStatus(call.status)}</Badge>}
-            />
-          ))}
-        </ul>
+        <table aria-label="The most recent calls" className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th scope="col" className={HEAD}>
+                Caller
+              </th>
+              <th scope="col" className={cn(HEAD, 'hidden @xs:table-cell')}>
+                When
+              </th>
+              <th scope="col" className={cn(HEAD, 'hidden @md:table-cell')}>
+                Duration
+              </th>
+              <th scope="col" className={cn(HEAD, 'text-right')}>
+                Status
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.items.map((call) => {
+              const at = call.startedAt ?? call.createdAt;
+              const number = otherNumber(call);
+
+              return (
+                <tr key={call.id} className="hover:bg-surface-muted/60">
+                  <td className={CELL}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(call);
+                      }}
+                      aria-label={`Open the call with ${callerLabel(call)}`}
+                      className="flex w-full min-w-0 cursor-pointer items-center gap-3.5 border-0 bg-transparent p-0 text-left"
+                    >
+                      <CallGlyph call={call} />
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <strong className="truncate font-semibold text-default text-sm">
+                          {callerLabel(call)}
+                        </strong>
+                        <span className="truncate text-muted text-xs tabular-nums">
+                          {number !== null && number !== callerLabel(call)
+                            ? `${number}${saidOnTheCall(call) ? ' · said on the call' : ''}`
+                            : directionLabel(call.direction)}
+                        </span>
+                      </span>
+                    </button>
+                  </td>
+                  <td className={cn(CELL, 'hidden @xs:table-cell')}>
+                    <span className="flex flex-col gap-0.5">
+                      <span className="font-semibold text-default text-xs tabular-nums">
+                        {formatTime(at, timeZone).toUpperCase()}
+                      </span>
+                      <span className="text-muted text-xs">{formatDate(at, timeZone)}</span>
+                    </span>
+                  </td>
+                  <td className={cn(CELL, 'hidden @md:table-cell')}>
+                    <span className="flex flex-col gap-0.5">
+                      <span className="font-semibold text-default text-xs tabular-nums">
+                        {durationLabel(call.durationSeconds)}
+                      </span>
+                      <span className="text-muted text-xs">{directionLabel(call.direction)}</span>
+                    </span>
+                  </td>
+                  <td className={cn(CELL, 'text-right')}>
+                    <Badge kind={callBadge(call.status)}>{callStatus(call.status)}</Badge>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       )}
-    </Panel>
-  );
-};
 
-/** "Upcoming Appointments": the next four from now. */
-const UpcomingAppointments = ({
-  timeZone,
-  now,
-}: {
-  readonly timeZone: string;
-  readonly now: Date;
-}) => {
-  const { data, isLoading } = useAppointmentsQuery({
-    from: now.toISOString(),
-    status: ['SCHEDULED', 'CONFIRMED'],
-    limit: 4,
-  });
-
-  return (
-    <Panel className="@container p-5">
-      <CardHeader
-        title="Upcoming Appointments"
-        description="Next confirmed and pending visits"
-        aside={<ViewAll to="/appointments" label="View all appointments" />}
-      />
-
-      {isLoading && <Spinner />}
-
-      {data !== undefined && data.items.length === 0 && (
-        <p className="m-0 py-6 text-center text-muted text-xs">Nothing upcoming is booked.</p>
-      )}
-
-      {data !== undefined && data.items.length > 0 && (
-        <ul aria-label="The next four appointments" className="m-0 list-none p-0">
-          {data.items.map((appointment) => (
-            <ListRow
-              key={appointment.id}
-              leading={<Avatar name={appointment.patient.fullName} />}
-              name={appointment.patient.fullName ?? 'Name hidden'}
-              detail={`${appointment.service?.name ?? 'Visit'} · ${appointment.doctor.fullName}`}
-              when={formatTime(appointment.startAt, timeZone).toUpperCase()}
-              whenDetail={formatDate(appointment.startAt, timeZone)}
-              badge={
-                <Badge kind={statusBadge(appointment.status, appointment.source)}>
-                  {statusLabel(appointment.status, appointment.source)}
-                </Badge>
-              }
-            />
-          ))}
-        </ul>
+      {open !== undefined && (
+        <CallDetail
+          call={open}
+          timeZone={timeZone}
+          onClose={() => {
+            setOpen(undefined);
+          }}
+        />
       )}
     </Panel>
   );

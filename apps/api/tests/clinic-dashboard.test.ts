@@ -242,73 +242,57 @@ describe('booking an appointment', () => {
     ).not.toContain(startAt);
   }, 120_000);
 
-  it('refuses a time outside the clinic hours with a reason a person can read', async () => {
+  /**
+   * THE DESK MAY BOOK ANY TIME (D-026, 2026-11-30). A walk-in seen now, at a minute off the
+   * grid, or a patient seen in an emergency and recorded afterwards. What keeps a slot within
+   * its patients per slot is the voice agent's path, proved in voice-tools.test.ts.
+   */
+  it('books a walk-in at a minute off the grid, as the desk', async () => {
     const token = await tokenFor(ownerEmail);
-    // 03:00 Kolkata on the same Monday: the clinic opens at 09:00.
-    const startAt = nextBookableStart();
-    const midnightish = `${startAt.slice(0, 10)}T20:00:00.000Z`;
+    const onGrid = new Date(nextBookableStart());
+    const offGrid = new Date(onGrid.getTime() + 60_000).toISOString();
 
-    const response = await request(app)
-      .post('/api/v1/appointments')
-      .set('Authorization', `Bearer ${token}`)
-      .send({
-        patientId: clinic.ids.patients,
-        doctorId: clinic.ids.doctors,
-        serviceId: clinic.ids.services,
-        startAt: midnightish,
-      });
+    const response = await book(token, { startAt: offGrid });
+
+    expect(response.status).toBe(201);
+    expect((response.body as Booking).startAt).toBe(offGrid);
+  }, 120_000);
+
+  it('books outside the clinic hours, as the desk', async () => {
+    const token = await tokenFor(ownerEmail);
+    // 01:30 Kolkata on a working day: the clinic opens at 09:00.
+    const lateNight = `${nextBookableStart().slice(0, 10)}T20:00:00.000Z`;
+
+    expect((await book(token, { startAt: lateNight })).status).toBe(201);
+  }, 120_000);
+
+  it('records a visit at a time already past, on an earlier date', async () => {
+    const token = await tokenFor(ownerEmail);
+    const lastMonth = new Date(Date.now() - 30 * 24 * 60 * 60_000);
+    lastMonth.setUTCHours(5, 7, 0, 0);
+
+    const response = await book(token, { startAt: lastMonth.toISOString() });
+
+    expect(response.status).toBe(201);
+  }, 120_000);
+
+  it('lets the desk add patients to a full slot, all at once, and never answers 500', async () => {
+    const token = await tokenFor(ownerEmail);
+    const startAt = nextBookableStart();
+
+    const results = await Promise.all(Array.from({ length: 3 }, () => book(token, { startAt })));
+
+    expect(results.map((result) => result.status)).toEqual([201, 201, 201]);
+  }, 120_000);
+
+  it('refuses a desk booking further ahead than anything may be booked', async () => {
+    const token = await tokenFor(ownerEmail);
+    const tooFar = new Date(Date.now() + 400 * 24 * 60 * 60_000).toISOString();
+
+    const response = await book(token, { startAt: tooFar });
 
     expect(response.status).toBe(409);
-    // The message is read out by the voice agent in M3, so it says what is wrong in words.
-    expect(problemBody(response).detail).toMatch(/available|closed|opening/i);
-  }, 120_000);
-
-  /**
-   * THE CONCURRENCY TEST THE FEATURE BRIEF ASKS FOR.
-   *
-   * Two bookings for one slot, sent together. One must win, the other must be told the slot
-   * was taken, and NEITHER may produce a 500. The engine's check cannot deliver this on its
-   * own: both requests read the slot as free before either wrote, which is precisely why the
-   * `appointments_no_overlap` exclusion constraint exists and why the service recognises its
-   * SQLSTATE rather than letting it surface as an unhandled driver error.
-   */
-  it('lets exactly one of two simultaneous bookings win, and never answers 500', async () => {
-    const token = await tokenFor(ownerEmail);
-    const startAt = nextBookableStart();
-
-    const [first, second] = await Promise.all([book(token, { startAt }), book(token, { startAt })]);
-
-    const statuses = [first.status, second.status].toSorted((a, b) => a - b);
-
-    expect(statuses).toEqual([201, 409]);
-    expect(statuses).not.toContain(500);
-
-    /**
-     * EITHER REFUSAL IS CORRECT, and the test says which two it will accept rather than
-     * pinning the one it happened to see.
-     *
-     * If the second request's slot check runs after the first has committed, the engine
-     * refuses it: "that time is no longer available". If the two interleave past the check,
-     * the exclusion constraint refuses the insert and the service says "that time was just
-     * taken". Both are a 409 with a sentence a receptionist can act on, and which one a given
-     * run produces is a matter of commit timing. What must never happen is a 500, and that is
-     * asserted above.
-     */
-    const loser = first.status === 409 ? first : second;
-    expect((loser.body as { detail?: string }).detail).toMatch(/just taken|no longer available/);
-  }, 120_000);
-
-  it('survives five simultaneous bookings for one slot with one winner', async () => {
-    // Five rather than two, because a two-way race can be won by luck in a connection pool
-    // while a wider one exercises the constraint repeatedly within one transaction window.
-    const token = await tokenFor(ownerEmail);
-    const startAt = nextBookableStart();
-
-    const results = await Promise.all(Array.from({ length: 5 }, () => book(token, { startAt })));
-
-    expect(results.filter((result) => result.status === 201)).toHaveLength(1);
-    expect(results.filter((result) => result.status === 409)).toHaveLength(4);
-    expect(results.filter((result) => result.status >= 500)).toHaveLength(0);
+    expect((response.body as { detail?: string }).detail).toMatch(/further ahead|too far/i);
   }, 120_000);
 
   it('returns the original booking when an Idempotency-Key is replayed', async () => {
@@ -350,15 +334,18 @@ describe('the appointment status machine', () => {
     return (created.body as Booking).appointmentId;
   };
 
-  it('allows SCHEDULED to CONFIRMED, and completes only as a visit with its prescription', async () => {
+  it('confirms a desk booking as it is made, and completes only as a visit with its prescription', async () => {
     const token = await tokenFor(ownerEmail);
     const id = await bookOne(token);
 
-    const confirm = await request(app)
-      .post(`/api/v1/appointments/${id}/status`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ status: 'CONFIRMED' });
-    expect(confirm.status).toBe(204);
+    // D-027: staff book with the patient there, so only the AI's bookings await confirmation.
+    const read = await request(app)
+      .get(`/api/v1/appointments/${id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(jsonBody<{ status: string; source: string }>(read)).toMatchObject({
+      status: 'CONFIRMED',
+      source: 'DASHBOARD',
+    });
 
     // D-024: the plain status route would be the way round the prescription.
     const direct = await request(app)
@@ -800,7 +787,8 @@ describe('the agenda', () => {
 
     expect(agenda.range).toBe('week');
     expect(agenda.timeZone).toBe('Asia/Kolkata');
-    expect(agenda.counts.SCHEDULED).toBeGreaterThan(0);
+    // A desk booking is confirmed as it is made (D-027).
+    expect(agenda.counts.CONFIRMED).toBeGreaterThan(0);
     expect(agenda.appointments.map((item) => item.id)).toContain(
       (created.body as Booking).appointmentId,
     );
@@ -915,6 +903,30 @@ describe('patients', () => {
     ).toContain(`+91${local}`);
   }, 120_000);
 
+  it('filters the patient list by name rather than returning everyone', async () => {
+    const token = await tokenFor(ownerEmail);
+    const stamp = String(Date.now()).slice(-5);
+    const name = `Zebulon Namesearch ${stamp}`;
+
+    await request(app)
+      .post('/api/v1/patients')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ fullName: name, phone: `98711${stamp}`, dateOfBirth: '', notes: '' });
+
+    const names = async (term: string): Promise<readonly string[]> => {
+      const response = await request(app)
+        .get(`/api/v1/patients?q=${encodeURIComponent(term)}&limit=100`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(response.status).toBe(200);
+      return jsonBody<{ items: readonly { fullName: string | null }[] }>(response).items.map(
+        (item) => item.fullName ?? '',
+      );
+    };
+
+    expect(await names(`namesearch ${stamp}`)).toEqual([name]);
+    expect(await names('nobodyhasthisname')).toEqual([]);
+  }, 120_000);
+
   it('shows a patient their appointment history, newest first', async () => {
     const token = await tokenFor(ownerEmail);
     const created = await book(token);
@@ -933,6 +945,157 @@ describe('patients', () => {
 
     const starts = history.map((item) => item.startAt);
     expect(starts).toEqual([...starts].toSorted().toReversed());
+  }, 120_000);
+});
+
+describe('the appointment list behind the overview cards', () => {
+  /**
+   * The overview's "AI Bookings" links here (2026-11-27), so the list must count the same rows:
+   * the agent's own bookings, and not the row a reschedule writes, whoever moved it.
+   */
+  const ids = async (token: string, query: string): Promise<readonly string[]> => {
+    const response = await request(app)
+      .get(`/api/v1/appointments?${query}&limit=100`)
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(200);
+    return jsonBody<{ items: readonly { id: string }[] }>(response).items.map((item) => item.id);
+  };
+
+  it('lists only the bookings the agent made, and not a reschedule of one', async () => {
+    const token = await tokenFor(ownerEmail);
+    const byAgent = ((await book(token)).body as Booking).appointmentId;
+    const moved = ((await book(token)).body as Booking).appointmentId;
+    const byDesk = ((await book(token)).body as Booking).appointmentId;
+
+    // The dashboard can only book as the desk, so the agent's rows are made so directly.
+    await asPlatform(ownerClient(), async (tx) => {
+      await tx.appointment.update({ where: { id: byAgent }, data: { source: 'VOICE_AGENT' } });
+      await tx.appointment.update({
+        where: { id: moved },
+        data: { source: 'VOICE_AGENT', rescheduledFromId: byAgent },
+      });
+    });
+
+    const listed = await ids(token, 'bookedBy=AI');
+
+    expect(listed).toContain(byAgent);
+    expect(listed).not.toContain(moved);
+    expect(listed).not.toContain(byDesk);
+  }, 120_000);
+
+  it('bounds the list by when a booking was made, not when the visit is', async () => {
+    const token = await tokenFor(ownerEmail);
+    const before = new Date(Date.now() - 60_000).toISOString();
+    const made = ((await book(token)).body as Booking).appointmentId;
+    const later = new Date(Date.now() + 60_000).toISOString();
+
+    expect(
+      await ids(
+        token,
+        `createdFrom=${encodeURIComponent(before)}&createdTo=${encodeURIComponent(later)}`,
+      ),
+    ).toContain(made);
+    expect(await ids(token, `createdFrom=${encodeURIComponent(later)}`)).not.toContain(made);
+  }, 120_000);
+
+  it('refuses a booked-by it does not know, rather than ignoring it', async () => {
+    const token = await tokenFor(ownerEmail);
+
+    const response = await request(app)
+      .get('/api/v1/appointments?bookedBy=DESK')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(400);
+  });
+});
+
+describe('the appointments page list (2026-11-30)', () => {
+  const page = async (token: string, query: string) => {
+    const response = await request(app)
+      .get(`/api/v1/appointments?${query}&limit=100`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(response.status).toBe(200);
+    return jsonBody<{
+      items: readonly {
+        id: string;
+        source: string;
+        createdAt: string;
+        bookingCall?: { id: string; hasRecording: boolean } | null;
+      }[];
+    }>(response).items;
+  };
+
+  it('lists the newest booking first when asked', async () => {
+    const token = await tokenFor(ownerEmail);
+    const earlier = ((await book(token)).body as Booking).appointmentId;
+    const later = ((await book(token)).body as Booking).appointmentId;
+
+    const ids = (await page(token, 'sort=created_desc')).map((item) => item.id);
+
+    expect(ids.indexOf(later)).toBeLessThan(ids.indexOf(earlier));
+    const created = (await page(token, 'sort=created_desc')).map((item) => item.createdAt);
+    expect(created).toEqual(created.toSorted().toReversed());
+  }, 120_000);
+
+  it('filters by who booked', async () => {
+    const token = await tokenFor(ownerEmail);
+    const byAgent = ((await book(token)).body as Booking).appointmentId;
+    await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.update({ where: { id: byAgent }, data: { source: 'VOICE_AGENT' } }),
+    );
+
+    const agents = await page(token, 'source=VOICE_AGENT');
+    const desk = await page(token, 'source=DASHBOARD');
+
+    expect(agents.map((item) => item.id)).toContain(byAgent);
+    expect(agents.every((item) => item.source === 'VOICE_AGENT')).toBe(true);
+    expect(desk.map((item) => item.id)).not.toContain(byAgent);
+  }, 120_000);
+
+  it('links an AI booking to the call it was made on, for a role that reads calls only', async () => {
+    const token = await tokenFor(ownerEmail);
+    const booked = ((await book(token)).body as Booking).appointmentId;
+    const callId = uuidV7();
+
+    await asPlatform(ownerClient(), async (tx) => {
+      const row = await tx.appointment.update({
+        where: { id: booked },
+        data: { source: 'VOICE_AGENT' },
+        select: { createdAt: true, patient: { select: { phone: true } } },
+      });
+      // The call was running when the agent wrote the booking.
+      await tx.call.create({
+        data: {
+          id: callId,
+          organisationId: clinic.organisationId,
+          externalCallId: `booking-call-${callId}`,
+          direction: 'INBOUND',
+          status: 'COMPLETED',
+          fromE164: row.patient.phone,
+          toE164: '+918000000001',
+          startedAt: new Date(row.createdAt.getTime() - 60_000),
+          endedAt: new Date(row.createdAt.getTime() + 30_000),
+          durationSeconds: 90,
+          recordingKey: `recordings/${clinic.organisationId}/${callId}.wav`,
+        },
+      });
+    });
+
+    const owners = (await page(token, 'source=VOICE_AGENT')).find((item) => item.id === booked);
+    expect(owners?.bookingCall).toEqual({ id: callId, hasRecording: true });
+
+    const detail = await request(app)
+      .get(`/api/v1/appointments/${booked}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(jsonBody<{ bookingCall: unknown }>(detail).bookingCall).toEqual({
+      id: callId,
+      hasRecording: true,
+    });
+
+    // A doctor reads only their own calls, so an appointment tells them nothing about one.
+    const doctors = await page(await tokenFor(doctorEmail), 'source=VOICE_AGENT');
+    expect(doctors.every((item) => item.bookingCall === null)).toBe(true);
   }, 120_000);
 });
 

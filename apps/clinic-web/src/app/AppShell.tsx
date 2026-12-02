@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import {
   Activity,
   ChevronDown,
   Plus,
-  Search,
   BarChart3,
   BellRing,
   Building2,
@@ -22,6 +21,8 @@ import {
 import { isUserRole, type Role, type UserRole } from '@clinicai/shared';
 import { Logo } from '../components/ui/Logo';
 import { cn } from '../components/ui/cn';
+import { BookingProvider, useBooking } from '../features/appointments/BookingProvider';
+import { GlobalSearch } from '../features/search/GlobalSearch';
 import { visibleNavigation, type NavItem } from './navigation';
 
 /**
@@ -90,6 +91,24 @@ const Icon = ({ name }: { readonly name: string }) => {
   return Resolved === undefined ? null : <Resolved size={16} aria-hidden="true" />;
 };
 
+/** The top bar's New Appointment: opens the booking sheet over whatever is on screen. */
+const NewAppointmentButton = () => {
+  const openBooking = useBooking();
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        openBooking();
+      }}
+      className="flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
+    >
+      <Plus size={18} aria-hidden="true" />
+      New Appointment
+    </button>
+  );
+};
+
 export const AppShell = ({
   role,
   items,
@@ -124,75 +143,75 @@ export const AppShell = ({
      * right, with the selected item in the accent, as the buttons are. The header sits on the page colour rather than on a white bar, so the cards
      * below read as the surfaces and the chrome recedes.
      */
-    <div className="grid min-h-screen grid-cols-[252px_minmax(0,1fr)] bg-background">
-      {/*
-       * The column stretches with the page (so its white and its edge run the full height
-       * of a long page) and the panel inside it sticks to the window.
-       */}
-      <div className="border-r border-border-chrome bg-surface">
-        <aside className="sticky top-0 flex h-screen flex-col px-4 pb-4">
-          <div className="flex h-[76px] shrink-0 items-center px-2">
-            <Logo subtitle={subtitle} />
-          </div>
+    /*
+     * The booking sheet is mounted here, once, so "New Appointment" and every other way of
+     * booking opens it over the current screen rather than on the appointments page.
+     */
+    <BookingProvider>
+      <div className="grid min-h-screen grid-cols-[252px_minmax(0,1fr)] bg-background">
+        {/*
+         * The column stretches with the page (so its white and its edge run the full height
+         * of a long page) and the panel inside it sticks to the window.
+         */}
+        <div className="border-r border-border-chrome bg-surface">
+          <aside className="sticky top-0 flex h-screen flex-col px-4 pb-4">
+            <div className="flex h-[76px] shrink-0 items-center px-2">
+              <Logo subtitle={subtitle} />
+            </div>
 
-          {/* `aria-label` because there are two navigation landmarks on some pages. */}
-          <nav aria-label="Main" className="flex flex-col gap-5 pt-2">
-            {groupsOf(menu).map((group) => (
-              <div key={group.label} className="flex flex-col gap-1">
-                <span className="px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
-                  {group.label}
-                </span>
-                {group.items.map((item) => (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
-                        isActive
-                          ? 'bg-accent font-semibold text-inverse shadow-accent'
-                          : 'font-medium text-muted hover:bg-surface-muted hover:text-default',
-                      )
-                    }
-                  >
-                    <Icon name={item.icon} />
-                    <span>{item.label}</span>
-                  </NavLink>
-                ))}
-              </div>
-            ))}
-          </nav>
+            {/* `aria-label` because there are two navigation landmarks on some pages. */}
+            <nav aria-label="Main" className="flex flex-col gap-5 pt-2">
+              {groupsOf(menu).map((group) => (
+                <div key={group.label} className="flex flex-col gap-1">
+                  <span className="px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
+                    {group.label}
+                  </span>
+                  {group.items.map((item) => (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      className={({ isActive }) =>
+                        cn(
+                          'flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
+                          isActive
+                            ? 'bg-accent font-semibold text-inverse shadow-accent'
+                            : 'font-medium text-muted hover:bg-surface-muted hover:text-default',
+                        )
+                      }
+                    >
+                      <Icon name={item.icon} />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              ))}
+            </nav>
 
-          <div className="flex-1" />
+            <div className="flex-1" />
 
-          <TodayStamp />
-        </aside>
+            <TodayStamp />
+          </aside>
+        </div>
+
+        <div className="flex min-w-0 flex-col">
+          <header className="sticky top-0 z-30 flex h-[76px] items-center gap-3 bg-background/85 px-8 backdrop-blur-md">
+            <PageTitle items={visible} />
+
+            <div className="flex-1" />
+
+            <GlobalSearch />
+
+            <NewAppointmentButton />
+
+            <PersonMenu role={role} personName={personName} onSignOut={onSignOut} />
+          </header>
+
+          <main className="min-w-0 flex-1 px-8 pt-2 pb-10">
+            <Outlet />
+          </main>
+        </div>
       </div>
-
-      <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-[76px] items-center gap-3 bg-background/85 px-8 backdrop-blur-md">
-          <PageTitle items={visible} />
-
-          <div className="flex-1" />
-
-          <GlobalSearch />
-
-          <Link
-            to="/appointments?book=1"
-            className="flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-accent pr-4 pl-3 font-semibold text-inverse text-sm shadow-accent transition-colors hover:bg-accent-strong"
-          >
-            <Plus size={18} aria-hidden="true" />
-            New Appointment
-          </Link>
-
-          <PersonMenu role={role} personName={personName} onSignOut={onSignOut} />
-        </header>
-
-        <main className="min-w-0 flex-1 px-8 pt-2 pb-10">
-          <Outlet />
-        </main>
-      </div>
-    </div>
+    </BookingProvider>
   );
 };
 
@@ -387,58 +406,6 @@ const initialsOf = (name: string): string => {
 };
 
 /**
- * The prototype's global search box, rendered and DISABLED.
- *
- * ─── WHY IT IS HERE AT ALL, AND WHY IT DOES NOTHING ─────────────────────────────
- *
- * The capture has a search box across the top of every screen that searches patients,
- * appointments and calls at once. There is no endpoint that does that: the patient list and
- * the appointment list each search their own resource, and calls do not exist yet.
- *
- * Leaving it out is a visible difference from the prototype. Wiring it to something that
- * searched one resource and claimed to search three would be a lie. A disabled control with
- * "Soon" beside it is neither: the chrome matches, and nobody is misled about what it does.
- * `aria-disabled` and `readOnly` rather than `disabled` alone, so a screen reader announces
- * the field and its state instead of skipping it.
- */
-const GlobalSearch = () => (
-  <div className="relative hidden w-[360px] min-w-0 max-w-full xl:block">
-    <label htmlFor="global-search" className="sr-only">
-      Search patients, appointments or calls
-    </label>
-    <Search
-      size={18}
-      aria-hidden="true"
-      className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-3.5 text-subtle"
-    />
-    <input
-      id="global-search"
-      type="search"
-      disabled
-      aria-disabled="true"
-      aria-describedby="global-search-soon"
-      title="Searching everything at once is coming soon."
-      placeholder="Search patients, appointments or calls…"
-      className="h-10 w-full cursor-not-allowed rounded-full border border-border-chrome bg-surface pr-12 pl-[42px] text-sm text-default shadow-control placeholder:text-subtle"
-    />
-    {/*
-     * The reference's ⌘K chip, drawn as it is drawn. It is decoration on a disabled field,
-     * so it is hidden from assistive technology, and the sentence that IS announced says
-     * what is true: this search is not available yet.
-     */}
-    <span
-      aria-hidden="true"
-      className="-translate-y-1/2 absolute top-1/2 right-2.5 grid h-6 min-w-[27px] place-items-center rounded-full bg-surface-muted px-1.5 text-subtle text-xs"
-    >
-      ⌘K
-    </span>
-    <span id="global-search-soon" className="sr-only">
-      Not available yet.
-    </span>
-  </div>
-);
-
-/**
  * The breadcrumb and heading every page carries, rendered ONCE by the shell.
  *
  * ─── WHY IT IS HERE AND NOT IN EACH SCREEN ──────────────────────────────────────
@@ -491,7 +458,7 @@ const SUBTITLES: Readonly<Record<string, string>> = {
   '/staff': 'The doctors and the team',
   '/settings': 'Hours, doctors and how the clinic runs',
   '/reminders': 'Messages sent before a visit',
-  '/reports': 'How the clinic is doing',
+  '/reports': 'Patients, appointments and calls for any period, as a PDF',
 };
 
 /** A page heading for a screen that needs its own, inside the shell's. */

@@ -1,4 +1,4 @@
-import type { AppointmentSource, AppointmentStatus, Weekday } from '@clinicai/shared';
+import type { AppointmentSource, AppointmentStatus, PaymentMode, Weekday } from '@clinicai/shared';
 import type { TenantDb } from '../../db/tenant-client.js';
 import { uuidV7 } from '../../common/uuid.js';
 
@@ -30,8 +30,10 @@ export type AppointmentRow = {
   readonly rescheduledFromId: string | null;
   /** PHI. See the column's note in the schema. */
   readonly notes: string | null;
-  /** The listed price when booked. Internal: no response carries it yet. */
+  /** The listed price when booked, which the visit charges for the booked service (D-031). */
   readonly priceMinor: number | null;
+  /** How the visit was paid for (D-031). Null until it is billed. */
+  readonly paymentMode: PaymentMode | null;
   readonly createdAt: Date;
 };
 
@@ -49,6 +51,7 @@ const APPOINTMENT_SELECT = {
   rescheduledFromId: true,
   notes: true,
   priceMinor: true,
+  paymentMode: true,
   createdAt: true,
 } as const;
 
@@ -71,6 +74,13 @@ const LIST_SELECT = {
     orderBy: { dueAt: 'asc' },
     take: 1,
   },
+  /** What the visit was charged (D-031). A handful of lines, bounded as the API bounds them. */
+  visitCharges: {
+    select: { id: true, serviceId: true, name: true, amountMinor: true },
+    // The id is a v7 uuid, so its order is the order the lines were added.
+    orderBy: { id: 'asc' },
+    take: 30,
+  },
 } as const;
 
 export type AppointmentListRow = AppointmentRow & {
@@ -91,6 +101,14 @@ export type AppointmentListRow = AppointmentRow & {
     readonly dueAt: Date;
     readonly notes: string | null;
   }[];
+  readonly visitCharges: readonly VisitChargeRow[];
+};
+
+export type VisitChargeRow = {
+  readonly id: string;
+  readonly serviceId: string;
+  readonly name: string;
+  readonly amountMinor: number;
 };
 
 /**
@@ -125,6 +143,14 @@ export type ListFilters = {
   readonly status?: readonly AppointmentStatus[];
   readonly doctorId?: string;
   readonly patientId?: string;
+  /** Only the bookings the voice agent made: its source, and not a reschedule's new row. */
+  readonly bookedByAi?: boolean;
+  readonly source?: 'VOICE_AGENT' | 'DASHBOARD';
+  /** Visit time either way, or the newest booking first. Visit time ascending by default. */
+  readonly sort?: 'start_asc' | 'start_desc' | 'created_desc';
+  /** When the booking was made: `createdAt` in [createdFrom, createdTo). */
+  readonly createdFrom?: Date;
+  readonly createdTo?: Date;
   /** Every patient on one telephone line, for the voice agent. Not combined with `patientId`. */
   readonly patientIds?: readonly string[];
   readonly cursor?: string;
@@ -179,12 +205,30 @@ export const list = async (
             },
           }),
       ...(filters.status === undefined ? {} : { status: { in: [...filters.status] } }),
+      ...(filters.bookedByAi === true
+        ? { source: 'VOICE_AGENT' as const, rescheduledFromId: null }
+        : {}),
+      ...(filters.createdFrom === undefined && filters.createdTo === undefined
+        ? {}
+        : {
+            createdAt: {
+              ...(filters.createdFrom === undefined ? {} : { gte: filters.createdFrom }),
+              ...(filters.createdTo === undefined ? {} : { lt: filters.createdTo }),
+            },
+          }),
+      ...(filters.source === undefined ? {} : { source: filters.source }),
       ...(filters.doctorId === undefined ? {} : { doctorId: filters.doctorId }),
       ...(filters.patientId === undefined ? {} : { patientId: filters.patientId }),
       ...(filters.patientIds === undefined ? {} : { patientId: { in: [...filters.patientIds] } }),
     },
     select: LIST_SELECT,
-    orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+    // The id breaks ties in the same direction, which keeps the cursor total in every order.
+    orderBy:
+      filters.sort === 'created_desc'
+        ? [{ createdAt: 'desc' }, { id: 'desc' }]
+        : filters.sort === 'start_desc'
+          ? [{ startAt: 'desc' }, { id: 'desc' }]
+          : [{ startAt: 'asc' }, { id: 'asc' }],
     take: filters.take,
     ...(filters.cursor === undefined ? {} : { cursor: { id: filters.cursor }, skip: 1 }),
   });
@@ -336,45 +380,6 @@ export const changeStatus = async (
     })
   ).count;
 
-/**
- * Whether an error is the no-overlap exclusion constraint refusing a double booking.
- *
- * HERE RATHER THAN IN THE SERVICE because recognising it means knowing the driver's error
- * shape, which apps/api/CLAUDE.md keeps inside the repository.
- *
- * SEVERAL PLACES ARE CHECKED ON PURPOSE. Prisma maps unique violations to `P2002` and does
- * not map exclusion violations at all, so a `23P01` arrives as an unmapped known-request
- * error, as an unknown-request error, or wrapped with the SQLSTATE only in the message,
- * depending on the driver path. Matching one of those shapes and missing the others would
- * turn a double booking into a 500, which is exactly the outcome the feature brief forbids.
- */
-export const isSlotTakenError = (error: unknown): boolean => {
-  if (typeof error !== 'object' || error === null) {
-    return false;
-  }
-
-  const candidate = error as {
-    readonly code?: unknown;
-    readonly message?: unknown;
-    readonly meta?: { readonly code?: unknown; readonly message?: unknown };
-    readonly cause?: unknown;
-  };
-
-  if (candidate.code === '23P01' || candidate.meta?.code === '23P01') {
-    return true;
-  }
-
-  const text = [candidate.message, candidate.meta?.message]
-    .filter((value): value is string => typeof value === 'string')
-    .join(' ');
-
-  if (text.includes('23P01') || text.includes('appointments_no_overlap')) {
-    return true;
-  }
-
-  return candidate.cause === undefined ? false : isSlotTakenError(candidate.cause);
-};
-
 // ─── What the slot engine needs loaded ──────────────────────────────────────────
 
 export type SlotInputs = {
@@ -425,7 +430,8 @@ export const slotInputs = async (
         select: { timezone: true, openingHoursCollectedAt: true },
       }),
       db.service.findFirst({
-        where: { id: serviceId, organisationId, active: true, deletedAt: null },
+        // Bookable only (D-031): a charge such as medicines is added at the visit, never booked.
+        where: { id: serviceId, organisationId, active: true, bookable: true, deletedAt: null },
         select: { id: true, durationMinutes: true, priceMinor: true },
       }),
       db.doctor.findFirst({
@@ -527,7 +533,7 @@ export const bookingTargets = async (
       select: { id: true },
     }),
     db.service.findFirst({
-      where: { id: serviceId, organisationId, active: true, deletedAt: null },
+      where: { id: serviceId, organisationId, active: true, bookable: true, deletedAt: null },
       select: { durationMinutes: true },
     }),
   ]);

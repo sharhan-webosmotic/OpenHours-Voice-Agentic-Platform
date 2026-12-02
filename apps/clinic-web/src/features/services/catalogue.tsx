@@ -57,7 +57,11 @@ export const ServiceCard = ({
             {service.name}
           </h3>
           <p className="m-0 text-muted text-xs">
-            {service.active ? 'Bookable by phone and at the desk.' : 'Not offered for booking.'}
+            {!service.active
+              ? 'Not in use.'
+              : service.bookable
+                ? 'Bookable by phone and at the desk.'
+                : 'Charged at the visit, never booked.'}
           </p>
         </div>
         <Badge kind={service.active ? 'success' : 'neutral'}>
@@ -82,7 +86,7 @@ export const ServiceCard = ({
             Fee
           </dt>
           <dd className="m-0 font-bold text-default text-lg tabular-nums tracking-[-0.3px]">
-            {formatMoney(service.priceMinor)}
+            {service.priceAtVisit ? 'At the visit' : formatMoney(service.priceMinor)}
           </dd>
         </div>
       </dl>

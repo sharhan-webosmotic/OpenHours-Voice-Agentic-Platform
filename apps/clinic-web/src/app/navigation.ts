@@ -86,7 +86,7 @@ export const CLINIC_NAV = [
   },
   {
     path: '/calls',
-    label: 'Call History',
+    label: 'AI Call History',
     resource: 'call_history',
     action: 'read',
     icon: 'PhoneCall',
@@ -102,10 +102,10 @@ export const CLINIC_NAV = [
   {
     path: '/reports',
     label: 'Reports',
-    resource: 'analytics',
+    // D-029: patient, appointment and call reports name patients, so the owner's alone.
+    resource: 'reports',
     action: 'read',
     icon: 'BarChart3',
-    inMenu: false,
   },
   {
     path: '/settings',

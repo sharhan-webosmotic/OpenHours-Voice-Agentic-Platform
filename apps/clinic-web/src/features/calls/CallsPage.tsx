@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing } from 'lucide-react';
-import { CALL_STATUSES, type CallView, type OverviewRange } from '@clinicai/api-client';
+import { useSearchParams } from 'react-router';
+import {
+  Phone,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
+  Play,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
+import { CALL_STATUSES, type CallView, type SarvamMappingView } from '@clinicai/api-client';
+import type { VoiceAgentStatus } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Avatar } from '../../components/ui/Avatar';
@@ -10,17 +20,18 @@ import { Spinner } from '../../components/ui/Spinner';
 import { Badge, Cell, Row, Table } from '../../components/ui/Table';
 import { DateInput, Pager, SearchInput } from '../../components/ui/Toolbar';
 import { errorMessage } from '../../lib/problem';
+import { isClinicDay } from '@clinicai/shared';
 import { formatDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCan } from '../../lib/useCan';
+import { VOICE_AGENT_BADGE, voiceAgentSentence } from '../../lib/voiceAgentState';
 import { useClinic } from '../clinic/api';
-import { useOverviewQuery } from '../overview/api';
-import { AgentCard, VoiceMetrics } from './dashboard';
-import { useCallsQuery } from './api';
+import { useCallQuery, useCallsQuery } from './api';
 import { CallDetail } from './CallDetail';
-import { PillSelect } from './CallFilters';
+import { PillSelect } from '../../components/ui/PillSelect';
 import {
   callerLabel,
+  saidOnTheCall,
   directionLabel,
   durationLabel,
   outcomeBadge,
@@ -53,8 +64,7 @@ import {
  * The capture carries "AI call records and summaries are fictional", which was true of it and
  * is not true here: these rows are real calls. Its REVIEW column ("Needs review", "Reviewed")
  * has no field behind it, and a column that said the same thing on every row would be
- * decoration. The call detail carries the disabled "Mark as reviewed" control instead, which is
- * where somebody would look for it.
+ * decoration. A call has no review state yet, so nothing on this screen offers one.
  */
 
 const DIRECTION_OPTIONS = [
@@ -68,25 +78,115 @@ const STATUS_OPTIONS = [
   ...CALL_STATUSES.map((status) => ({ value: status, label: statusLabel(status) })),
 ];
 
+/** "20 calls", or "3 calls match" while a filter narrows the log. */
+export const callCount = (total: number, filtered: boolean): string =>
+  `${String(total)} ${total === 1 ? 'call' : 'calls'}${filtered ? (total === 1 ? ' matches' : ' match') : ''}`;
+
+/**
+ * THE AGENT IN ONE LINE (2026-12-01), under the log's heading: the number callers ring and
+ * whether the agent is answering it. The dashboard of cards that used to sit above the log is
+ * gone, at the clinic's request: the overview carries the counts. The state stays because an
+ * agent that is not answering is the one thing reception must not miss here.
+ */
+const AgentLine = ({
+  mapping,
+  voiceAgent,
+}: {
+  readonly mapping: SarvamMappingView | null;
+  readonly voiceAgent: VoiceAgentStatus;
+}) => {
+  const badge = VOICE_AGENT_BADGE[voiceAgent.state];
+
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="m-0 flex flex-wrap items-center gap-2 text-muted text-sm">
+        <Phone size={14} aria-hidden="true" />
+        <span>
+          Agent number{' '}
+          <strong className="font-semibold text-default tabular-nums">
+            {mapping?.agentPhone == null ? 'not assigned' : formatPhone(mapping.agentPhone)}
+          </strong>
+        </span>
+        <Badge kind={badge.kind}>{badge.label}</Badge>
+      </p>
+      {voiceAgent.state !== 'LIVE' && (
+        <p className="m-0 font-semibold text-default text-xs">{voiceAgentSentence(voiceAgent)}</p>
+      )}
+    </div>
+  );
+};
+
+/**
+ * A PATIENT'S CALL OR A NEW CALLER'S (2026-12-01), as a small tag beside the name rather than a
+ * column. Squared and outlined, so it never reads as the rounded status pill. The server decides
+ * it: the line was a patient's before the call began. Nothing for a platform role, which is not
+ * told whether a number is a patient's.
+ */
+const CallerTag = ({ known }: { readonly known: boolean | null }) => {
+  if (known === null) {
+    return null;
+  }
+
+  const Icon = known ? UserCheck : UserPlus;
+
+  return (
+    <span
+      className={cn(
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 font-semibold text-[0.6875rem]',
+        known
+          ? 'border-accent/25 bg-accent-surface/60 text-accent'
+          : 'border-warning/30 bg-warning-surface text-warning',
+      )}
+    >
+      <Icon size={11} strokeWidth={2.5} aria-hidden="true" />
+      {known ? 'Patient' : 'New caller'}
+    </span>
+  );
+};
+
 export const CallsPage = () => {
   const { data: clinic, isLoading: clinicLoading } = useClinic();
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
 
+  /**
+   * The overview's cards open this page already filtered (2026-11-27): "Calls Answered" with
+   * `?day=&direction=INBOUND&status=COMPLETED`, "Needs Attention" with `?day=&status=MISSED`.
+   * Read once as the filters' starting values, each checked, so a hand-edited link that names
+   * no real value is ignored rather than sent.
+   */
+  const [params, setParams] = useSearchParams();
+  const dayParam = params.get('day') ?? '';
+  const directionParam = params.get('direction') ?? '';
+  const statusParam = params.get('status') ?? '';
+
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
-  const [day, setDay] = useState('');
-  const [direction, setDirection] = useState('');
-  const [status, setStatus] = useState('');
+  const [day, setDay] = useState(isClinicDay(dayParam) ? dayParam : '');
+  const [direction, setDirection] = useState(
+    DIRECTION_OPTIONS.some((option) => option.value === directionParam) ? directionParam : '',
+  );
+  const [status, setStatus] = useState(
+    (CALL_STATUSES as readonly string[]).includes(statusParam) ? statusParam : '',
+  );
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [selected, setSelected] = useState<CallView | undefined>(undefined);
-  const [range, setRange] = useState<OverviewRange>('7d');
+  const [playRecording, setPlayRecording] = useState(false);
+  /** Cosmetic, as every UI check is: the API refuses a recording link to a role without it. */
+  const canHearRecording = useCan('recordings', 'read');
 
-  /**
-   * The dashboard needs `analytics:read`, which STAFF does not hold. They still get the call
-   * log and the agent's identity; the counts are not requested, so there is no 403 to show.
-   */
-  const canAnalyse = useCan('analytics', 'read');
-  const overview = useOverviewQuery({ range }, { skip: clinicLoading || !canAnalyse });
+  /** `?open=<id>` opens one call, which is how the top bar's search lands here. ID only. */
+  const openParam = params.get('open') ?? '';
+  const linked = useCallQuery(openParam, { skip: openParam === '' });
+  const shown = selected ?? (openParam === '' ? undefined : linked.data?.call);
+
+  const closeDetail = (): void => {
+    setSelected(undefined);
+    if (openParam !== '') {
+      const next = new URLSearchParams(params);
+      next.delete('open');
+      setParams(next, { replace: true });
+    }
+  };
 
   /**
    * Debounced, and the search goes to the SERVER.
@@ -123,25 +223,23 @@ export const CallsPage = () => {
 
   return (
     <>
-      {clinic !== undefined && (
-        <AgentCard
-          mapping={clinic.sarvamMapping}
-          voiceAgent={clinic.voiceAgent}
-          lastCallAt={canAnalyse ? (overview.data?.agent.lastCallAt ?? null) : undefined}
-          timeZone={timeZone}
-          range={canAnalyse ? range : undefined}
-          onRangeChange={setRange}
-        />
-      )}
-
-      {canAnalyse && <VoiceMetrics overview={overview.data} />}
-
       <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-0.5">
-          <h2 className="m-0 font-bold text-default text-lg tracking-[-0.3px]">Call log</h2>
-          <p className="m-0 text-muted text-sm">
-            Every call the agent handled, with its transcript and recording.
-          </p>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="m-0 font-bold text-default text-lg tracking-[-0.3px]">Call log</h2>
+            {/*
+             * EVERY MATCHING CALL, from the server, not the 25 on this page. It follows the
+             * filters, so it never claims a total the list below cannot show.
+             */}
+            {data !== undefined && (
+              <span className="rounded-full bg-accent-surface px-2.5 py-0.5 font-semibold text-accent text-xs tabular-nums">
+                {callCount(data.total, filtered)}
+              </span>
+            )}
+          </div>
+          {clinic !== undefined && (
+            <AgentLine mapping={clinic.sarvamMapping} voiceAgent={clinic.voiceAgent} />
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -284,14 +382,19 @@ export const CallsPage = () => {
                         <Avatar name={call.patient.fullName} />
                       )}
                       <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="truncate font-semibold text-default">
-                          {callerLabel(call)}
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-semibold text-default">
+                            {callerLabel(call)}
+                          </span>
+                          <CallerTag known={call.knownCaller} />
                         </span>
-                        {call.patient !== null && call.fromE164 !== null && (
-                          <small className="text-muted text-xs tabular-nums">
-                            {formatPhone(call.fromE164)}
-                          </small>
-                        )}
+                        {(call.patient !== null || saidOnTheCall(call)) &&
+                          call.fromE164 !== null && (
+                            <small className="text-muted text-xs tabular-nums">
+                              {formatPhone(call.fromE164)}
+                              {saidOnTheCall(call) && ' · name said on the call'}
+                            </small>
+                          )}
                       </span>
                     </span>
                   </Cell>
@@ -321,15 +424,42 @@ export const CallsPage = () => {
                     <span className="tabular-nums">{durationLabel(call.durationSeconds)}</span>
                   </Cell>
                   <Cell>
-                    <Button
-                      kind="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setSelected(call);
-                      }}
-                    >
-                      Open details
-                    </Button>
+                    <span className="flex items-center gap-2">
+                      {/*
+                       * A fixed slot for the play button on every row (2026-12-01), so "Open
+                       * details" lines up whether or not a call was recorded.
+                       */}
+                      <span className="flex w-8 shrink-0 justify-center">
+                        {call.hasRecording && canHearRecording && (
+                          <button
+                            type="button"
+                            aria-label={`Play the call from ${callerLabel(call)}`}
+                            title="Play the call"
+                            onClick={() => {
+                              setPlayRecording(true);
+                              setSelected(call);
+                            }}
+                            className="grid size-8 shrink-0 place-items-center rounded-full bg-[image:var(--ca-gradient-brand)] text-inverse shadow-accent transition-transform hover:scale-105"
+                          >
+                            <Play
+                              size={13}
+                              aria-hidden="true"
+                              className="translate-x-px fill-current"
+                            />
+                          </button>
+                        )}
+                      </span>
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setPlayRecording(false);
+                          setSelected(call);
+                        }}
+                      >
+                        Open details
+                      </Button>
+                    </span>
                   </Cell>
                 </Row>
               );
@@ -352,13 +482,16 @@ export const CallsPage = () => {
         </>
       )}
 
-      {selected !== undefined && (
+      {openParam !== '' && linked.isError && (
+        <Alert kind="danger">{errorMessage(linked.error, 'That call could not be opened.')}</Alert>
+      )}
+
+      {shown !== undefined && (
         <CallDetail
-          call={selected}
+          call={shown}
           timeZone={timeZone}
-          onClose={() => {
-            setSelected(undefined);
-          }}
+          playRecording={playRecording}
+          onClose={closeDetail}
         />
       )}
     </>

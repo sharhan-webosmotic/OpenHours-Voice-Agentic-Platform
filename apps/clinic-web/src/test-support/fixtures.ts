@@ -10,6 +10,7 @@ import type {
   OverviewResult,
   PatientDetail,
   PatientListPage,
+  PatientReportList,
 } from '@clinicai/api-client';
 import type { StubRoutes } from './harness';
 
@@ -35,6 +36,7 @@ import type { StubRoutes } from './harness';
 export const ORGANISATION_ID = 'org-1';
 export const PATIENT_ID = '0199ff00-0000-7000-8000-00000000d222';
 export const DOCTOR_ID = '0199ff00-0000-7000-8000-00000000e333';
+export const MEDICINE_SERVICE_ID = '0199ff00-0000-7000-8000-00000000f446';
 export const SERVICE_ID = '0199ff00-0000-7000-8000-00000000f444';
 export const APPOINTMENT_ID = '0199ff00-0000-7000-8000-000000010555';
 
@@ -92,13 +94,33 @@ export const clinic: ClinicDetailView = {
   telephony: null,
   faqs: [],
   services: [
-    { id: SERVICE_ID, name: 'Consultation', durationMinutes: 30, priceMinor: 50000, active: true },
+    {
+      id: SERVICE_ID,
+      name: 'Consultation',
+      durationMinutes: 30,
+      priceMinor: 50000,
+      active: true,
+      bookable: true,
+      priceAtVisit: false,
+    },
     {
       id: '0199ff00-0000-7000-8000-00000000f445',
       name: 'Retired Service',
       durationMinutes: 15,
       priceMinor: null,
       active: false,
+      bookable: true,
+      priceAtVisit: false,
+    },
+    // Priced at the visit and never booked (D-031): offered only when a visit is closed.
+    {
+      id: MEDICINE_SERVICE_ID,
+      name: 'Medicine',
+      durationMinutes: 15,
+      priceMinor: null,
+      active: true,
+      bookable: false,
+      priceAtVisit: true,
     },
   ],
   doctors: [
@@ -142,6 +164,8 @@ export const appointment: AppointmentView = {
   prescription: null,
   followUp: null,
   createdAt: '2026-11-01T00:00:00.000Z',
+  billing: null,
+  bookedPriceMinor: 50000,
 };
 
 export const patientList: PatientListPage = {
@@ -273,10 +297,13 @@ export const call: CallView = {
   appointmentId: APPOINTMENT_ID,
   hasRecording: true,
   verification: 'VERIFIED',
+  summary: null,
+  callerName: null,
+  knownCaller: true,
   createdAt: '2026-11-02T06:31:40.000Z',
 };
 
-export const callList: CallListPage = { items: [call], nextCursor: null };
+export const callList: CallListPage = { items: [call], nextCursor: null, total: 1 };
 
 export const callDetail: CallDetail = {
   call,
@@ -286,11 +313,27 @@ export const callDetail: CallDetail = {
   ],
 };
 
+export const REPORT_ID = '0199ff00-0000-7000-8000-00000000e333';
+
+/** One previous report on the fixture patient (D-028): no file name, by design. */
+export const patientReports: PatientReportList = {
+  items: [
+    {
+      id: REPORT_ID,
+      contentType: 'application/pdf',
+      sizeBytes: 245_760,
+      uploadedBy: 'Test Owner',
+      createdAt: '2026-11-02T06:00:00.000Z',
+    },
+  ],
+};
+
 export const baseRoutes: StubRoutes = {
   [`GET /api/v1/organisations/${ORGANISATION_ID}`]: { body: clinic },
   'GET /api/v1/patients': { body: patientList },
   'GET /api/v1/patients/summary': { body: { registered: 1, upcomingVisits: 1 } },
   [`GET /api/v1/patients/${PATIENT_ID}`]: { body: patientDetail },
+  [`GET /api/v1/patients/${PATIENT_ID}/reports`]: { body: patientReports },
   'GET /api/v1/appointments': { body: appointmentList },
   'GET /api/v1/appointments/agenda': { body: agenda() },
   'GET /api/v1/appointments/availability': { body: availability() },

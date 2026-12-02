@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import type { PatientDetail } from '@clinicai/api-client';
 import { Check, X } from 'lucide-react';
-import { Link } from 'react-router';
+import { useBooking } from '../appointments/BookingProvider';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader, Chip } from '../../components/ui/Card';
 import { MetricRow } from '../../components/ui/Stat';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
-import { clinicDay, clinicToday, formatLongDate, formatTime24 } from '../../lib/clinicTime';
+import { clinicDay, clinicToday, formatLongDate, formatTime } from '../../lib/clinicTime';
 import { AppointmentDetail } from '../appointments/AppointmentDetail';
 import { RescheduleForm } from '../appointments/RescheduleForm';
 import { useAppointmentQuery } from '../appointments/api';
@@ -42,15 +42,22 @@ const whenChip = (days: number): string =>
   days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : `in ${String(days)} days`;
 
 /** A pill-shaped link that reads as the ghost button beside a primary action. */
-const GhostLink = ({ to, children }: { readonly to: string; readonly children: string }) => (
-  <Link
-    to={to}
+/** A quiet pill action. */
+const GhostButton = ({
+  onClick,
+  children,
+}: {
+  readonly onClick: () => void;
+  readonly children: string;
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
     className="inline-flex h-10 items-center justify-center rounded-full bg-surface-muted px-[18px] font-semibold text-default text-sm transition-colors hover:bg-border"
   >
     {children}
-  </Link>
+  </button>
 );
-
 /**
  * The next appointment, as the redesign's reference draws its "Next booster" card: the day
  * large, the time and doctor under it, how far away it is in a chip, and the two actions as
@@ -68,7 +75,11 @@ export const NextAppointmentCard = ({
   readonly onOpen: (appointmentId: string) => void;
 }) => {
   const next = patient.nextAppointment;
-  const bookAnother = `/appointments?patientId=${patient.id}&book=1`;
+  const openBooking = useBooking();
+  // Over this profile, with the patient chosen (2026-11-30).
+  const bookAnother = (): void => {
+    openBooking({ patientId: patient.id });
+  };
 
   if (next === null) {
     return (
@@ -78,7 +89,7 @@ export const NextAppointmentCard = ({
         <div className="flex-1" />
         {canBook && (
           <div className="pt-5">
-            <GhostLink to={bookAnother}>Book an appointment</GhostLink>
+            <GhostButton onClick={bookAnother}>Book an appointment</GhostButton>
           </div>
         )}
       </Card>
@@ -103,7 +114,7 @@ export const NextAppointmentCard = ({
       </p>
       <p className="m-0 pt-1 text-muted text-sm">
         {[
-          `${formatLongDate(next.startAt, timeZone)} at ${formatTime24(next.startAt, timeZone)}`,
+          `${formatLongDate(next.startAt, timeZone)} at ${formatTime(next.startAt, timeZone)}`,
           row?.doctorName,
         ]
           .filter((part) => part !== undefined)
@@ -128,7 +139,7 @@ export const NextAppointmentCard = ({
             View details
           </Button>
         )}
-        {canBook && <GhostLink to={bookAnother}>Book another</GhostLink>}
+        {canBook && <GhostButton onClick={bookAnother}>Book another</GhostButton>}
       </div>
     </Card>
   );
@@ -167,32 +178,99 @@ export const VisitSummaryCard = ({
         value={count((item) => UPCOMING.has(item.status) && Date.parse(item.startAt) >= now)}
       />
       <MetricRow label="Cancelled" value={count((item) => item.status === 'CANCELLED')} />
-      <MetricRow label="Missed" value={count((item) => item.status === 'NO_SHOW')} />
+      <MetricRow label="Not visited" value={count((item) => item.status === 'NO_SHOW')} />
     </Card>
   );
 };
 
-/** The marker a timeline row opens with: what became of the visit, at a glance. */
-const Marker = ({ status }: { readonly status: string }) => {
-  if (status === 'COMPLETED') {
-    return (
-      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-ink text-inverse">
-        <Check size={13} strokeWidth={3} />
-      </span>
-    );
-  }
-
-  if (MISSED.has(status)) {
-    return (
-      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-muted text-subtle">
-        <X size={13} strokeWidth={2.5} />
-      </span>
-    );
-  }
-
-  return <span className="block size-6 shrink-0 rounded-full border-2 border-accent bg-surface" />;
+/** The ring and centre of an open visit's marker, in its status's own colour. */
+const OPEN_MARKER: Readonly<Record<string, { readonly ring: string; readonly dot: string }>> = {
+  success: { ring: 'border-success', dot: 'bg-success' },
+  warning: { ring: 'border-warning', dot: 'bg-warning' },
+  info: { ring: 'border-accent', dot: 'bg-accent' },
+  neutral: { ring: 'border-border-strong', dot: 'bg-border-strong' },
 };
 
+/**
+ * The marker on the line, coloured as the status (2026-11-30): it replaced the status chip, so
+ * it carries the status in words too, as its accessible name and its tooltip. Colour is never
+ * the only signal: a tick is a visit that happened, a cross one that did not, a ring one still
+ * to come.
+ */
+const Marker = ({ item }: { readonly item: HistoryItem }) => {
+  const label = statusLabel(item.status, item.source);
+  const kind = statusBadge(item.status, item.source);
+
+  if (item.status === 'COMPLETED') {
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        className="grid size-5 place-items-center rounded-full bg-ink text-inverse ring-4 ring-surface"
+      >
+        <Check size={11} strokeWidth={3} aria-hidden="true" />
+      </span>
+    );
+  }
+
+  if (MISSED.has(item.status)) {
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        className="grid size-5 place-items-center rounded-full border border-danger/40 bg-danger-surface text-danger ring-4 ring-surface"
+      >
+        <X size={10} strokeWidth={2.75} aria-hidden="true" />
+      </span>
+    );
+  }
+
+  const colour = OPEN_MARKER[kind] ?? OPEN_MARKER.neutral;
+
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={cn(
+        'grid size-5 place-items-center rounded-full border-2 bg-surface ring-4 ring-surface',
+        colour?.ring,
+      )}
+    >
+      <span className={cn('size-1.5 rounded-full', colour?.dot)} />
+    </span>
+  );
+};
+
+/** The day and time beside the line, in the clinic's own clock: "30 Nov", then "Mon · 11:15". */
+const WhenColumn = ({
+  startAt,
+  timeZone,
+}: {
+  readonly startAt: string;
+  readonly timeZone: string;
+}) => {
+  const part = (options: Intl.DateTimeFormatOptions): string =>
+    new Intl.DateTimeFormat('en-GB', { timeZone, ...options }).format(new Date(startAt));
+
+  return (
+    <span className="flex flex-col items-end whitespace-nowrap text-right leading-tight">
+      <span className="font-semibold text-default text-sm tabular-nums">
+        {part({ day: 'numeric', month: 'short' })}
+      </span>
+      <span className="text-muted text-xs tabular-nums">
+        {`${part({ weekday: 'short' })} · ${formatTime(startAt, timeZone)}`}
+      </span>
+    </span>
+  );
+};
+
+/**
+ * One visit on the line: its date on the left, its marker on the line, and a card for what it
+ * was, who it was with and what became of it.
+ */
 const TimelineEntry = ({
   item,
   timeZone,
@@ -201,51 +279,82 @@ const TimelineEntry = ({
   readonly item: HistoryItem;
   readonly timeZone: string;
   readonly onOpen: (appointmentId: string) => void;
-}) => (
-  <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-border-chrome border-b py-3.5 last:border-b-0">
-    {/* Decoration: the badge beside it says the status in words. */}
-    <span aria-hidden="true" className="flex">
-      <Marker status={item.status} />
-    </span>
+}) => {
+  const missed = MISSED.has(item.status);
 
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <strong
+  return (
+    <li className="grid grid-cols-[72px_20px_minmax(0,1fr)] items-center gap-x-4 pb-3 last:pb-0">
+      <WhenColumn startAt={item.startAt} timeZone={timeZone} />
+
+      <span className="relative z-10 flex justify-center">
+        <Marker item={item} />
+      </span>
+
+      <div
         className={cn(
-          'font-semibold text-sm',
-          MISSED.has(item.status) ? 'text-muted' : 'text-default',
+          'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-2.5 transition-colors',
+          missed
+            ? 'border-border-chrome border-dashed bg-surface'
+            : 'border-border-chrome bg-surface hover:border-accent/40 hover:bg-accent-surface/30',
         )}
       >
-        {item.serviceName ?? 'Appointment'}
-      </strong>
-      <span className="text-muted text-xs">{`${item.doctorName} · ${sourceLabel(item.source)}`}</span>
-    </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <strong
+            className={cn(
+              'truncate font-semibold text-sm',
+              missed ? 'text-muted line-through decoration-border' : 'text-default',
+            )}
+          >
+            {item.serviceName ?? 'Appointment'}
+          </strong>
+          <span className="truncate text-muted text-xs">
+            {`${item.doctorName} · ${sourceLabel(item.source)}`}
+          </span>
+        </span>
 
-    <span className="whitespace-nowrap text-muted text-sm tabular-nums">
-      {`${formatLongDate(item.startAt, timeZone)} · ${formatTime24(item.startAt, timeZone)}`}
-    </span>
+        <Button
+          kind="ghost"
+          size="sm"
+          onClick={() => {
+            onOpen(item.id);
+          }}
+        >
+          View appointment
+        </Button>
+      </div>
+    </li>
+  );
+};
 
-    <span className="w-[118px]">
-      <Badge kind={statusBadge(item.status, item.source)}>
-        {statusLabel(item.status, item.source)}
-      </Badge>
-    </span>
+/** The visits grouped by month in the clinic's calendar, keeping their newest-first order. */
+const byMonth = (
+  items: readonly HistoryItem[],
+  timeZone: string,
+): readonly { readonly month: string; readonly items: readonly HistoryItem[] }[] => {
+  const groups: { month: string; items: HistoryItem[] }[] = [];
+  const monthOf = (startAt: string): string =>
+    new Intl.DateTimeFormat('en-GB', { timeZone, month: 'long', year: 'numeric' }).format(
+      new Date(startAt),
+    );
 
-    <Button
-      kind="ghost"
-      size="sm"
-      onClick={() => {
-        onOpen(item.id);
-      }}
-    >
-      View appointment
-    </Button>
-  </li>
-);
+  for (const item of items) {
+    const month = monthOf(item.startAt);
+    const last = groups.at(-1);
+    if (last?.month === month) {
+      last.items.push(item);
+    } else {
+      groups.push({ month, items: [item] });
+    }
+  }
+
+  return groups;
+};
 
 /**
- * Every appointment on the record, newest first, as the reference's "Program" list: a marker
- * that is filled for a visit that happened, a ring for one still to come and a cross for one
- * that did not, then the service, and the date right-aligned.
+ * Every appointment on the record, newest first, as a timeline (2026-11-30): a line down the
+ * left with a marker per visit (filled for a visit that happened, a ring for one still to
+ * come, a cross for one that did not), its day and time beside the line, and a card for the
+ * visit. The months are labelled on the line, so a long history reads in chapters.
  */
 export const PatientTimeline = ({
   patient,
@@ -265,11 +374,25 @@ export const PatientTimeline = ({
     {patient.appointments.length === 0 ? (
       <p className="m-0 py-8 text-center text-muted text-sm">No appointments yet.</p>
     ) : (
-      <ol className="m-0 list-none p-0">
-        {patient.appointments.map((item) => (
-          <TimelineEntry key={item.id} item={item} timeZone={timeZone} onOpen={onOpen} />
+      <div className="relative pt-1">
+        {/* The line itself, behind the markers, centred on their column. */}
+        <span
+          aria-hidden="true"
+          className="absolute top-3 bottom-3 left-[97px] w-0.5 rounded-full bg-border-chrome"
+        />
+        {byMonth(patient.appointments, timeZone).map((group) => (
+          <section key={group.month} aria-label={group.month} className="relative">
+            <h4 className="m-0 mb-3 ml-[84px] inline-flex rounded-full border border-border-chrome bg-surface px-3 py-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
+              {group.month}
+            </h4>
+            <ol className="m-0 mb-4 list-none p-0">
+              {group.items.map((item) => (
+                <TimelineEntry key={item.id} item={item} timeZone={timeZone} onOpen={onOpen} />
+              ))}
+            </ol>
+          </section>
         ))}
-      </ol>
+      </div>
     )}
   </Card>
 );

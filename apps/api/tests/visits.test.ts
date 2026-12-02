@@ -7,7 +7,7 @@ import { uuidV7 } from '../src/common/uuid.js';
 import { jsonBody, problemBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
-import { markHoursCollected, nextBookableStart } from './support/clinic-schedule.js';
+import { bookableLocal, markHoursCollected, nextBookableStart } from './support/clinic-schedule.js';
 import { JPEG_BYTES, PDF_BYTES, stored } from './support/storage-stub.js';
 import { recordVisit, uploadPrescription } from './support/visit-requests.js';
 
@@ -132,7 +132,7 @@ describe('closing a visit', () => {
       prescriptionId,
       followUp: { dueOn, notes: 'Review the ECG.' },
     });
-    expect(done.status).toBe(204);
+    expect(done.status).toBe(200);
 
     const view = await appointment(token, id);
     expect(view.status).toBe('COMPLETED');
@@ -161,7 +161,7 @@ describe('closing a visit', () => {
     expect(uploaded.status).toBe(201);
 
     const { prescriptionId } = jsonBody<{ prescriptionId: string }>(uploaded);
-    expect((await visit(token, id, { prescriptionId })).status).toBe(204);
+    expect((await visit(token, id, { prescriptionId })).status).toBe(200);
     expect((await appointment(token, id)).followUp).toBeNull();
   }, 120_000);
 
@@ -200,7 +200,8 @@ describe('closing a visit', () => {
 
     expect(response.status).toBe(400);
     expect(problemBody(response).detail).toBe('Upload the prescription for this visit first.');
-    expect((await appointment(token, id)).status).toBe('SCHEDULED');
+    // Left open: a desk booking is confirmed as it is made (D-027).
+    expect((await appointment(token, id)).status).toBe('CONFIRMED');
   }, 120_000);
 
   it('refuses a follow-up in the past, and leaves the visit open', async () => {
@@ -216,7 +217,8 @@ describe('closing a visit', () => {
     });
 
     expect(response.status).toBe(400);
-    expect((await appointment(token, id)).status).toBe('SCHEDULED');
+    // Left open: a desk booking is confirmed as it is made (D-027).
+    expect((await appointment(token, id)).status).toBe('CONFIRMED');
   }, 120_000);
 
   it('records a visit once, however often it is submitted', async () => {
@@ -224,7 +226,7 @@ describe('closing a visit', () => {
     const id = await book();
     const prescriptionId = await recordVisit(app, token, id);
 
-    expect((await visit(token, id, { prescriptionId })).status).not.toBe(204);
+    expect((await visit(token, id, { prescriptionId })).status).not.toBe(200);
   }, 120_000);
 
   it('takes no prescription for a cancelled appointment', async () => {
@@ -282,5 +284,59 @@ describe('who may close a visit', () => {
           .set('Authorization', `Bearer ${stranger}`)
       ).status,
     ).toBe(404);
+  }, 120_000);
+});
+
+describe('a follow-up date books the follow-up (2026-12-01)', () => {
+  const closeWithFollowUp = async (dueOn: string) => {
+    const token = await tokenFor('staff');
+    const id = await book();
+    const uploaded = await uploadPrescription(app, token, id);
+    const { prescriptionId } = jsonBody<{ prescriptionId: string }>(uploaded);
+    const done = await visit(token, id, { prescriptionId, followUp: { dueOn, notes: null } });
+    expect(done.status).toBe(200);
+    return {
+      token,
+      booked: jsonBody<{ followUpAppointment: { id: string; startAt: string } | null }>(done)
+        .followUpAppointment,
+    };
+  };
+
+  it('books the first free time that day, with the same patient, doctor and service', async () => {
+    // A Monday four weeks out, which no other test books: its first free time is opening.
+    const { date } = bookableLocal(16 * 4);
+    const { token, booked } = await closeWithFollowUp(date);
+
+    expect(booked).not.toBeNull();
+    const followUp = jsonBody<{
+      readonly status: string;
+      readonly startAt: string;
+      readonly patient: { readonly id: string };
+      readonly doctor: { readonly id: string };
+      readonly service: { readonly id: string } | null;
+    }>(
+      await request(app)
+        .get(`/api/v1/appointments/${booked?.id ?? ''}`)
+        .set('Authorization', `Bearer ${token}`),
+    );
+    expect(followUp).toMatchObject({
+      status: 'CONFIRMED',
+      startAt: booked?.startAt,
+      patient: { id: clinic.ids.patients },
+      doctor: { id: clinic.ids.doctors },
+      service: { id: clinic.ids.services },
+    });
+    expect(clinicDayOf(new Date(followUp.startAt), TIME_ZONE)).toBe(date);
+    // 09:00 in the clinic, the day's first time.
+    expect(new Date(followUp.startAt).toISOString()).toBe(
+      new Date(`${date}T03:30:00.000Z`).toISOString(),
+    );
+  }, 120_000);
+
+  it('books nothing when the day offers no time, and leaves it to the desk', async () => {
+    // Past the fixture's 60 days of advance booking: no time can be offered.
+    const { booked } = await closeWithFollowUp(addDays(today(), 90));
+
+    expect(booked).toBeNull();
   }, 120_000);
 });

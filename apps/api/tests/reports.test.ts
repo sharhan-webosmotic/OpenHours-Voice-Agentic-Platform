@@ -1,0 +1,194 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { hashPassword } from '../src/common/passwords.js';
+import { uuidV7 } from '../src/common/uuid.js';
+import { jsonBody } from '../src/test-support/http.js';
+import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
+import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
+
+/**
+ * Reports (D-029) against a real database: the clinic owner only, one clinic's rows only, the
+ * first-visit rule over the patient's whole history, the PDF, and the audit row.
+ */
+
+const PASSWORD = 'correct-horse-battery-staple';
+const app = createApp({ readiness: () => Promise.resolve() });
+
+let clinic: OrganisationGraph;
+let other: OrganisationGraph;
+const emails = new Map<string, string>();
+/** A patient with three bookings: a cancelled one, then the first visit, then a follow-up. */
+let historyPatientId = '';
+
+const day = (offset: number): string => {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+};
+
+beforeAll(async () => {
+  const passwordHash = await hashPassword(PASSWORD);
+
+  await asPlatform(ownerClient(), async (tx) => {
+    clinic = await createOrganisationGraph(tx, 'Reports Clinic');
+    other = await createOrganisationGraph(tx, 'Reports Other');
+
+    const users = [
+      ['owner', 'CLINIC_OWNER', clinic.organisationId],
+      ['manager', 'CLINIC_MANAGER', clinic.organisationId],
+      ['staff', 'STAFF', clinic.organisationId],
+      ['admin', 'SUPER_ADMIN', null],
+    ] as const;
+
+    for (const [label, role, organisationId] of users) {
+      const id = uuidV7();
+      const email = `reports.${label}.${id.slice(-8)}@test.invalid`;
+      await tx.user.create({
+        data: {
+          id,
+          organisationId,
+          email,
+          passwordHash,
+          fullName: `Reports ${label}`,
+          role,
+          status: 'ACTIVE',
+        },
+      });
+      emails.set(label, email);
+    }
+
+    historyPatientId = uuidV7();
+    await tx.patient.create({
+      data: {
+        id: historyPatientId,
+        organisationId: clinic.organisationId,
+        fullName: 'Synthetic History Patient',
+        phone: '+919811100001',
+      },
+    });
+
+    // Midday UTC on days well apart, so no booking overlaps the fixture's own.
+    const book = (offset: number, status: 'CANCELLED' | 'COMPLETED' | 'CONFIRMED') => {
+      const start = new Date(`${day(offset)}T06:30:00.000Z`);
+      return tx.appointment.create({
+        data: {
+          id: uuidV7(),
+          organisationId: clinic.organisationId,
+          patientId: historyPatientId,
+          doctorId: clinic.ids.doctors ?? '',
+          startAt: start,
+          endAt: new Date(start.getTime() + 15 * 60_000),
+          status,
+          source: 'DASHBOARD',
+          ...(status === 'CANCELLED' ? { cancelledAt: new Date() } : {}),
+        },
+      });
+    };
+    await book(-20, 'CANCELLED');
+    await book(-10, 'COMPLETED');
+    await book(-5, 'CONFIRMED');
+  });
+}, 180_000);
+
+afterAll(async () => {
+  await disconnectAll();
+});
+
+const tokenFor = async (label: string): Promise<string> => {
+  const response = await request(app)
+    .post('/api/v1/auth/login')
+    .send({ email: emails.get(label), password: PASSWORD });
+  expect(response.status).toBe(200);
+  return jsonBody<{ accessToken: string }>(response).accessToken;
+};
+
+type Document = {
+  readonly title: string;
+  readonly rows: readonly Record<string, string>[];
+  readonly summary: readonly { label: string; value: string }[];
+  readonly truncated: boolean;
+};
+
+const report = async (token: string, type: string, from = day(-30), to = day(1)) =>
+  request(app)
+    .get(`/api/v1/reports/${type}?from=${from}&to=${to}`)
+    .set('Authorization', `Bearer ${token}`);
+
+describe('the reports', () => {
+  it('marks a patient’s earliest booking that was not cancelled as their first visit', async () => {
+    const response = await report(await tokenFor('owner'), 'appointments');
+
+    expect(response.status).toBe(200);
+    const rows = jsonBody<Document>(response).rows.filter(
+      (row) => row.patient === 'Synthetic History Patient',
+    );
+    expect(rows.map((row) => [row.status, row.visitType])).toEqual([
+      ['Cancelled', 'First visit'],
+      ['Visited', 'First visit'],
+      ['Confirmed', 'Follow-up'],
+    ]);
+  }, 120_000);
+
+  it('lists the patients registered in the period with their visit history', async () => {
+    const response = await report(await tokenFor('owner'), 'patients');
+
+    expect(response.status).toBe(200);
+    const row = jsonBody<Document>(response).rows.find(
+      (candidate) => candidate.patientId === historyPatientId,
+    );
+    expect(row).toMatchObject({ phone: '+91 98111 00001', bookings: '2', visits: '1' });
+  }, 120_000);
+
+  it('reads calls for the period', async () => {
+    const response = await report(await tokenFor('owner'), 'calls');
+    expect(response.status).toBe(200);
+    expect(jsonBody<Document>(response).title).toBe('Call logs report');
+  }, 120_000);
+
+  it('never includes another clinic’s rows', async () => {
+    const response = await report(await tokenFor('owner'), 'patients');
+    const ids = jsonBody<Document>(response).rows.map((row) => row.patientId);
+    expect(ids).not.toContain(other.ids.patients);
+  }, 120_000);
+
+  it('returns the PDF itself when no storage is configured, and audits the export', async () => {
+    const response = await request(app)
+      .get(`/api/v1/reports/appointments/pdf?from=${day(-30)}&to=${day(1)}`)
+      .set('Authorization', `Bearer ${await tokenFor('owner')}`);
+
+    expect(response.status).toBe(200);
+    const body = jsonBody<{ delivery: string; fileName: string; contentBase64: string }>(response);
+    expect(body.delivery).toBe('inline');
+    expect(body.fileName).toBe(`appointments-report-${day(-30)}-to-${day(1)}.pdf`);
+    expect(Buffer.from(body.contentBase64, 'base64').subarray(0, 5).toString('latin1')).toBe(
+      '%PDF-',
+    );
+
+    const audited = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findFirst({
+        where: { organisationId: clinic.organisationId, action: 'report.exported' },
+        orderBy: { createdAt: 'desc' },
+        select: { metadata: true },
+      }),
+    );
+    expect(audited?.metadata).toMatchObject({ reportType: 'appointments' });
+    expect(JSON.stringify(audited?.metadata)).not.toContain('Synthetic History Patient');
+  }, 120_000);
+});
+
+describe('who may read a report', () => {
+  it.each(['manager', 'staff', 'admin'])('refuses %s: reports are the owner’s', async (label) => {
+    expect((await report(await tokenFor(label), 'patients')).status).toBe(403);
+  });
+
+  it('refuses a range that ends before it starts, or runs past a year', async () => {
+    const token = await tokenFor('owner');
+    expect((await report(token, 'patients', day(0), day(-1))).status).toBe(400);
+    expect((await report(token, 'patients', day(-400), day(0))).status).toBe(400);
+  });
+
+  it('refuses a report type that does not exist', async () => {
+    expect((await report(await tokenFor('owner'), 'prescriptions')).status).toBe(400);
+  });
+});

@@ -73,10 +73,12 @@ const renderHours = (configuration: ClinicConfiguration): string => {
 const renderServices = (configuration: ClinicConfiguration): string =>
   bulleted(
     configuration.services
-      .filter((candidate) => candidate.active)
+      // Only what a caller can book (D-031): a charge such as medicines is the desk's alone.
+      .filter((candidate) => candidate.active && candidate.bookable)
       .map((candidate) => {
-        const price =
-          candidate.priceMinor === null
+        const price = candidate.priceAtVisit
+          ? 'price decided at the visit, so do not quote one'
+          : candidate.priceMinor === null
             ? 'price not recorded, so do not quote one'
             : `approximately ${String(Math.round(candidate.priceMinor / 100))} rupees`;
         return `${candidate.name}: ${String(candidate.durationMinutes)} minutes, ${price}`;

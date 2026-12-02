@@ -60,12 +60,19 @@ const callViewSchema = z.object({
   hasRecording: z.boolean(),
   /** Whether Sarvam's interactions list holds the call. NOT_FOUND is the one to flag. */
   verification: z.enum(['UNCHECKED', 'VERIFIED', 'NOT_FOUND']),
+  /** Sarvam's summary and the name the caller gave. PHI; null for a platform role. */
+  summary: z.string().nullable(),
+  callerName: z.string().nullable(),
+  /** The line was a patient's before the call began. Null for a platform role. */
+  knownCaller: z.boolean().nullable(),
   createdAt: z.string(),
 });
 
 export const callListResponseSchema = z.object({
   items: z.array(callViewSchema),
   nextCursor: z.string().nullable(),
+  /** Every call the filters select, across all pages. */
+  total: z.number().int().nonnegative(),
 });
 
 export const callDetailResponseSchema = z.object({

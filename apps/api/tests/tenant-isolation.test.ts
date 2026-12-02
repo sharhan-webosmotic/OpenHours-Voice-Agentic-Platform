@@ -50,6 +50,7 @@ const TENANT_TABLES = [
   'organisations',
   'outbound_calls',
   'pairing_codes',
+  'patient_reports',
   'patients',
   'phone_numbers',
   'prescription_items',
@@ -57,6 +58,7 @@ const TENANT_TABLES = [
   'services',
   'support_sessions',
   'users',
+  'visit_charges',
   'voice_agents',
   'webhook_events',
 ] as const;

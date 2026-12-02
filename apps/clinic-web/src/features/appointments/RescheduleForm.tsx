@@ -9,7 +9,7 @@ import { TextAreaField } from '../../components/ui/Input';
 import { DateInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
-import { clinicDay, clinicToday, formatDateTime } from '../../lib/clinicTime';
+import { clinicDay, clinicToday, formatDateTime, formatTime } from '../../lib/clinicTime';
 import { useAvailabilityQuery, useRescheduleMutation } from './api';
 
 /**
@@ -166,7 +166,7 @@ export const RescheduleForm = ({
                           : 'border-border-chrome bg-surface text-default hover:border-accent hover:text-accent',
                       )}
                     >
-                      {slot.label}
+                      {formatTime(slot.startAt, timeZone)}
                     </button>
                   ))}
                 </div>

@@ -10,14 +10,14 @@ import { AppRoutes } from './routes';
  * a search box, today's date, a New Appointment button and the signed-in person.
  *
  * What is asserted is what would quietly decay: the menu growing back to nine, a page
- * vanishing because it left the menu, and a search box that looks live without being so.
+ * vanishing because it left the menu, and the header's controls going missing.
  */
 
 const signedIn = () =>
   stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes: baseRoutes });
 
 describe('the sidebar', () => {
-  it('has the six items, the day’s work first and the clinic’s setup after', async () => {
+  it('has the seven items, the day’s work first and the clinic’s setup after', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
     const menu = await screen.findByRole('navigation', { name: 'Main' });
@@ -29,7 +29,8 @@ describe('the sidebar', () => {
       'Overview',
       'Appointments',
       'Patients',
-      'Call History',
+      'AI Call History',
+      'Reports',
       'Services',
       'Clinic Settings',
     ]);
@@ -47,15 +48,13 @@ describe('the sidebar', () => {
 });
 
 describe('the header', () => {
-  it('has a search box that looks as drawn and says it is not available', async () => {
+  it('has a working search box, as drawn (its behaviour is in features/search)', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
     const search = await screen.findByLabelText('Search patients, appointments or calls');
 
-    expect(search).toBeDisabled();
+    expect(search).toBeEnabled();
     expect(search).toHaveAttribute('placeholder', 'Search patients, appointments or calls…');
-    // The sentence a screen reader hears, since the ⌘K chip is decoration.
-    expect(search).toHaveAccessibleDescription('Not available yet.');
   });
 
   it('is not the patient search, which is on the page and works', async () => {
@@ -64,14 +63,14 @@ describe('the header', () => {
     expect(await screen.findByLabelText('Search patients')).toBeEnabled();
   });
 
-  it('opens the booking form from New Appointment', async () => {
+  it('opens the booking form from New Appointment over the current page (2026-11-30)', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
-    const link = await screen.findByRole('link', { name: 'New Appointment' });
+    await userEvent.click(await screen.findByRole('button', { name: 'New Appointment' }));
 
-    // The appointments screen opens its form from `?book=1`, which is how a profile's
-    // "Create appointment" already reaches it.
-    expect(link).toHaveAttribute('href', '/appointments?book=1');
+    // The sheet is the shell's: it opens here, and the patients page stays behind it.
+    expect(await screen.findByRole('dialog', { name: /Book/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Search patients')).toBeInTheDocument();
   });
 
   it('keeps Logout in the account card behind the name', async () => {

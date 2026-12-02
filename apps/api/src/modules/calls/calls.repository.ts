@@ -32,6 +32,9 @@ export type CallRow = {
   readonly verification: CallVerification;
   readonly patient: { readonly id: string; readonly fullName: string } | null;
   readonly appointmentId: string | null;
+  /** PHI: the provider's summary and the name the caller gave (2026-11-30). */
+  readonly summary: string | null;
+  readonly callerName: string | null;
   readonly createdAt: Date;
 };
 
@@ -50,6 +53,8 @@ const CALL_SELECT = {
   hasRecording: true,
   verification: true,
   appointmentId: true,
+  summary: true,
+  callerName: true,
   createdAt: true,
   patient: { select: { id: true, fullName: true } },
 } as const;
@@ -65,6 +70,9 @@ export type UpsertCallInput = {
   readonly endedAt: Date | null;
   readonly durationSeconds: number | null;
   readonly patientId: string | null;
+  /** The provider's output variables (2026-11-30). PHI. Absent from the catch-up job's rows. */
+  readonly summary?: string | null;
+  readonly callerName?: string | null;
   /**
    * Set by the catch-up job, which builds the call from Sarvam's own interactions list and so
    * has verified it by construction. The webhook leaves it to the recording job.
@@ -107,6 +115,12 @@ export const upsertFromProvider = async (
         ...(input.endedAt === null ? {} : { endedAt: input.endedAt }),
         ...(input.durationSeconds === null ? {} : { durationSeconds: input.durationSeconds }),
         ...(input.patientId === null ? {} : { patientId: input.patientId }),
+        ...(input.summary === undefined || input.summary === null
+          ? {}
+          : { summary: input.summary }),
+        ...(input.callerName === undefined || input.callerName === null
+          ? {}
+          : { callerName: input.callerName }),
         ...(input.verification === undefined
           ? {}
           : { verification: input.verification, verifiedAt: new Date() }),
@@ -144,6 +158,8 @@ export const upsertFromProvider = async (
         endedAt: input.endedAt,
         durationSeconds: input.durationSeconds,
         patientId: input.patientId,
+        summary: input.summary ?? null,
+        callerName: input.callerName ?? null,
         ...(input.verification === undefined
           ? {}
           : { verification: input.verification, verifiedAt: new Date() }),
@@ -264,41 +280,51 @@ export type ListFilters = {
  * arrived without one, so `createdAt` is the sort key with the id as the tiebreaker, which
  * keeps the cursor total.
  */
-export const list = async (db: TenantDb, filters: ListFilters): Promise<readonly CallRow[]> => {
+/** The calls the filters select, shared by the page and its count so the two cannot disagree. */
+const whereFor = (filters: Omit<ListFilters, 'cursor' | 'take'>) => {
   const digits = (filters.search ?? '').replace(/[^\d]/g, '');
 
-  return db.call.findMany({
-    where: {
-      organisationId: filters.organisationId,
-      ...(filters.direction === undefined ? {} : { direction: filters.direction }),
-      ...(filters.status === undefined || filters.status.length === 0
-        ? {}
-        : { status: { in: [...filters.status] } }),
-      ...(filters.from === undefined && filters.to === undefined
-        ? {}
-        : {
-            startedAt: {
-              ...(filters.from === undefined ? {} : { gte: filters.from }),
-              ...(filters.to === undefined ? {} : { lt: filters.to }),
-            },
-          }),
-      ...(filters.ownDoctorId === undefined
-        ? {}
-        : { appointment: { doctorId: filters.ownDoctorId } }),
-      ...(digits.length < 2
-        ? {}
-        : {
-            // The caller's number, not the clinic's: every row shares the agent number, so
-            // matching both would return the whole table for any fragment of it.
-            fromE164: { contains: digits },
-          }),
-    },
+  return {
+    organisationId: filters.organisationId,
+    ...(filters.direction === undefined ? {} : { direction: filters.direction }),
+    ...(filters.status === undefined || filters.status.length === 0
+      ? {}
+      : { status: { in: [...filters.status] } }),
+    ...(filters.from === undefined && filters.to === undefined
+      ? {}
+      : {
+          startedAt: {
+            ...(filters.from === undefined ? {} : { gte: filters.from }),
+            ...(filters.to === undefined ? {} : { lt: filters.to }),
+          },
+        }),
+    ...(filters.ownDoctorId === undefined
+      ? {}
+      : { appointment: { doctorId: filters.ownDoctorId } }),
+    ...(digits.length < 2
+      ? {}
+      : {
+          // The caller's number, not the clinic's: every row shares the agent number, so
+          // matching both would return the whole table for any fragment of it.
+          fromE164: { contains: digits },
+        }),
+  };
+};
+
+export const list = async (db: TenantDb, filters: ListFilters): Promise<readonly CallRow[]> =>
+  db.call.findMany({
+    where: whereFor(filters),
     select: CALL_SELECT,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: filters.take,
     ...(filters.cursor === undefined ? {} : { cursor: { id: filters.cursor }, skip: 1 }),
   });
-};
+
+/** How many calls the filters select across every page, for the heading of Call History. */
+export const count = async (
+  db: TenantDb,
+  filters: Omit<ListFilters, 'cursor' | 'take'>,
+): Promise<number> => db.call.count({ where: whereFor(filters) });
 
 export const findById = async (
   db: TenantDb,
@@ -350,4 +376,106 @@ export const solePatientByPhone = async (
   });
 
   return rows.length === 1 ? (rows[0]?.id ?? null) : null;
+};
+
+/**
+ * When each of these lines was first registered to a patient (2026-12-01), for telling a
+ * patient's call from a new caller's in Call History. One query for a page of calls. A deleted
+ * record does not count, as it does not when a call is linked.
+ */
+export const firstRegisteredByPhone = async (
+  db: TenantDb,
+  organisationId: string,
+  phones: readonly string[],
+): Promise<ReadonlyMap<string, Date>> => {
+  const wanted = [...new Set(phones.filter((phone) => phone !== ''))];
+
+  if (wanted.length === 0) {
+    return new Map();
+  }
+
+  const rows = await db.patient.groupBy({
+    by: ['phone'],
+    where: { organisationId, phone: { in: wanted }, deletedAt: null },
+    _min: { createdAt: true },
+  });
+
+  return new Map(
+    rows.flatMap((row) => (row._min.createdAt === null ? [] : [[row.phone, row._min.createdAt]])),
+  );
+};
+
+/**
+ * Incoming calls from these lines in a window, for matching an AI booking to the call it was
+ * made on (2026-11-30). Only what the match needs: the line, when the call ran, and whether a
+ * recording is stored. The key itself is never selected.
+ */
+export const callsFromLinesBetween = async (
+  db: TenantDb,
+  organisationId: string,
+  lines: readonly string[],
+  from: Date,
+  to: Date,
+): Promise<
+  readonly {
+    readonly id: string;
+    readonly fromE164: string;
+    readonly startedAt: Date | null;
+    readonly endedAt: Date | null;
+    readonly hasRecording: boolean;
+  }[]
+> => {
+  const rows = await db.call.findMany({
+    where: {
+      organisationId,
+      direction: 'INBOUND',
+      fromE164: { in: [...lines] },
+      startedAt: { gte: from, lte: to },
+    },
+    select: { id: true, fromE164: true, startedAt: true, endedAt: true, recordingKey: true },
+    orderBy: { startedAt: 'asc' },
+    take: 500,
+  });
+
+  return rows.map((row) => ({
+    id: row.id,
+    fromE164: row.fromE164,
+    startedAt: row.startedAt,
+    endedAt: row.endedAt,
+    hasRecording: row.recordingKey !== null,
+  }));
+};
+
+/**
+ * Fills a call's summary and caller name where they are still empty (2026-11-30), for the
+ * backfill from stored events. Never overwrites: a value already there stays. Returns how many
+ * of the two it wrote.
+ */
+export const fillOutputs = async (
+  db: TenantDb,
+  organisationId: string,
+  externalCallId: string,
+  outputs: { readonly summary: string | null; readonly callerName: string | null },
+): Promise<number> => {
+  const where = { organisationId, provider: 'SARVAM' as const, externalCallId };
+  const summary =
+    outputs.summary === null
+      ? 0
+      : (
+          await db.call.updateMany({
+            where: { ...where, summary: null },
+            data: { summary: outputs.summary },
+          })
+        ).count;
+  const callerName =
+    outputs.callerName === null
+      ? 0
+      : (
+          await db.call.updateMany({
+            where: { ...where, callerName: null },
+            data: { callerName: outputs.callerName },
+          })
+        ).count;
+
+  return summary + callerName;
 };

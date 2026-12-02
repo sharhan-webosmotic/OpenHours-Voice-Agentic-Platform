@@ -14,6 +14,7 @@ import { record, recordRead } from '../audit/audit.service.js';
 import { organisationTimeZone } from '../appointments/appointments.repository.js';
 import { createObjectStorage, type StorageClient } from '../../storage/object-storage.js';
 import * as repository from './calls.repository.js';
+import { isKnownCaller, otherParty, type CallLine } from './known-caller.js';
 import type { ListCallsQuery } from './calls.schemas.js';
 
 /**
@@ -54,12 +55,32 @@ export type CallView = {
   readonly appointmentId: string | null;
   readonly hasRecording: boolean;
   readonly verification: 'UNCHECKED' | 'VERIFIED' | 'NOT_FOUND';
+  /**
+   * Sarvam's summary of the call and the name the caller gave, from the agent's output
+   * variables (2026-11-30). PHI, so null for a platform role, as the numbers are.
+   */
+  readonly summary: string | null;
+  readonly callerName: string | null;
+  /**
+   * Whether the line belonged to a patient BEFORE the call began (2026-12-01): a patient's call
+   * rather than a new caller's. Somebody the agent registered during the call is still a new
+   * caller. Null for a platform role, as whether a number is a patient's is the clinic's to know.
+   */
+  readonly knownCaller: boolean | null;
   readonly createdAt: string;
 };
 
 const iso = (value: Date | null): string | null => value?.toISOString() ?? null;
 
-const toView = (row: repository.CallRow): CallView => ({
+/** When each call's other party was first registered to a patient: one query for the calls. */
+export const knownCallersOf = async (
+  db: TenantDb,
+  organisationId: string,
+  rows: readonly CallLine[],
+): Promise<ReadonlyMap<string, Date>> =>
+  repository.firstRegisteredByPhone(db, organisationId, rows.map(otherParty));
+
+const toView = (row: repository.CallRow, registered: ReadonlyMap<string, Date>): CallView => ({
   id: row.id,
   externalCallId: row.externalCallId,
   direction: row.direction,
@@ -78,6 +99,9 @@ const toView = (row: repository.CallRow): CallView => ({
   // Whether Sarvam's own records hold the call (D-006, after the fact). Independent of the
   // recording: a clinic that does not record has real calls with no audio.
   verification: row.verification,
+  summary: row.summary,
+  callerName: row.callerName,
+  knownCaller: isKnownCaller(row, registered),
   createdAt: row.createdAt.toISOString(),
 });
 
@@ -87,6 +111,9 @@ const toMetadataView = (view: CallView): CallView => ({
   fromE164: null,
   toE164: null,
   patient: null,
+  summary: null,
+  callerName: null,
+  knownCaller: null,
 });
 
 /**
@@ -141,7 +168,11 @@ export const list = async (
   principal: Principal,
   requestedOrganisationId: string | undefined,
   query: ListCallsQuery,
-): Promise<{ readonly items: readonly CallView[]; readonly nextCursor: string | null }> => {
+): Promise<{
+  readonly items: readonly CallView[];
+  readonly nextCursor: string | null;
+  readonly total: number;
+}> => {
   const scope = requirePermission('call_history', 'read', principal);
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
@@ -149,16 +180,24 @@ export const list = async (
     const doctorId = await ownDoctorId(db, organisationId, principal, scope);
     const window = await windowFor(db, organisationId, query);
 
-    const rows = await repository.list(db, {
+    const filters = {
       organisationId,
       ...window,
       ...(query.direction === undefined ? {} : { direction: query.direction }),
       ...(query.status === undefined ? {} : { status: query.status }),
       ...(query.q === undefined ? {} : { search: query.q }),
-      ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
       ...(doctorId === undefined ? {} : { ownDoctorId: doctorId }),
+    };
+    const rows = await repository.list(db, {
+      ...filters,
+      ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
       take: query.limit + 1,
     });
+    /**
+     * EVERY MATCHING CALL, not this page: the heading says how many calls the filters select,
+     * which a page of 25 cannot. A count of rows the reader may see, so it carries no PHI.
+     */
+    const total = await repository.count(db, filters);
 
     const page = rows.slice(0, query.limit);
 
@@ -169,11 +208,13 @@ export const list = async (
       scope,
     });
 
-    const views = page.map(toView);
+    const registered = await knownCallersOf(db, organisationId, page);
+    const views = page.map((row) => toView(row, registered));
 
     return {
       items: scope === 'metadata' ? views.map(toMetadataView) : views,
       nextCursor: rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,
+      total,
     };
   });
 };
@@ -211,7 +252,7 @@ export const get = async (
 
     await recordRead(db, 'call', callId, { scope, transcriptTurns: transcript.length });
 
-    const view = toView(row);
+    const view = toView(row, await knownCallersOf(db, organisationId, [row]));
 
     return {
       call: scope === 'metadata' ? toMetadataView(view) : view,

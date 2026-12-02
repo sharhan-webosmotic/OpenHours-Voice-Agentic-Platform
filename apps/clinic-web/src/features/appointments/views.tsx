@@ -14,7 +14,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
-import { clinicDay, formatTime24 } from '../../lib/clinicTime';
+import { clinicDay, formatTime, formatTime24 } from '../../lib/clinicTime';
 import { useAgendaQuery, useAppointmentsQuery } from './api';
 import { statusBadge, statusLabel } from './status';
 
@@ -332,7 +332,7 @@ export const MonthView = ({
                   className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors hover:bg-surface-muted"
                 >
                   <span className="w-[54px] shrink-0 rounded-lg bg-surface-muted py-1.5 text-center font-semibold text-default text-xs tabular-nums">
-                    {formatTime24(appointment.startAt, timeZone)}
+                    {formatTime(appointment.startAt, timeZone)}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate font-semibold text-default text-sm">
@@ -422,7 +422,7 @@ export const WeekView = ({ anchor, today, timeZone, onOpen, onBook }: ViewProps)
                   onClick={() => {
                     onOpen(appointment);
                   }}
-                  aria-label={`${formatTime24(appointment.startAt, timeZone)}, ${appointment.patient.fullName ?? 'Name hidden'}, ${statusLabel(appointment.status, appointment.source)}`}
+                  aria-label={`${formatTime(appointment.startAt, timeZone)}, ${appointment.patient.fullName ?? 'Name hidden'}, ${statusLabel(appointment.status, appointment.source)}`}
                   className={cn(
                     'flex flex-col gap-1 rounded-xl p-2.5 text-left transition hover:brightness-[0.97]',
                     tintFor(appointment.status, appointment.source),
@@ -436,7 +436,7 @@ export const WeekView = ({ anchor, today, timeZone, onOpen, onBook }: ViewProps)
                         dotFor(appointment.status, appointment.source),
                       )}
                     />
-                    {formatTime24(appointment.startAt, timeZone)}
+                    {formatTime(appointment.startAt, timeZone)}
                   </span>
                   <span className="truncate font-semibold text-default text-[0.8125rem]">
                     {appointment.patient.fullName ?? 'Name hidden'}
@@ -580,7 +580,7 @@ export const DayView = ({
                           dotFor(appointment.status, appointment.source),
                         )}
                       />
-                      {formatTime24(appointment.startAt, timeZone)} ·{' '}
+                      {formatTime(appointment.startAt, timeZone)} ·{' '}
                       {appointment.patient.fullName ?? 'Name hidden'}
                     </span>
                     <span className="flex items-center justify-between gap-2 text-[0.6875rem] text-muted">

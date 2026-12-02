@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Check, ChevronRight, FileText, UserX } from 'lucide-react';
+import { Bot, ChevronRight, FileText, UserRound } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
+import { CallRecording } from '../calls/CallRecording';
 import { canTransition } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Avatar } from '../../components/ui/Avatar';
 import { Overlay } from '../../components/ui/Overlay';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
@@ -15,8 +15,8 @@ import { errorMessage } from '../../lib/problem';
 import { formatIsoDay, formatLongDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCancelMutation, useChangeStatusMutation, usePrescriptionFileUrlMutation } from './api';
-import { VisitForm } from './VisitForm';
 import { sourceLabel, statusBadge, statusLabel } from './status';
+import { VisitBill } from './VisitBill';
 
 /**
  * One appointment, in a wide modal (the 2026-11-25 redesign; it was the drawer from
@@ -60,21 +60,21 @@ export const AppointmentDetail = ({
   timeZone,
   onClose,
   onReschedule,
-  now = new Date(),
+  playRecording = false,
 }: {
   readonly appointment: AppointmentView;
   readonly timeZone: string;
   readonly onClose: () => void;
   readonly onReschedule: () => void;
-  /** The moment the dialog judges "has this visit started" against. A prop, for tests. */
-  readonly now?: Date | undefined;
+  /** Opened from a row's play button: start the booking call's recording at once. */
+  readonly playRecording?: boolean | undefined;
 }) => {
   const canWrite = useCan('appointments', 'write');
+  const canReadCharges = useCan('visit_charges', 'read');
   const [cancel, cancelling] = useCancelMutation();
   const [changeStatus, changing] = useChangeStatusMutation();
 
   const [confirming, setConfirming] = useState(false);
-  const [recordingVisit, setRecordingVisit] = useState(false);
   const [mintFileUrl, minting] = usePrescriptionFileUrlMutation();
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -113,10 +113,7 @@ export const AppointmentDetail = ({
     }
   };
 
-  const offersCompleted = canTransition(appointment.status, 'COMPLETED');
-  const offersNoShow = canTransition(appointment.status, 'NO_SHOW');
   const offersCancel = canWrite && canTransition(appointment.status, 'CANCELLED');
-  const started = new Date(appointment.startAt).getTime() <= now.getTime();
 
   /**
    * The pinned footer: the everyday actions, the destructive one on the far side of the safe
@@ -189,8 +186,7 @@ export const AppointmentDetail = ({
       : [['Cancellation reason', appointment.cancellationReason] as const]),
   ];
 
-  const offersOutcome =
-    canWrite && !confirming && !recordingVisit && started && (offersCompleted || offersNoShow);
+  const completed = appointment.status === 'COMPLETED';
   const awaitsConfirmation =
     canWrite &&
     !confirming &&
@@ -199,21 +195,35 @@ export const AppointmentDetail = ({
 
   return (
     <Overlay
-      size="wide"
+      placement="drawer"
       eyebrow="APPOINTMENT DETAILS"
       footer={footer}
       title={appointment.patient.fullName ?? 'Name hidden'}
+      /*
+       * THE PATIENT'S PROFILE, UNDER THEIR NAME (2026-12-01). It replaced a card further down
+       * that repeated the name and the doctor, both already in the drawer.
+       */
+      subtitle={
+        <Link
+          to={`/patients/${appointment.patient.id}`}
+          className="inline-flex w-fit items-center gap-1 font-semibold text-accent text-xs hover:underline"
+        >
+          <UserRound size={13} aria-hidden="true" />
+          View patient profile
+          <ChevronRight size={13} aria-hidden="true" />
+        </Link>
+      }
       onClose={onClose}
     >
       {/*
-       * TWO COLUMNS, NOW THAT IT IS A WIDE MODAL (the 2026-11-25 redesign). The record on the
-       * left, what can be done with it on the right, so the actions never scroll out of reach
-       * under a long note. Below 768px the two stack.
+       * A DRAWER, ONE COLUMN (2026-11-30). The appointment opens beside the list it came from:
+       * the visit, its facts and the booking call, then who it is for and what can be done
+       * with it. "Mark as visited" opens its own modal over the drawer.
        */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="flex flex-col gap-5">
         <div className="flex min-w-0 flex-col gap-4">
           {/* The visit at a glance: the date tile, the service, the clinic's day and time. */}
-          <div className="flex items-center gap-4 rounded-2xl bg-accent-surface p-4">
+          <div className="flex items-start gap-4 rounded-2xl bg-accent-surface p-4">
             <span
               className="flex size-[60px] shrink-0 flex-col items-center justify-center rounded-2xl bg-[image:var(--ca-gradient-brand)] text-inverse shadow-accent-strong"
               aria-hidden="true"
@@ -224,7 +234,7 @@ export const AppointmentDetail = ({
               </span>
             </span>
 
-            <span className="flex min-w-0 flex-col gap-1.5">
+            <span className="flex min-w-0 flex-1 flex-col gap-1.5">
               <strong className="font-semibold text-default text-md tracking-[-0.2px]">
                 {appointment.service?.name ?? 'No service recorded'}
               </strong>
@@ -237,6 +247,25 @@ export const AppointmentDetail = ({
                   {statusLabel(appointment.status, appointment.source)}
                 </Badge>
               </span>
+              {/*
+               * THE CALL IT WAS BOOKED ON, inside the visit's own card (2026-11-30): an AI
+               * booking whose call the server matched, for a role that reads the clinic's
+               * calls. Hearing it is checked again when the link is minted.
+               */}
+              {appointment.bookingCall !== undefined && appointment.bookingCall !== null && (
+                <span className="flex flex-col gap-1.5 pt-1">
+                  <span className="flex items-center gap-1.5 font-semibold text-muted text-xs">
+                    <Bot size={13} aria-hidden="true" className="text-accent" />
+                    Booked on a call with the AI receptionist
+                  </span>
+                  <CallRecording
+                    callId={appointment.bookingCall.id}
+                    hasRecording={appointment.bookingCall.hasRecording}
+                    autoPlay={playRecording}
+                    compact
+                  />
+                </span>
+              )}
             </span>
           </div>
 
@@ -267,23 +296,6 @@ export const AppointmentDetail = ({
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4" aria-label="Appointment actions">
-          <div className="flex items-center gap-3 rounded-2xl border border-border-chrome p-3.5">
-            <Avatar name={appointment.patient.fullName} size="md" />
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate font-semibold text-default text-sm">
-                {appointment.patient.fullName ?? 'Name hidden'}
-              </span>
-              <span className="text-muted text-xs">With {appointment.doctor.fullName}</span>
-              <Link
-                to={`/patients/${appointment.patient.id}`}
-                className="mt-1 inline-flex items-center gap-0.5 font-semibold text-accent text-xs hover:underline"
-              >
-                Open patient profile
-                <ChevronRight size={13} aria-hidden="true" />
-              </Link>
-            </span>
-          </div>
-
           {awaitsConfirmation && (
             <div
               className={cn(
@@ -320,48 +332,7 @@ export const AppointmentDetail = ({
             </div>
           )}
 
-          {offersOutcome && (
-            <section
-              className="flex flex-col gap-2.5 rounded-2xl border border-border-chrome p-4"
-              aria-labelledby="visit-outcome"
-            >
-              <h3
-                id="visit-outcome"
-                className="m-0 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
-              >
-                Visit outcome
-              </h3>
-              {offersCompleted && (
-                <Button
-                  fullWidth
-                  disabled={busy}
-                  onClick={() => {
-                    setRecordingVisit(true);
-                  }}
-                >
-                  <Check size={16} aria-hidden="true" />
-                  Mark as visited
-                </Button>
-              )}
-              {offersNoShow && (
-                <Button
-                  kind="ghost"
-                  fullWidth
-                  disabled={busy}
-                  onClick={() => {
-                    void act(() =>
-                      changeStatus({ appointmentId: appointment.id, status: 'NO_SHOW' }).unwrap(),
-                    );
-                  }}
-                >
-                  <UserX size={16} aria-hidden="true" className="text-danger" />
-                  Mark as no show
-                </Button>
-              )}
-            </section>
-          )}
-
-          {(appointment.prescription !== null || appointment.followUp !== null) && (
+          {(completed || appointment.prescription !== null || appointment.followUp !== null) && (
             <section
               className="flex flex-col gap-3 rounded-2xl border border-border-chrome p-4"
               aria-labelledby="visit-record"
@@ -420,21 +391,20 @@ export const AppointmentDetail = ({
                   )}
                 </div>
               )}
+              {/* A closed visit says what it does not have, so an absence is not a gap. */}
+              {completed && appointment.prescription === null && (
+                <p className="m-0 text-muted text-xs">No prescription is on file for this visit.</p>
+              )}
+              {completed && appointment.followUp === null && (
+                <p className="m-0 text-muted text-xs">No follow-up was set at this visit.</p>
+              )}
             </section>
           )}
+
+          {/* The bill (D-031): only for a closed visit, and only for a role that may read it. */}
+          {completed && canReadCharges && <VisitBill appointment={appointment} />}
         </aside>
       </div>
-
-      {recordingVisit && (
-        <VisitForm
-          appointmentId={appointment.id}
-          today={formatIsoDay(now.toISOString(), timeZone)}
-          onDone={onClose}
-          onCancel={() => {
-            setRecordingVisit(false);
-          }}
-        />
-      )}
 
       {confirming && (
         /**

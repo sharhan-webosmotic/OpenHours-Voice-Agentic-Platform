@@ -248,7 +248,7 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
   const callId = () => org.ids.calls ?? '';
 
   const routes: readonly {
-    readonly method: 'get' | 'post' | 'patch';
+    readonly method: 'get' | 'post' | 'patch' | 'put';
     readonly registered: string;
     readonly path: () => string;
   }[] = [
@@ -304,10 +304,50 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
       registered: `${appointments}/:appointmentId/visit`,
       path: () => `${appointments}/${appointmentId()}/visit`,
     },
+    // A visit's bill (D-031): a temporary password corrects no charges.
+    {
+      method: 'put',
+      registered: `${appointments}/:appointmentId/charges`,
+      path: () => `${appointments}/${appointmentId()}/charges`,
+    },
     {
       method: 'get',
       registered: '/api/v1/prescriptions/:prescriptionId/file-url',
       path: () => `/api/v1/prescriptions/${appointmentId()}/file-url`,
+    },
+    // A patient's previous reports (D-028): gated exactly as a prescription file is.
+    {
+      method: 'post',
+      registered: `${patients}/:patientId/reports`,
+      path: () => `${patients}/${patientId()}/reports`,
+    },
+    {
+      method: 'get',
+      registered: `${patients}/:patientId/reports`,
+      path: () => `${patients}/${patientId()}/reports`,
+    },
+    {
+      method: 'get',
+      registered: '/api/v1/patient-reports/:reportId/file-url',
+      path: () => `/api/v1/patient-reports/${patientId()}/file-url`,
+    },
+    // Importing patients (D-030): a temporary password adds nobody and reads no template.
+    { method: 'post', registered: `${patients}/import`, path: () => `${patients}/import` },
+    {
+      method: 'get',
+      registered: `${patients}/import-template`,
+      path: () => `${patients}/import-template`,
+    },
+    // Reports (D-029): a temporary password reads no report and exports none.
+    {
+      method: 'get',
+      registered: '/api/v1/reports/:type',
+      path: () => '/api/v1/reports/patients?from=2026-11-01&to=2026-11-30',
+    },
+    {
+      method: 'get',
+      registered: '/api/v1/reports/:type/pdf',
+      path: () => '/api/v1/reports/patients/pdf?from=2026-11-01&to=2026-11-30',
     },
     {
       method: 'get',

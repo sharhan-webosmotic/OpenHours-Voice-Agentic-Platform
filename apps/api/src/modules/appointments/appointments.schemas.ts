@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { APPOINTMENT_SOURCES, APPOINTMENT_STATUSES } from '@clinicai/shared';
+import { APPOINTMENT_SOURCES, APPOINTMENT_STATUSES, PAYMENT_MODES } from '@clinicai/shared';
 
 /**
  * Request and response shapes for the appointment endpoints.
@@ -49,6 +49,22 @@ export const listAppointmentsQuerySchema = z.object({
     .optional(),
   doctorId: z.uuid().optional(),
   patientId: z.uuid().optional(),
+  /**
+   * `AI`: only bookings the voice agent MADE, which is the overview's "AI Bookings" rule: the
+   * agent's source, and not the row a reschedule writes (2026-11-27). The overview's card links
+   * to this list, and the two must count the same rows.
+   */
+  bookedBy: z.enum(['AI']).optional(),
+  /** When the booking was made, as opposed to `from`/`to`, which bound when the visit is. */
+  createdFrom: z.string().datetime({ offset: true }).optional(),
+  createdTo: z.string().datetime({ offset: true }).optional(),
+  /** Only the agent's bookings, or only the desk's (2026-11-30). */
+  source: z.enum(['VOICE_AGENT', 'DASHBOARD']).optional(),
+  /**
+   * The order (2026-11-30). `start_asc` by visit time is the default every existing caller
+   * relies on; the appointments page asks for `created_desc`, the newest booking first.
+   */
+  sort: z.enum(['start_asc', 'start_desc', 'created_desc']).default('start_asc'),
   cursor: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(25),
 });
@@ -83,6 +99,29 @@ export const appointmentSchema = z.object({
     .nullable(),
   followUp: z.object({ id: z.uuid(), dueAt: z.string(), notes: z.string().nullable() }).nullable(),
   createdAt: z.string(),
+  /**
+   * The call an AI booking was made on, matched by the caller's line and the booking time
+   * (2026-11-30). On the list and the detail only, and null for a role without the whole
+   * clinic's call history.
+   */
+  bookingCall: z.object({ id: z.uuid(), hasRecording: z.boolean() }).nullable().optional(),
+  /** What the visit was charged and how it was paid (D-031). Null for a role that may not read it. */
+  billing: z
+    .object({
+      totalMinor: z.number().int().nonnegative(),
+      paymentMode: z.enum(PAYMENT_MODES).nullable(),
+      charges: z.array(
+        z.object({
+          id: z.uuid(),
+          serviceId: z.uuid(),
+          name: z.string(),
+          amountMinor: z.number().int().nonnegative(),
+        }),
+      ),
+    })
+    .nullable(),
+  /** The service's price when booked, in paise (D-031). */
+  bookedPriceMinor: z.number().int().nonnegative().nullable(),
 });
 
 export const appointmentListResponseSchema = z.object({

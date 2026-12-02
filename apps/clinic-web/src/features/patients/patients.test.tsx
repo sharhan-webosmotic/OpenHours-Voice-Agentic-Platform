@@ -39,7 +39,7 @@ describe('the patient list', () => {
 
     // 03:30Z is 09:00 in Kolkata, and a voice booking awaiting confirmation is an AI booking.
     // Waited for: until the clinic loads, the zone is not yet known.
-    expect(await within(row).findByText('16 Nov 2026 · 09:00')).toBeInTheDocument();
+    expect(await within(row).findByText('16 Nov 2026 · 9:00 am')).toBeInTheDocument();
     expect(within(row).getByText('Consultation')).toBeInTheDocument();
     expect(within(row).getByText('AI Booking')).toBeInTheDocument();
     // A date of birth is a calendar day, never shifted through a zone.
@@ -226,7 +226,7 @@ describe('adding a patient', () => {
     });
   });
 
-  it('sends a contact number in E.164', async () => {
+  it('does not ask a new patient for a contact number, and sends none (2026-11-30)', async () => {
     const stub = signedIn({
       ...baseRoutes,
       'POST /api/v1/patients': { status: 201, body: { patientId: PATIENT_ID } },
@@ -235,29 +235,15 @@ describe('adding a patient', () => {
     renderWith(<PatientsPage />, stub);
 
     await userEvent.click(await screen.findByRole('button', { name: /Add Patient/ }));
+    expect(screen.queryByLabelText('Contact number')).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Full name'), 'Test Patient Two');
     await userEvent.type(screen.getByLabelText('Phone number'), '98765 43210');
-    await userEvent.type(screen.getByLabelText('Contact number'), '91234 56789');
     await userEvent.click(screen.getByRole('button', { name: 'Save patient' }));
 
     await waitFor(() => {
       const sent = stub.calls.requests.find((request) => request.method === 'POST');
-      expect(sent?.body).toMatchObject({ phone: '+919876543210', contactPhone: '+919123456789' });
+      expect(sent?.body).toMatchObject({ phone: '+919876543210', contactPhone: null });
     });
-  });
-
-  it('refuses a contact number nobody could ring before sending anything', async () => {
-    const stub = signedIn();
-    renderWith(<PatientsPage />, stub);
-
-    await userEvent.click(await screen.findByRole('button', { name: /Add Patient/ }));
-    await userEvent.type(screen.getByLabelText('Full name'), 'Test Patient Two');
-    await userEvent.type(screen.getByLabelText('Phone number'), '98765 43210');
-    await userEvent.type(screen.getByLabelText('Contact number'), '12345');
-    await userEvent.click(screen.getByRole('button', { name: 'Save patient' }));
-
-    expect(await screen.findByText(/must be a usable phone number/)).toBeInTheDocument();
-    expect(stub.calls.requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
   it('refuses an email that is not one before sending anything', async () => {
@@ -328,14 +314,21 @@ describe('the patient profile', () => {
     expect(screen.getByText('Prefers morning appointments.')).toBeInTheDocument();
     expect(screen.getByText(/^Female · \d+ years old$/)).toBeInTheDocument();
     expect(screen.getByText('test.patient.one@example.test')).toBeInTheDocument();
-    expect(screen.getByText('Mon, 16 Nov 2026 · 09:00')).toBeInTheDocument();
+    // The timeline: the month on the line, then the visit's date, weekday and time beside it.
+    const month = screen.getByRole('region', { name: 'November 2026' });
+    expect(within(month).getByText('16 Nov')).toBeInTheDocument();
+    expect(within(month).getByText('Mon · 9:00 am')).toBeInTheDocument();
+    // The marker replaced the status chip, so it names the status in words (2026-11-30).
+    expect(
+      within(month).getByRole('img', { name: /^(Pending|AI Booking|Confirmed)$/ }),
+    ).toBeInTheDocument();
   });
 
   it('leads with the next appointment, naming its doctor', async () => {
     renderProfile();
 
     expect(await screen.findByText('Next appointment')).toBeInTheDocument();
-    expect(screen.getByText('Mon, 16 Nov 2026 at 09:00 · Dr Test Doctor')).toBeInTheDocument();
+    expect(screen.getByText('Mon, 16 Nov 2026 at 9:00 am · Dr Test Doctor')).toBeInTheDocument();
   });
 
   it('opens the same appointment drawer from the timeline', async () => {
@@ -389,5 +382,25 @@ describe('the patient profile', () => {
     expect(screen.getByRole('link', { name: 'Back to patients' })).toBeInTheDocument();
     // No retry on a 404: the record is not there, and asking again will not change that.
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+});
+
+describe('booking from a patient profile (2026-11-30)', () => {
+  it('opens the booking sheet over the profile, with the patient already chosen', async () => {
+    renderWith(
+      <Routes>
+        <Route path="/patients/:patientId" element={<PatientProfilePage />} />
+      </Routes>,
+      signedIn(),
+      [`/patients/${PATIENT_ID}`],
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: /Create appointment/ }));
+
+    const dialog = await screen.findByRole('dialog', { name: /Book/ });
+    // Chosen already, so the search gives way to the patient with a way to change it.
+    expect(await within(dialog).findByRole('button', { name: /Change/ })).toBeInTheDocument();
+    // The profile is still the page behind the sheet: nothing navigated away.
+    expect(screen.getByRole('button', { name: /Create appointment/ })).toBeInTheDocument();
   });
 });

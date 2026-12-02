@@ -80,12 +80,14 @@ export const RESOURCES = [
   'call_history',
   'recordings',
   'prescriptions',
+  'visit_charges',
   'follow_ups',
   'reminder_settings',
   'forwarding_schedules',
   'analytics',
   'audit_log',
   'integration_errors',
+  'reports',
 ] as const;
 
 export type Resource = (typeof RESOURCES)[number];
@@ -262,6 +264,21 @@ export const PERMISSIONS: Matrix = {
     // Rule 9: the agent never diagnoses, prescribes or decides anything clinical.
     VOICE_AGENT: none,
   },
+  /**
+   * WHAT A VISIT WAS CHARGED, AND HOW IT WAS PAID (clinic decision, 2026-12-01, D-031). The
+   * desk records it while closing the visit and may correct it later. A doctor sees the charges
+   * on their own patients' visits and records none. Money is the clinic's own business: no
+   * platform role reads it, and the agent never touches it.
+   */
+  visit_charges: {
+    SUPER_ADMIN: none,
+    INTERNAL_ADMIN: none,
+    CLINIC_OWNER: rw(),
+    CLINIC_MANAGER: rw(),
+    DOCTOR: r('own'),
+    STAFF: rw(),
+    VOICE_AGENT: none,
+  },
   follow_ups: {
     SUPER_ADMIN: none,
     INTERNAL_ADMIN: none,
@@ -311,6 +328,19 @@ export const PERMISSIONS: Matrix = {
     SUPER_ADMIN: r(),
     INTERNAL_ADMIN: r(),
     CLINIC_OWNER: none,
+    CLINIC_MANAGER: none,
+    DOCTOR: none,
+    STAFF: none,
+    VOICE_AGENT: none,
+  } /**
+   * Patient, appointment and call reports with names and numbers, exported as a PDF (D-029).
+   * The clinic owner only: an export takes patient data off the platform, and the clinic runs
+   * on the owner's login. No platform role, because a report is patient data, not usage.
+   */,
+  reports: {
+    SUPER_ADMIN: none,
+    INTERNAL_ADMIN: none,
+    CLINIC_OWNER: r(),
     CLINIC_MANAGER: none,
     DOCTOR: none,
     STAFF: none,

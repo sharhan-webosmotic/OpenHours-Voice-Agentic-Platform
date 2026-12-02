@@ -14,6 +14,7 @@ import { requirePermission } from '../common/permissions.js';
 import { isSameSpokenName } from './name-match.js';
 import { resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
 import { organisationInScope } from '../common/organisation-scope.js';
+import { lockDoctorTimeline } from '../db/advisory-lock.js';
 import { withOrganisationScope } from '../db/principal-scope.js';
 import type { TenantDb } from '../db/tenant-client.js';
 import { recordRead } from '../modules/audit/audit.service.js';
@@ -41,8 +42,8 @@ import type {
  *
  * Booking, rescheduling and cancelling go through the SAME service functions the dashboard
  * uses, with the agent's own principal. So the status machine, the notice period, the
- * maximum advance, the doctor's working hours and the exclusion constraint that makes
- * double booking impossible all apply unchanged. A second implementation here would be a
+ * maximum advance, the doctor's working hours and the per-doctor lock and count that keep a
+ * slot within its patients per slot (D-026) all apply unchanged. A second implementation here would be a
  * second set of clinical rules, and the one that gets a rule wrong would be the one talking
  * to patients.
  *
@@ -274,14 +275,16 @@ const titleCase = (weekday: string): string =>
  *
  * `null` is a price nobody has set, which is not the same as free, so it is said as such.
  */
-const spokenFee = (priceMinor: number | null): string =>
-  priceMinor === null
-    ? 'fee not listed'
-    : new Intl.NumberFormat('en-IN', {
-        style: 'currency',
-        currency: 'INR',
-        maximumFractionDigits: priceMinor % 100 === 0 ? 0 : 2,
-      }).format(priceMinor / 100);
+const spokenFee = (priceMinor: number | null, priceAtVisit: boolean): string =>
+  priceAtVisit
+    ? 'fee decided at the visit'
+    : priceMinor === null
+      ? 'fee not listed'
+      : new Intl.NumberFormat('en-IN', {
+          style: 'currency',
+          currency: 'INR',
+          maximumFractionDigits: priceMinor % 100 === 0 ? 0 : 2,
+        }).format(priceMinor / 100);
 
 /**
  * "Cardiac consultation (first visit), 15 minutes, ₹700; Heart check-up, 45 minutes, ₹3,000."
@@ -296,12 +299,13 @@ const spokenServices = (
     readonly name: string;
     readonly durationMinutes: number;
     readonly priceMinor: number | null;
+    readonly priceAtVisit: boolean;
   }[],
 ): string =>
   services
     .map(
       (service) =>
-        `${service.name}, ${String(service.durationMinutes)} minutes, ${spokenFee(service.priceMinor)}`,
+        `${service.name}, ${String(service.durationMinutes)} minutes, ${spokenFee(service.priceMinor, service.priceAtVisit)}`,
     )
     .join('; ');
 
@@ -993,7 +997,7 @@ export const book = async (
    * ONE TRANSACTION, from resolving the caller to the booking (Feature 3 review, I4).
    *
    * A new caller's record used to be created in a transaction of its own and the booking in
-   * another, so a booking the slot engine or the exclusion constraint refused left the record
+   * another, so a booking the slot engine refused left the record
    * behind: ten new callers racing for one slot left nine patients with no appointment, and
    * one caller retried ten times became nine records. Here a refused booking throws, the
    * transaction rolls back, and the record goes with it.
@@ -1045,6 +1049,14 @@ export const book = async (
       if (!service.ok) {
         return { ok: false as const, ask: service.ask };
       }
+
+      /**
+       * THE DOCTOR'S LOCK, BEFORE THE CALLER IS LOOKED UP OR CREATED (D-026). A copy of this
+       * request arriving while the first is still being written waits here, then finds the
+       * patient and the booking the first made, below. Without it a slot with room for several
+       * would take both copies, and a new caller would become two records.
+       */
+      await lockDoctorTimeline(db, organisationId, doctor.value.id);
 
       const patient =
         line === null
@@ -1130,8 +1142,9 @@ export const book = async (
     }
 
     /**
-     * The same repeat, arriving while the first copy was still being written: its check above
-     * saw nothing, and the exclusion constraint then refused it once the first committed.
+     * A backstop for the same repeat. Under the doctor's lock the check above finds the earlier
+     * copy, so a refusal here is ordinarily a full slot, and this read confirms the caller holds
+     * nothing at it before they are told so.
      */
     const held =
       attempted === undefined || line === null

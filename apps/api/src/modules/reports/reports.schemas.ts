@@ -1,0 +1,54 @@
+import { z } from 'zod';
+import { REPORT_TYPES } from '@clinicai/shared';
+
+export const reportParamsSchema = z.object({ type: z.enum(REPORT_TYPES) });
+
+const columnSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  /** A relative width, so the preview and the PDF give each column the same share. */
+  width: z.number(),
+});
+
+/**
+ * A report, already written out: every cell is the text both the preview and the PDF print,
+ * formatted on the server in the clinic's time zone (D-029).
+ */
+export const reportDocumentSchema = z.object({
+  type: z.enum(REPORT_TYPES),
+  title: z.string(),
+  clinicName: z.string(),
+  from: z.string(),
+  to: z.string(),
+  /** "01 Nov 2026 to 30 Nov 2026", as the PDF's header prints it. */
+  rangeLabel: z.string(),
+  timeZone: z.string(),
+  generatedAt: z.string(),
+  generatedAtLabel: z.string(),
+  summary: z.array(z.object({ label: z.string(), value: z.string() })),
+  columns: z.array(columnSchema),
+  rows: z.array(z.record(z.string(), z.string())),
+  rowCount: z.number().int(),
+  /** True when the range held more rows than one report takes. */
+  truncated: z.boolean(),
+});
+
+export const reportPdfResponseSchema = z.discriminatedUnion('delivery', [
+  z.object({
+    delivery: z.literal('url'),
+    fileName: z.string(),
+    url: z.string(),
+    expiresInSeconds: z.number(),
+  }),
+  z.object({
+    delivery: z.literal('inline'),
+    fileName: z.string(),
+    /** The PDF itself, base64. Only when no object storage is configured (D-029). */
+    contentBase64: z.string(),
+  }),
+]);
+
+export type ReportParams = z.infer<typeof reportParamsSchema>;
+export type ReportDocument = z.infer<typeof reportDocumentSchema>;
+export type ReportColumn = z.infer<typeof columnSchema>;
+export type ReportPdfResponse = z.infer<typeof reportPdfResponseSchema>;

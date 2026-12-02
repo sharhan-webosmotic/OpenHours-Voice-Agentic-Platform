@@ -15,6 +15,8 @@ import {
 import { inboundCallFinished } from '../src/voice/providers/__fixtures__/inbound-call-finished.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
 import { recordVisit, uploadPrescription } from './support/visit-requests.js';
+import { addReport, uploadReport } from './support/report-requests.js';
+import { importPatients, patientWorkbook } from './support/import-requests.js';
 import {
   markHoursCollected,
   nextBookableLocal,
@@ -355,7 +357,7 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
       const response = await request(app)
         .post(`/api/v1/appointments/${id}/status`)
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: 'CONFIRMED' });
+        .send({ status: 'NO_SHOW' });
       return { status: response.status, actorUserId: ownerUserId };
     },
   ],
@@ -388,6 +390,80 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
         .post(`/api/v1/appointments/${id}/visit`)
         .set('Authorization', `Bearer ${token}`)
         .send({ prescriptionId });
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'PUT /api/v1/appointments/:appointmentId/charges',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const id = await bookForAudit(token);
+      await recordVisit(app, token, id);
+      const response = await request(app)
+        .put(`/api/v1/appointments/${id}/charges`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ charges: [], paymentMode: null });
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'POST /api/v1/patients/import',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await importPatients(
+        app,
+        token,
+        await patientWorkbook([['Audit Synthetic', '9800000002']]),
+      );
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'GET /api/v1/reports/:type',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await request(app)
+        .get('/api/v1/reports/appointments?from=2026-11-01&to=2026-11-30')
+        .set('Authorization', `Bearer ${token}`);
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'GET /api/v1/reports/:type/pdf',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await request(app)
+        .get('/api/v1/reports/calls/pdf?from=2026-11-01&to=2026-11-30')
+        .set('Authorization', `Bearer ${token}`);
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'POST /api/v1/patients/:patientId/reports',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await uploadReport(app, token, org.ids.patients ?? '');
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'GET /api/v1/patients/:patientId/reports',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await request(app)
+        .get(`/api/v1/patients/${org.ids.patients ?? ''}/reports`)
+        .set('Authorization', `Bearer ${token}`);
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'GET /api/v1/patient-reports/:reportId/file-url',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const reportId = await addReport(app, token, org.ids.patients ?? '');
+      const response = await request(app)
+        .get(`/api/v1/patient-reports/${reportId}/file-url`)
+        .set('Authorization', `Bearer ${token}`);
       return { status: response.status, actorUserId: ownerUserId };
     },
   ],

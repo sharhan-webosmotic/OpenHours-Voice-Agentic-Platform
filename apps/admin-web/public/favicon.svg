@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- The ClinicAI mark (Logo.tsx) on this application's brand gradient, for the browser tab. -->
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7a57d1"/>
+      <stop offset="0.55" stop-color="#8b6ae8"/>
+      <stop offset="1" stop-color="#356ae6"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#brand)"/>
+  <g transform="translate(4 4)" fill="none" stroke="#fff" stroke-linejoin="round">
+    <path d="M12 20s-7.5-4.6-7.5-10.1A4.15 4.15 0 0 1 12 7.6a4.15 4.15 0 0 1 7.5 2.3C19.5 15.4 12 20 12 20Z" stroke-opacity="0.6" stroke-width="1.8"/>
+    <path d="M3.5 12.5h4l1.6-3.2 2.6 6.2 2.1-4.5 1.2 1.5h5.5" stroke-width="2.1" stroke-linecap="round"/>
+  </g>
+</svg>

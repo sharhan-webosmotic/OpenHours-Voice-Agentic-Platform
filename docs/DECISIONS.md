@@ -759,3 +759,208 @@ the named record's bookings, was declined because it fails exactly the way the "
 with nothing booked, or an `appointmentId` that is not one of its bookings, is answered with a
 call back. An `appointmentId` that is not a uuid is treated as absent, since the model only
 ever invents one. The prompt that sends `currentDate` is v7.
+
+## D-026 Patients per slot is enforced by the server, and the desk may book any time
+
+Decided 2026-11-30 with the clinic, for the pilot. Supersedes the database's no-overlap rule
+(`appointments_no_overlap`) and the cap of one patient per slot (Feature 3 review, I5).
+
+**What:**
+
+- **Patients per slot works, up to 10.** A doctor may hold as many live appointments (SCHEDULED
+  or CONFIRMED) overlapping one time as the clinic's `max_per_slot` allows, 1 when it is not
+  set. The slot engine offers a time while fewer than that overlap it, so the voice agent and
+  the desk's slot list both follow it.
+- **The desk may book any time.** A booking made from the dashboard (source DASHBOARD) may start
+  at any minute, off the slot grid, in the past on any date, and over a full slot. This is how
+  the clinic records a walk-in seen now, or a patient already seen in an emergency. Nothing
+  marks these apart: the source already says AI or desk.
+- **The voice agent is unchanged in kind.** It books only times the slot engine offers: on the
+  grid, in the future, within the notice and advance limits, and within patients per slot.
+
+**Why:** a clinic sees walk-ins and emergencies, and a doctor may see several patients in one
+slot. The no-overlap rule could only say "one at a time", so it refused the second patient a
+clinic set "two per slot" for, and it refused a walk-in at 1:16 because of a 1:30 booking.
+
+**How double booking stays safe without the constraint:** an exclusion constraint can express
+only a capacity of one. It is replaced by a check inside the booking transaction:
+
+1. The transaction takes a lock on the doctor (`pg_advisory_xact_lock`, keyed on the doctor's
+   id), so two bookings for one doctor are decided one after the other, never both against the
+   same count. It is released when the transaction ends.
+2. It counts the live appointments for that doctor overlapping the new one's time, with the
+   same `[)` rule as before, so 09:00 to 09:30 and 09:30 to 10:00 still do not collide.
+3. A voice-agent booking is refused when the count has reached patients per slot. A desk
+   booking is not counted against it.
+
+The same applies to a reschedule, whose new time is checked the same way. A test runs ten
+concurrent agent bookings into a slot with room for four and requires exactly four.
+
+**The migration, and the rule it bends:** the constraint is dropped by a new hand-written file,
+`prisma/sql/005_appointments_capacity.sql` (`001` is applied and is not edited). Dropping is not
+additive, which the database rules ask for. It is accepted here because the code that relies on
+the constraint and the code that replaces it ship together, the pilot runs one API instance (D-020), so
+there is no window where old code runs without the constraint, and the advisory lock is in
+place before the constraint goes. Like every migration it is reviewed by a second person.
+
+**Unchanged:**
+
+- Cancelling a booking still frees its place.
+- An idempotency key still makes a retried booking one booking (project rule 8).
+- A doctor's working hours and time off still bound what the slot engine offers. The desk may
+  book outside them only by choosing a time directly.
+
+## D-027 A booking the desk makes is confirmed as it is made
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** an appointment booked from the dashboard (source DASHBOARD) is created CONFIRMED. One
+the voice agent books is created SCHEDULED, as before, and waits for the desk to confirm it.
+
+**Why:** staff book with the patient on the phone or at the counter, so the time is agreed as it
+is booked, and a second "confirm" step was a click with nothing behind it. The agent's bookings
+are the ones nobody at the clinic has spoken to, which is what the overview's "Awaiting
+confirmation" is for, and now all it lists.
+
+**Unchanged:** a reschedule keeps the status of the booking it replaces. Bookings the desk made
+before this change and left SCHEDULED stay so until someone confirms them; nothing is rewritten.
+
+## D-028 A patient's previous reports are kept as a prescription file is
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** a patient may have previous medical reports attached: photos or PDFs of earlier test
+results and records the patient brings. They can be added when the patient is registered or later
+from the profile. Each file is a JPEG, PNG or PDF of up to 10 MB, the type checked from the
+file's own bytes, up to five chosen at a time and each uploaded as its own request. The original
+file name is not stored, because it often carries the patient's name.
+
+**Who:** governed by the `prescriptions` permission, so every clinic role may add and read them and
+a Doctor only for patients they have an appointment with. Platform roles and the voice agent may
+not. No new row in the matrix.
+
+**How the file is stored:** as D-024 stores a prescription. A private object at
+`patient-reports/<organisation>/<report>` in the recordings bucket, served only as a five-minute
+presigned URL, uploaded BETWEEN two database transactions. Each upload, each list and each file
+link is audited with ids, format and size only.
+
+**Why:** the clinic wanted the reports with the record, and the prescription upload already solved
+every hard part of it (file checks, storage, access). A second arrangement for the same kind of
+file would be two things to keep secure.
+
+**Also decided:** a new patient is no longer asked for a contact number. The field stays on the
+edit form, and the API and the column are unchanged.
+
+**Unchanged:** reports are never read, summarised or acted on by the voice agent (rule 9), and
+nothing about a report's contents is stored outside the file.
+
+## D-029 Reports are the owner's, built on the server, and work with or without storage
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** a Reports page produces a patients, appointments or call logs report over a range of
+clinic-local days (both ends included, at most 366 days, at most 5,000 rows, past which the
+report says it was cut short). It is shown as a preview and downloaded as a PDF. The API writes
+every cell, in the clinic's time zone, and the preview and the PDF are drawn from that one
+document, so the file never says something the screen did not.
+
+**Who:** a new `reports` resource, read by the CLINIC_OWNER only. The clinic is moving to one
+owner login shared with the front desk, and a report names patients and leaves the platform as a
+file, so no other role and no platform role reads one. The preview and the export are each
+audited (`report.generated`, `report.exported`) with the report type, the period and the row
+count, never a value from a row.
+
+**First visit or follow-up:** a patient's earliest appointment that was not cancelled, at any
+time, is their first visit, and every one after it a follow-up. A cancelled booking before it,
+or for a patient with nothing else, is still a first visit, because they have not been seen.
+
+**How the PDF is delivered:** built on the server with pdfkit, whole in memory, never streamed
+(D-007). `REPORT_PDF_DELIVERY=storage` puts it in the recordings bucket under
+`reports/<organisation>/<id>.pdf` and returns a presigned URL, as D-007 wants for large files.
+The default, `inline`, returns the file in the response, so reports work on a machine with no
+object storage. Switching is configuration only.
+
+**Why:** the clinic asked for exportable reports; storage is not settled for every environment,
+and a feature that only works once it is would not work today.
+
+## D-030 Patients are imported from an Excel file, checked before they are added
+
+Decided 2026-11-30 with the clinic, for the pilot.
+
+**What:** the Patients page imports patients from an `.xlsx` workbook with the same fields as the
+Add Patient form (Full name and Phone required; Date of birth, Sex, Email, Contact number and Notes
+optional). Columns are found by their heading in row 1, ignoring case and spacing, with common
+other names accepted (Name, Mobile, DOB, Gender). A template with the headings and a sheet of
+instructions is offered for download. Up to 1,000 patients and 2 MB per file; only the first sheet
+is read; the older `.xls` format is not.
+
+**How:** every row goes through the shared `patientSchema`, the form's own rules, and every new
+patient is created by the same `createWithin` the form uses, so each is audited as one typed in.
+The import runs twice: a dry run that writes nothing and reports by row number what would be added,
+skipped or refused, then the import itself, which repeats every check on the file sent again and
+creates the new patients in one transaction. An import is audited with counts only.
+
+**Duplicates:** a row with the same phone AND the same name (ignoring case and spacing) as a patient
+already registered, or as an earlier row of the file, is skipped. The same phone with a different
+name is added, because families share a number (as the patient phone index already allows).
+
+**Who:** governed by `patients:write`, as adding a patient is.
+
+**Errors never echo the file:** a problem names the row and the column, never what was in the cell.
+
+**Also decided:** the patient directory's number column is headed Phone rather than Contact.
+
+**Dependency:** exceljs, pinned at 4.4.0, reads and writes the workbook on the API.
+
+## D-031 A visit is billed when it is closed: its services, an amount where needed, and how it was paid
+
+Decided 2026-12-01 with the clinic, for the pilot.
+
+**What:** "Mark as visited" carries the visit's bill. The service it was booked for is already on
+it, other services (a check-up, a report) can be added, and a service whose price is decided at
+the visit (medicines) takes an amount the desk enters. A total is shown, and how the visit was paid
+is recorded: Cash, UPI or Card. A closed visit's bill shows in the appointment drawer and its total
+in the appointment list, and can be corrected later from the drawer.
+
+**Services gain two flags.** `bookable` decides whether a service can be booked, at the desk or by
+the voice agent. One that is not appears only when a visit is closed. `price_at_visit` means there
+is no fixed price, and the database refuses a service that has both. The service form's old "Bookable"
+checkbox, which set `active`, is now labelled "Active", and "Bookable" is the new flag. Existing
+services stay bookable with a fixed price.
+
+**The server prices every fixed line.** A fixed-price service is charged at the service's price,
+and the booked service at the price quoted when it was booked (`appointments.price_minor`), so a
+browser cannot charge a different amount. One that differs is refused. An amount is taken only for
+a service priced at the visit, or one with no price recorded. The name and amount are copied onto
+each `visit_charges` row, so a service renamed or repriced later leaves past bills as they were.
+Amounts are integer paise, bounded by the API and a database CHECK.
+
+**Who:** a new `visit_charges` resource. Owner, Manager and Staff read and record. A Doctor reads
+the bills of their own patients' visits, records none, and closes a visit without one. Platform
+roles and the voice agent have no grant. A charge needs a payment mode, and a payment mode a charge.
+
+**The voice agent is unchanged in how it talks.** It still asks whether a call is a first visit, a
+follow-up or something else, and it never lists services. A service that is not bookable is left out of
+everything it can offer or quote, and a bookable one priced at the visit is described as such
+rather than given a price.
+
+**Audit:** closing a visit and correcting its charges record the number of lines and the payment
+mode, never an amount, so no sum sits in an audit row beside a patient's visit.
+
+**Not included:** tax, discounts, receipts or invoices, revenue in the reports, and unpaid balances.
+
+## D-032 A follow-up date books the follow-up at the first free time that day
+
+Decided 2026-12-01 with the clinic, for the pilot.
+
+**What:** when a visit is marked as visited with a follow-up date, the server books the follow-up
+appointment in the same transaction: the first free time that day, with the visit's patient,
+doctor and service, as a desk booking (so CONFIRMED, D-027). The follow-up task is still recorded.
+The visit's response names the appointment it booked.
+
+**When it cannot:** a day with no free time, a date past the advance booking limit, or a service no
+longer bookable books nothing, and the booking sheet opens on that day for the desk to choose, as it
+did before. A follow-up is never left unbooked without the desk seeing it.
+
+**Why:** the clinic reads a follow-up date as an appointment, and asking for a time every visit was
+a step the desk did not want. The first free time is predictable and the desk can move it.

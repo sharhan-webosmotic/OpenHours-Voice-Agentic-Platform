@@ -190,6 +190,8 @@ export type ServiceRow = {
   readonly durationMinutes: number;
   readonly priceMinor: number | null;
   readonly active: boolean;
+  readonly bookable: boolean;
+  readonly priceAtVisit: boolean;
 };
 
 export type DoctorRow = {
@@ -317,7 +319,15 @@ export const findClinicConfiguration = async (
       },
       services: {
         where: { deletedAt: null },
-        select: { id: true, name: true, durationMinutes: true, priceMinor: true, active: true },
+        select: {
+          id: true,
+          name: true,
+          durationMinutes: true,
+          priceMinor: true,
+          active: true,
+          bookable: true,
+          priceAtVisit: true,
+        },
         orderBy: { name: 'asc' },
       },
       doctors: {
@@ -605,6 +615,8 @@ export const createService = async (
     readonly durationMinutes: number;
     readonly priceMinor: number | null;
     readonly active: boolean;
+    readonly bookable: boolean;
+    readonly priceAtVisit: boolean;
   },
 ): Promise<string> => {
   const id = uuidV7();
@@ -629,6 +641,8 @@ export const updateService = async (
     readonly durationMinutes?: number;
     readonly priceMinor?: number | null;
     readonly active?: boolean;
+    readonly bookable?: boolean;
+    readonly priceAtVisit?: boolean;
   },
 ): Promise<boolean> => {
   const result = await db.service.updateMany({

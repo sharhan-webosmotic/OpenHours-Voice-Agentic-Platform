@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, type UseFormRegister } from 'react-hook-form';
 import { serviceSchema, type ServiceInput } from '@clinicai/shared';
 import type { ServiceView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
@@ -22,13 +22,44 @@ import { useCreateServiceMutation, useUpdateServiceMutation } from '../clinic/ap
  * AN EMPTY PRICE IS "NOT SET", NOT ZERO. A clinic that has not decided what to charge is a
  * different thing from one that charges nothing, and the schema's nullable `priceMinor` keeps
  * them apart.
+ *
+ * ─── ACTIVE, BOOKABLE AND PRICED AT THE VISIT ARE THREE QUESTIONS (D-031) ───────
+ *
+ * The checkbox that read "Bookable" used to set `active`. It is now "Active": whether the
+ * clinic uses the service at all. "Bookable" is its own flag, so a charge such as medicines can
+ * be in use at a visit without ever being offered for booking. "Price decided at the visit"
+ * takes the fixed price away: the desk enters the amount when it closes the visit.
  */
+
+/**
+ * One yes-or-no setting as a single compact line (2026-12-01): a checkbox and its label, set
+ * just above the field it governs, rather than a panel of its own.
+ */
+const InlineCheck = ({
+  label,
+  ...input
+}: { readonly label: string } & ReturnType<UseFormRegister<ServiceFormValues>>) => (
+  <label className="inline-flex w-fit cursor-pointer items-center gap-2 font-semibold text-default text-xs">
+    <input type="checkbox" className="size-4 accent-accent" {...input} />
+    {label}
+  </label>
+);
+
+/**
+ * A duration nobody is shown (2026-12-01): an unbookable service hides the field, so an empty or
+ * odd value there must not block the save. The one typed is kept when it is usable, then the
+ * service's own, then 15 minutes, which is only stored, never used, until it is made bookable.
+ */
+const unbookedDuration = (typed: number, service: ServiceView | undefined): number =>
+  Number.isInteger(typed) && typed >= 5 && typed <= 480 ? typed : (service?.durationMinutes ?? 15);
 
 type ServiceFormValues = {
   readonly name: string;
   readonly durationMinutes: number;
   readonly priceRupees: string;
   readonly active: boolean;
+  readonly bookable: boolean;
+  readonly priceAtVisit: boolean;
 };
 
 export const ServiceForm = ({
@@ -49,6 +80,7 @@ export const ServiceForm = ({
     register,
     handleSubmit,
     setError,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<ServiceFormValues>({
     defaultValues: {
@@ -59,18 +91,30 @@ export const ServiceForm = ({
           ? ''
           : String(service.priceMinor / 100),
       active: service?.active ?? true,
+      bookable: service?.bookable ?? true,
+      priceAtVisit: service?.priceAtVisit ?? false,
     },
   });
+  const priceAtVisit = watch('priceAtVisit');
+  const bookable = watch('bookable');
 
   const submit = handleSubmit(async (values) => {
     setFormError(undefined);
 
     const input: ServiceInput = {
       name: values.name.trim(),
-      durationMinutes: Number(values.durationMinutes),
+      durationMinutes: values.bookable
+        ? Number(values.durationMinutes)
+        : unbookedDuration(Number(values.durationMinutes), service),
+      // A price decided at the visit has no fixed price, whatever the hidden field still holds.
+      // A disabled field submits nothing, hence the fallback to empty.
       priceMinor:
-        values.priceRupees.trim() === '' ? null : Math.round(Number(values.priceRupees) * 100),
+        values.priceAtVisit || (values.priceRupees ?? '').trim() === ''
+          ? null
+          : Math.round(Number(values.priceRupees) * 100),
       active: values.active,
+      bookable: values.bookable,
+      priceAtVisit: values.priceAtVisit,
     };
 
     /**
@@ -140,39 +184,57 @@ export const ServiceForm = ({
           {...register('name', { required: 'is required' })}
         />
 
-        {/* The two figures side by side: they are read together, as "30 minutes, ₹700". */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field
-            label="Duration in minutes"
-            hint="How long the appointment takes. It is what the slot grid is built from."
-            type="number"
-            min={5}
-            max={480}
-            step={5}
-            error={errors.durationMinutes?.message}
-            {...register('durationMinutes', { valueAsNumber: true })}
-          />
+        {/*
+         * A FIXED HEIGHT (2026-12-01). Each field is always there and is disabled when its
+         * checkbox says it does not apply, so the modal never grows or shrinks as one is ticked.
+         * Each checkbox sits on the line above the field it governs.
+         */}
+        <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2.5">
+            <InlineCheck label="Price decided at the visit" {...register('priceAtVisit')} />
+            <Field
+              label="Price in rupees"
+              hint={
+                priceAtVisit
+                  ? 'Entered when the visit is marked as visited.'
+                  : 'Leave it empty if no price is set.'
+              }
+              type="number"
+              min={0}
+              step={1}
+              placeholder={priceAtVisit ? 'At the visit' : undefined}
+              disabled={priceAtVisit}
+              error={errors.priceRupees?.message}
+              {...register('priceRupees')}
+            />
+          </div>
 
-          <Field
-            label="Price in rupees"
-            hint="Optional. Leave it empty if the clinic has not set a price."
-            type="number"
-            min={0}
-            step={1}
-            error={errors.priceRupees?.message}
-            {...register('priceRupees')}
-          />
+          <div className="flex flex-col gap-2.5">
+            <InlineCheck label="Bookable" {...register('bookable')} />
+            <Field
+              label="Duration in minutes"
+              hint={
+                bookable
+                  ? 'How long the appointment takes.'
+                  : 'Not booked, so no duration is needed.'
+              }
+              type="number"
+              min={5}
+              max={480}
+              step={5}
+              disabled={!bookable}
+              error={errors.durationMinutes?.message}
+              {...register('durationMinutes', { valueAsNumber: true })}
+            />
+          </div>
         </div>
 
-        <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-surface-muted px-4 py-3">
-          <input type="checkbox" className="mt-0.5 size-4 accent-accent" {...register('active')} />
-          <span className="flex flex-col gap-0.5">
-            <span className="font-semibold text-default text-sm">Bookable</span>
-            <span className="text-muted text-xs">
-              Offered by the AI receptionist and at the front desk.
-            </span>
+        <div className="flex items-center gap-3 border-border-chrome border-t pt-4">
+          <InlineCheck label="Active" {...register('active')} />
+          <span className="text-muted text-xs">
+            In use at the clinic. An inactive service is not booked or charged.
           </span>
-        </label>
+        </div>
       </form>
     </Overlay>
   );

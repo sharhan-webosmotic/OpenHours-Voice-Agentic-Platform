@@ -18,7 +18,7 @@ import {
   type VoiceAgentStatus,
   type Weekday,
 } from '@clinicai/shared';
-import { ConflictError, NotFoundError } from '../../common/errors.js';
+import { ConflictError, NotFoundError, ValidationError } from '../../common/errors.js';
 import { uuidV7 } from '../../common/uuid.js';
 import { generateOpaqueToken, hashToken } from '../../common/tokens.js';
 import { requirePermission, type Principal } from '../../common/permissions.js';
@@ -588,20 +588,54 @@ export const createService = async (
   return { serviceId };
 };
 
+/**
+ * A fixed price and a price decided at the visit are two answers to one question (D-031), so
+ * an update that gives one settles the other: switching to "at the visit" clears the fixed
+ * price, and setting a fixed price switches it off. Without this, a partial update would trip
+ * the database's check against the half the request did not mention.
+ */
+export const normalisedPricing = (input: Partial<ServiceInput>): Partial<ServiceInput> => {
+  if (input.priceAtVisit === true) {
+    if (input.priceMinor !== undefined && input.priceMinor !== null) {
+      throw new ValidationError(
+        'service update with both a fixed price and a price at the visit',
+        'A service priced at the visit has no fixed price.',
+        [
+          {
+            field: 'body.priceMinor',
+            message: 'must be empty when the price is decided at the visit',
+          },
+        ],
+      );
+    }
+    return { ...input, priceMinor: null };
+  }
+  if (
+    input.priceMinor !== undefined &&
+    input.priceMinor !== null &&
+    input.priceAtVisit === undefined
+  ) {
+    return { ...input, priceAtVisit: false };
+  }
+  return input;
+};
+
 export const updateService = async (
   principal: Principal,
   organisationId: string,
   serviceId: string,
   input: Partial<ServiceInput>,
 ): Promise<void> => {
+  const changes = normalisedPricing(input);
+
   await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
     auditAction: 'service.updated',
-    changedFields: Object.keys(input),
+    changedFields: Object.keys(changes),
     apply: async (db) => {
       let updated: boolean;
       try {
-        updated = await repository.updateService(db, organisationId, serviceId, input);
+        updated = await repository.updateService(db, organisationId, serviceId, changes);
       } catch (error) {
         if (repository.uniqueViolationTarget(error) !== undefined) {
           throw duplicateServiceName();

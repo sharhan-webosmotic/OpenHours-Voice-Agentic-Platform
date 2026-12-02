@@ -1,0 +1,11 @@
+-- D-026: patients per slot is enforced by the server, and the desk may book any time.
+--
+-- The no-overlap exclusion constraint added in 001 allowed one live appointment per doctor at
+-- any instant, which is a capacity of one. Capacity is now the clinic's `max_per_slot` (up to
+-- 10), and a desk booking may overlap a full slot, neither of which an exclusion constraint can
+-- express. The booking transaction enforces it instead: it takes a per-doctor advisory lock,
+-- then counts the live overlapping appointments (appointments.service.ts).
+--
+-- Idempotent, like every file here: on a database where the constraint is already gone, this
+-- does nothing. The (organisation_id, doctor_id, start_at) index serves the count.
+ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_no_overlap;

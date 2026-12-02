@@ -11,7 +11,10 @@ import { Overlay } from '../../components/ui/Overlay';
 import { cn } from '../../components/ui/cn';
 import { zodResolver } from '../../lib/zodResolver';
 import { applyServerErrors } from '../../lib/problem';
+import { useCan } from '../../lib/useCan';
 import { useCreatePatientMutation, useUpdatePatientMutation } from './api';
+import { ReportFilesPicker } from './ReportFilesPicker';
+import { useReportUploads } from './reportFiles';
 
 /**
  * Add and edit a patient, as the prototype's modal has it.
@@ -24,6 +27,16 @@ import { useCreatePatientMutation, useUpdatePatientMutation } from './api';
  * rules cannot disagree: `+91` is applied by `patientSchema`'s own transform rather than by
  * anything here, and a blank optional field becomes null in the client exactly as it does on
  * the server.
+ *
+ * ─── WHAT ONLY A NEW PATIENT GETS (2026-11-30) ──────────────────────────────────
+ *
+ * The contact number is not asked for when adding a patient; it stays on the edit form and in
+ * the API exactly as it was. Previous medical reports may be attached instead (D-028).
+ *
+ * The reports go AFTER the patient is saved, one request per file, because a report belongs
+ * to a patient that must exist first. If one fails, the form stays open with the patient
+ * saved: "Retry upload" sends only the files that failed, to the patient already created, so
+ * a retry can never register the same person twice.
  */
 
 /** A titled group of fields, so a long form reads as three short ones. */
@@ -61,6 +74,15 @@ export const PatientForm = ({
   const [createPatient, creating] = useCreatePatientMutation();
   const [updatePatient, updating] = useUpdatePatientMutation();
   const [formError, setFormError] = useState<string | undefined>(undefined);
+  const isNew = patient === undefined;
+  const mayUploadReports = useCan('prescriptions', 'write');
+  const canAttachReports = isNew && mayUploadReports;
+  const { uploadAll, progress } = useReportUploads();
+  const [reportFiles, setReportFiles] = useState<readonly File[]>([]);
+  const [reportProblem, setReportProblem] = useState<string | undefined>(undefined);
+  /** Set once a new patient is saved, so a retry uploads to them instead of creating again. */
+  const [savedPatientId, setSavedPatientId] = useState<string | undefined>(undefined);
+  const [uploadProblem, setUploadProblem] = useState<string | undefined>(undefined);
 
   const {
     register,
@@ -81,52 +103,85 @@ export const PatientForm = ({
     },
   });
 
+  const finish = (patientId: string): void => {
+    onSaved?.(patientId);
+    onClose();
+  };
+
   const submit = handleSubmit(async (values) => {
     setFormError(undefined);
+    setUploadProblem(undefined);
 
+    let patientId: string;
     try {
-      if (patient === undefined) {
-        const created = await createPatient(values).unwrap();
-        onSaved?.(created.patientId);
-      } else {
+      if (patient !== undefined) {
         await updatePatient({ patientId: patient.id, changes: values }).unwrap();
-        onSaved?.(patient.id);
+        finish(patient.id);
+        return;
       }
 
-      onClose();
+      patientId = savedPatientId ?? (await createPatient(values).unwrap()).patientId;
+      setSavedPatientId(patientId);
     } catch (error) {
       setFormError(applyServerErrors(error, setError, 'The patient was not saved.'));
+      return;
     }
+
+    if (reportFiles.length > 0) {
+      const outcome = await uploadAll(patientId, reportFiles);
+
+      if (outcome.failed.length > 0) {
+        setReportFiles(outcome.failed);
+        setUploadProblem(
+          `The patient was saved, but ${String(outcome.failed.length)} of ${String(reportFiles.length)} reports could not be uploaded. ${outcome.problem ?? ''} Retry, or close and add them from the patient’s profile.`,
+        );
+        return;
+      }
+    }
+
+    finish(patientId);
   });
 
-  const saving = isSubmitting || creating.isLoading || updating.isLoading;
+  const saving = isSubmitting || creating.isLoading || updating.isLoading || progress !== undefined;
+
+  /** Once a new patient exists, closing still reports them saved, whatever the uploads did. */
+  const close = (): void => {
+    if (savedPatientId === undefined) {
+      onClose();
+    } else {
+      finish(savedPatientId);
+    }
+  };
 
   return (
     <Overlay
       size="wide"
       eyebrow={patient === undefined ? 'NEW PATIENT' : 'EDIT PATIENT'}
       title={patient === undefined ? 'Add patient' : 'Edit patient'}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <Button kind="secondary" onClick={onClose} disabled={saving}>
-            Cancel
+          <Button kind="secondary" onClick={close} disabled={saving}>
+            {savedPatientId === undefined ? 'Cancel' : 'Close'}
           </Button>
-          <Button
-            type="submit"
-            form="patient-form"
-            loading={saving}
-            onClick={() => {
-              void submit();
-            }}
-          >
-            Save patient
+          {/*
+           * Submits the form by its `form` attribute and nothing else. It also called
+           * `submit()` on click, so one click ran the handler twice and created the patient
+           * twice (found 2026-11-30, when the report uploads counted the requests).
+           */}
+          <Button type="submit" form="patient-form" loading={saving}>
+            {savedPatientId === undefined ? 'Save patient' : 'Retry upload'}
           </Button>
         </>
       }
     >
+      {/*
+       * `noValidate`: the shared schema validates, with its own messages beside each field. The
+       * browser's checks (an email field's, say) would block the submit before it runs.
+       */}
       <form
         id="patient-form"
+        noValidate
         className="flex flex-col gap-6"
         onSubmit={(event) => {
           event.preventDefault();
@@ -134,12 +189,17 @@ export const PatientForm = ({
         }}
       >
         {formError !== undefined && <Alert kind="danger">{formError}</Alert>}
+        {uploadProblem !== undefined && <Alert kind="warning">{uploadProblem}</Alert>}
 
         {/*
          * Who on the left and how to reach them on the right, from md up, so the whole form
-         * fits on a laptop screen without scrolling.
+         * fits on a laptop screen without scrolling. Locked once a new patient is saved: a
+         * change here would not be sent by a retry, which only uploads the failed reports.
          */}
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
+        <fieldset
+          disabled={savedPatientId !== undefined}
+          className="m-0 grid min-w-0 grid-cols-1 gap-6 border-0 p-0 md:grid-cols-2 md:gap-8"
+        >
           <FormSection title="Who">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field
@@ -214,7 +274,7 @@ export const PatientForm = ({
           </FormSection>
 
           <FormSection title="How to reach them">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className={cn('grid grid-cols-1 gap-4', !isNew && 'sm:grid-cols-2')}>
               <Field
                 label="Phone number"
                 hint="A ten-digit Indian mobile, or one with its country code."
@@ -224,14 +284,17 @@ export const PatientForm = ({
                 autoComplete="off"
               />
 
-              <Field
-                label="Contact number"
-                hint="Optional. Calls are matched by the phone number, never this one."
-                error={errors.contactPhone?.message}
-                {...register('contactPhone')}
-                inputMode="tel"
-                autoComplete="off"
-              />
+              {/* Edit only (2026-11-30): a new patient is not asked for a second number. */}
+              {!isNew && (
+                <Field
+                  label="Contact number"
+                  hint="Optional. Calls are matched by the phone number, never this one."
+                  error={errors.contactPhone?.message}
+                  {...register('contactPhone')}
+                  inputMode="tel"
+                  autoComplete="off"
+                />
+              )}
             </div>
 
             <Field
@@ -243,16 +306,33 @@ export const PatientForm = ({
               autoComplete="off"
             />
           </FormSection>
-        </div>
+        </fieldset>
 
         <FormSection title="Anything else">
           <TextAreaField
             label="Notes"
             hint="Optional. Anything the clinic should know before the visit."
             rows={3}
+            disabled={savedPatientId !== undefined}
             error={errors.notes?.message}
             {...register('notes')}
           />
+
+          {canAttachReports && (
+            <ReportFilesPicker
+              files={reportFiles}
+              disabled={saving}
+              error={reportProblem}
+              onChange={setReportFiles}
+              onProblem={setReportProblem}
+            />
+          )}
+
+          {progress !== undefined && (
+            <p role="status" className="m-0 text-muted text-xs">
+              Uploading report {progress.done + 1} of {progress.total}…
+            </p>
+          )}
         </FormSection>
       </form>
     </Overlay>

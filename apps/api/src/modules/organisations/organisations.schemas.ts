@@ -164,6 +164,8 @@ export const clinicDetailResponseSchema = z.object({
       durationMinutes: z.number().int(),
       priceMinor: z.number().int().nullable(),
       active: z.boolean(),
+      bookable: z.boolean(),
+      priceAtVisit: z.boolean(),
     }),
   ),
   doctors: z.array(

@@ -2,15 +2,15 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ChevronLeft, ChevronRight, Ellipsis, Plus } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
-import { addDays, weekdayOf, type AppointmentStatus } from '@clinicai/shared';
+import { addDays, isClinicDay, weekdayOf, type AppointmentStatus } from '@clinicai/shared';
 import { Button } from '../../components/ui/Button';
 import { CardHeader, Chip } from '../../components/ui/Card';
 import { Spinner } from '../../components/ui/Spinner';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 import { clinicDay, formatTime } from '../../lib/clinicTime';
-import { useClinic } from '../clinic/api';
-import { useAgendaQuery, useAvailabilityQuery } from '../appointments/api';
+import { useAgendaQuery } from '../appointments/api';
+import { useBooking } from '../appointments/BookingProvider';
 import { statusBadge, statusLabel } from '../appointments/status';
 import { Panel } from './cards';
 
@@ -88,6 +88,12 @@ const shiftMonth = (day: string, by: number): string => {
 const clock = (instant: string, timeZone: string): string =>
   formatTime(instant, timeZone).toUpperCase();
 
+/**
+ * How many of the selected day's appointments the card lists (2026-11-27). A busy day made the
+ * card as long as the day; the rest are one click away, on the appointments page's day view.
+ */
+const DAY_LIST_LIMIT = 4;
+
 export const CalendarCard = ({
   timeZone,
   today,
@@ -97,24 +103,10 @@ export const CalendarCard = ({
 }) => {
   const [monthStart, setMonthStart] = useState(() => `${today.slice(0, 7)}-01`);
   const [selected, setSelected] = useState(today);
-  const { data: clinic } = useClinic();
+  const openBooking = useBooking();
 
   const month = useAgendaQuery({ range: 'month', on: monthStart });
   const day = useAgendaQuery({ range: 'day', on: selected });
-
-  /**
-   * The first active doctor and service, for the "Available Slots" row.
-   *
-   * The reference shows free times without asking which doctor or which service, which is
-   * only meaningful when there is one of each: the pilot's shape. A clinic with several sees
-   * the first of each here, and the full schedule on the appointments screen.
-   */
-  const doctor = clinic?.doctors.find((row) => row.active);
-  const service = clinic?.services.find((row) => row.active);
-  const slots = useAvailabilityQuery(
-    { doctorId: doctor?.id ?? '', serviceId: service?.id ?? '', date: selected },
-    { skip: doctor === undefined || service === undefined },
-  );
 
   const byDay = useMemo(() => {
     const grouped = new Map<string, AppointmentView[]>();
@@ -134,7 +126,15 @@ export const CalendarCard = ({
   const appointments = day.data?.appointments ?? [];
 
   return (
-    <Panel className="flex flex-col p-5">
+    /*
+     * ITS HEIGHT FOLLOWS THE LAYOUT (2026-11-27). From 1600px the calls and the free slots sit
+     * side by side, the left column is about the calendar's height, and the two stretch to end
+     * level, with "View all" kept at the foot. Below that those cards stack, the left column is
+     * far taller, and stretching would leave an empty panel, so the calendar ends with its own
+     * content and stays pinned under the header while the page scrolls. The 1600px is the same
+     * breakpoint as the row in OverviewPage, and the two must change together.
+     */
+    <Panel className="flex flex-col p-5 xl:sticky xl:top-[92px] xl:self-start min-[100rem]:static min-[100rem]:self-stretch">
       <CardHeader
         title="Calendar & Bookings"
         description="Manage clinic availability and appointments"
@@ -150,13 +150,17 @@ export const CalendarCard = ({
             >
               Today
             </Button>
-            <Link
-              to="/appointments?book=1"
+            <button
+              type="button"
+              onClick={() => {
+                // On the day picked in the calendar, which is the day being looked at.
+                openBooking(isClinicDay(selected) && selected >= today ? { day: selected } : {});
+              }}
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent pr-3.5 pl-2.5 font-semibold text-inverse text-xs shadow-accent hover:bg-accent-strong"
             >
               <Plus size={15} aria-hidden="true" />
               New
-            </Link>
+            </button>
           </>
         }
       />
@@ -229,7 +233,7 @@ export const CalendarCard = ({
                       className={cn(
                         'flex h-11 w-full flex-col items-center justify-center gap-1 rounded-xl transition-colors',
                         isSelected
-                          ? 'bg-ink text-inverse shadow-control'
+                          ? 'bg-accent text-inverse shadow-accent'
                           : isToday
                             ? 'text-accent ring-2 ring-accent/60 ring-inset hover:bg-accent-surface'
                             : inMonth
@@ -253,8 +257,10 @@ export const CalendarCard = ({
                             key={appointment.id}
                             className={cn(
                               'size-1.5 rounded-full',
-                              dotFor(appointment),
-                              isSelected && 'ring-1 ring-ink',
+                              // On the selected day's accent, the accent "AI Booking" dot is white.
+                              isSelected && dotFor(appointment) === DOT.ai
+                                ? 'bg-inverse'
+                                : dotFor(appointment),
                             )}
                           />
                         ))}
@@ -285,7 +291,7 @@ export const CalendarCard = ({
         ))}
       </ul>
 
-      <section className="border-border-chrome border-t pt-4">
+      <section className="flex flex-1 flex-col border-border-chrome border-t pt-4">
         <div className="flex items-center justify-between pb-2">
           <h3 className="m-0 font-semibold text-default text-sm">{dayHeading(selected)}</h3>
           {day.data !== undefined && (
@@ -306,7 +312,7 @@ export const CalendarCard = ({
         )}
 
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
-          {appointments.map((appointment) => (
+          {appointments.slice(0, DAY_LIST_LIMIT).map((appointment) => (
             <li
               key={appointment.id}
               className="flex items-center justify-between gap-3 rounded-xl px-2 py-2.5 hover:bg-surface-muted"
@@ -341,53 +347,16 @@ export const CalendarCard = ({
             </li>
           ))}
         </ul>
-      </section>
 
-      <section className="border-border-chrome border-t pt-4 mt-3">
-        <div className="flex items-center justify-between">
-          <h3 className="m-0 font-semibold text-default text-sm">Available Slots</h3>
+        {appointments.length > DAY_LIST_LIMIT && (
           <Link
-            to="/appointments"
-            className="inline-flex h-8 items-center rounded-full bg-surface-muted px-3.5 font-semibold text-default text-xs hover:bg-border"
+            to={`/appointments?view=day&date=${selected}`}
+            className="mt-auto flex h-9 shrink-0 items-center justify-center gap-1 rounded-full bg-surface-muted font-semibold text-default text-xs hover:bg-border"
           >
-            View Full Schedule
+            View all {appointments.length} appointments
+            <ChevronRight size={14} aria-hidden="true" />
           </Link>
-        </div>
-
-        {(doctor === undefined || service === undefined) && (
-          <p className="m-0 pt-3 text-muted text-xs">
-            Add a doctor and a service to see free times here.
-          </p>
         )}
-
-        {slots.data !== undefined && slots.data.slots.length === 0 && (
-          <p className="m-0 pt-3 text-muted text-xs">No free times on this day.</p>
-        )}
-
-        <div className="grid grid-cols-2 gap-2.5 pt-3">
-          {(slots.data?.slots ?? []).slice(0, 2).map((slot) => (
-            <div
-              key={slot.startAt}
-              className="flex items-center justify-between rounded-xl bg-surface-muted px-3 py-2.5"
-            >
-              <span className="flex flex-col gap-0.5">
-                <strong className="font-semibold text-default text-xs tabular-nums">
-                  {clock(slot.startAt, timeZone)} · {slots.data?.durationMinutes ?? 0} min
-                </strong>
-                <span className="flex items-center gap-1 font-medium text-success text-xs">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-                  Available
-                </span>
-              </span>
-              <Link
-                to="/appointments?book=1"
-                className="inline-flex h-7 items-center rounded-full bg-accent px-3 font-semibold text-inverse text-xs hover:bg-accent-strong"
-              >
-                Book
-              </Link>
-            </div>
-          ))}
-        </div>
       </section>
     </Panel>
   );

@@ -28,7 +28,13 @@ import { forwardingRouter } from './modules/devices/forwarding.routes.js';
 import { supportSessionsRouter } from './modules/support-sessions/support-sessions.routes.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { organisationsRouter } from './modules/organisations/organisations.routes.js';
+import {
+  patientReportFilesRouter,
+  patientReportsRouter,
+} from './modules/patient-reports/patient-reports.routes.js';
+import { patientImportRouter } from './modules/patient-import/patient-import.routes.js';
 import { patientsRouter } from './modules/patients/patients.routes.js';
+import { reportsRouter } from './modules/reports/reports.routes.js';
 import { appointmentsRouter } from './modules/appointments/appointments.routes.js';
 import { callsRouter } from './modules/calls/calls.routes.js';
 import { prescriptionsRouter, visitsRouter } from './modules/visits/visits.routes.js';
@@ -97,13 +103,19 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   ['/api/v1/support-sessions', supportSessionsRouter],
   ['/api/v1/audit-logs', auditRouter],
   ['/api/v1/organisations', organisationsRouter],
+  // Before the patients router, so `/import-template` is not taken for a patient id (D-030).
+  ['/api/v1/patients', patientImportRouter],
   ['/api/v1/patients', patientsRouter],
+  // The same prefix: a patient's previous reports are a patient sub-resource (D-028).
+  ['/api/v1/patients', patientReportsRouter],
   ['/api/v1/appointments', appointmentsRouter],
   // The same prefix: closing a visit is an appointment sub-resource (D-024).
   ['/api/v1/appointments', visitsRouter],
   ['/api/v1/prescriptions', prescriptionsRouter],
+  ['/api/v1/patient-reports', patientReportFilesRouter],
   ['/api/v1/calls', callsRouter],
   ['/api/v1/analytics', analyticsRouter],
+  ['/api/v1/reports', reportsRouter],
   /**
    * Deliberately NOT under `/api/v1`: a provider-facing surface authenticated by a
    * per-clinic secret rather than a session. See the note in `voice/tools.routes.ts`.

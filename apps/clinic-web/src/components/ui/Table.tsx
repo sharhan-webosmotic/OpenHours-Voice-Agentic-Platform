@@ -49,8 +49,29 @@ export const Table = ({
   </div>
 );
 
-export const Row = ({ children }: { readonly children: ReactNode }) => (
-  <tr className="border-border-chrome border-b transition-colors last:border-b-0 hover:bg-surface-muted">
+export const Row = ({
+  children,
+  className,
+  onClick,
+}: {
+  readonly children: ReactNode;
+  /** Extra classes for one row, such as the tint that marks a kind of row apart. */
+  readonly className?: string | undefined;
+  /**
+   * A click anywhere on the row, as a convenience for the pointer. NOT the accessible way in:
+   * a row that is a button breaks the table for a screen reader, so a row that opens something
+   * also holds a real button (the patient's name, on the appointment list).
+   */
+  readonly onClick?: (() => void) | undefined;
+}) => (
+  <tr
+    onClick={onClick}
+    className={cn(
+      'border-border-chrome border-b transition-colors last:border-b-0 hover:bg-surface-muted',
+      onClick !== undefined && 'cursor-pointer',
+      className,
+    )}
+  >
     {children}
   </tr>
 );
@@ -58,10 +79,17 @@ export const Row = ({ children }: { readonly children: ReactNode }) => (
 export const Cell = ({
   children,
   muted = false,
+  className,
 }: {
   readonly children: ReactNode;
   readonly muted?: boolean | undefined;
-}) => <td className={cn('px-5 py-3.5', muted ? 'text-muted' : 'text-default')}>{children}</td>;
+  /** Extra classes for one cell, such as the positioning a row's edge marker needs. */
+  readonly className?: string | undefined;
+}) => (
+  <td className={cn('px-5 py-3.5', muted ? 'text-muted' : 'text-default', className)}>
+    {children}
+  </td>
+);
 
 /**
  * `done` is a finished thing (a completed visit): an outlined pill with a tick rather than a

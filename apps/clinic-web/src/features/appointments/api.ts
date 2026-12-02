@@ -10,11 +10,13 @@ import {
   type AvailabilityResult,
   type BookingResult,
   type PrescriptionFileUrl,
+  type CompletedVisit,
   type PrescriptionUploadResult,
 } from '@clinicai/api-client';
 import type {
   AppointmentStatus,
   CompleteVisitInput,
+  VisitChargesInput,
   CancelAppointmentInput,
   CreateAppointmentInput,
   RescheduleAppointmentInput,
@@ -167,7 +169,7 @@ export const appointmentsApi = api.injectEndpoints({
     }),
 
     completeVisit: build.mutation<
-      void,
+      CompletedVisit,
       { readonly appointmentId: string; readonly input: CompleteVisitInput }
     >({
       query: ({ appointmentId, input }) => ({
@@ -181,6 +183,22 @@ export const appointmentsApi = api.injectEndpoints({
         { type: 'Agenda', id: 'RANGE' },
         // The patient's profile shows the visit, its prescription and its follow-up.
         { type: 'Patient', id: 'LIST' },
+      ],
+    }),
+
+    /** Corrects a closed visit's charges and how it was paid (D-031): the whole bill, replaced. */
+    updateVisitCharges: build.mutation<
+      void,
+      { readonly appointmentId: string; readonly input: VisitChargesInput }
+    >({
+      query: ({ appointmentId, input }) => ({
+        path: DASHBOARD_PATHS.visitCharges(appointmentId),
+        method: 'PUT',
+        body: input,
+      }),
+      invalidatesTags: (_result, _error, { appointmentId }) => [
+        { type: 'Appointment', id: appointmentId },
+        { type: 'Appointment', id: 'LIST' },
       ],
     }),
 
@@ -205,5 +223,6 @@ export const {
   useChangeStatusMutation,
   useUploadPrescriptionMutation,
   useCompleteVisitMutation,
+  useUpdateVisitChargesMutation,
   usePrescriptionFileUrlMutation,
 } = appointmentsApi;

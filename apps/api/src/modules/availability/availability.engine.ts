@@ -35,9 +35,9 @@ import {
  *  6. Candidate starts step across each window on the granularity grid, and a slot must fit
  *     entirely inside its window: a 30-minute service cannot start 20 minutes before close.
  *  7. An existing appointment blocks a candidate, with the buffer counted on both sides.
- *  8. A clinic that deliberately overbooks allows `maxPerSlot` appointments at one start,
- *     capped at MAX_PER_SLOT_SUPPORTED: the database's no-overlap constraint allows one, and
- *     offering a time it will refuse is the failure a patient remembers (review I5).
+ *  8. Patients per slot (D-026): a candidate is offered while FEWER than `maxPerSlot` live
+ *     appointments overlap it, capped at MAX_PER_SLOT_SUPPORTED. At one, any overlap blocks
+ *     it, which is the rule the database's old no-overlap constraint enforced.
  *
  * ─── WHAT A NULL POLICY FIELD MEANS ─────────────────────────────────────────────
  *
@@ -343,18 +343,14 @@ export const bookableSlots = (input: SlotEngineInput): AvailabilityResult => {
       );
 
       /**
-       * `maxPerSlot` counts appointments AT THIS START, not overlapping ones.
-       *
-       * An overbooking clinic means "two patients at 09:00", not "two appointments
-       * overlapping 09:00 from anywhere", and counting the latter would let a 09:30 booking
-       * through because a 09:00 appointment was already using up the allowance.
+       * `maxPerSlot` counts every live appointment OVERLAPPING the candidate (D-026), not only
+       * those starting with it. A walk-in the desk added at 13:16 takes one of the 13:15
+       * slot's places rather than none (it would be unseen) or all of them (it would close a
+       * slot with room left). Counting overlaps can only under-offer, never offer a time the
+       * doctor is too full for. The booking transaction applies this same count under a lock.
        */
-      if (overlapping.length > 0) {
-        const sameStart = overlapping.filter((taken) => taken.start === candidate.start);
-
-        if (sameStart.length !== overlapping.length || sameStart.length >= maxPerSlot) {
-          continue;
-        }
+      if (overlapping.length >= maxPerSlot) {
+        continue;
       }
 
       slots.push({

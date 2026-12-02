@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWith, stubClient, user } from '../../test-support/harness';
 import {
+  agenda,
+  appointment,
   baseRoutes,
   clinic,
   DOCTOR_ID,
@@ -13,7 +15,7 @@ import { ServicesPage } from '../services/ServicesPage';
 import { StaffPage } from '../staff/StaffPage';
 import { SettingsPage } from '../settings/SettingsPage';
 import { OverviewPage } from '../overview/OverviewPage';
-import { RemindersPage, ReportsPage } from '../placeholders/pages';
+import { RemindersPage } from '../placeholders/pages';
 
 /**
  * The screens that read and write the clinic's own configuration, plus the three that have no
@@ -91,6 +93,50 @@ describe('services', () => {
     });
   });
 
+  it('adds a charge priced at the visit and never booked, such as medicines (D-031)', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`POST /api/v1/organisations/${ORGANISATION_ID}/services`]: {
+        status: 201,
+        body: { serviceId: SERVICE_ID },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+    await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
+
+    await userEvent.type(screen.getByLabelText('Service name'), 'Medicines');
+    await userEvent.type(screen.getByLabelText('Price in rupees'), '250');
+    await userEvent.click(screen.getByLabelText(/Price decided at the visit/));
+    // No fixed price to enter once it is decided at the visit. Disabled rather than removed,
+    // so the modal keeps its height.
+    expect(screen.getByLabelText('Price in rupees')).toBeDisabled();
+    await userEvent.click(screen.getByLabelText(/^Bookable/));
+    // A length means nothing for what is never booked, so it is not asked for.
+    expect(screen.getByLabelText('Duration in minutes')).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'POST');
+      expect(sent?.body).toMatchObject({
+        name: 'Medicines',
+        priceMinor: null,
+        priceAtVisit: true,
+        bookable: false,
+        active: true,
+        // The hidden field's default is kept, so the save is not blocked by a field not shown.
+        durationMinutes: 30,
+      });
+    });
+  });
+
+  it('says on each card whether a service is booked or charged at the visit', async () => {
+    renderWith(<ServicesPage />, signedIn());
+
+    expect(await screen.findByText('Charged at the visit, never booked.')).toBeInTheDocument();
+    expect(screen.getByText('At the visit')).toBeInTheDocument();
+  });
+
   it('deactivates rather than deletes', async () => {
     const stub = signedIn({
       ...baseRoutes,
@@ -98,7 +144,12 @@ describe('services', () => {
     });
 
     renderWith(<ServicesPage />, stub);
-    await userEvent.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    // The Consultation's card: the fixture also has Medicine, in use but never booked (D-031).
+    const [consultation] = await screen.findAllByRole('button', { name: 'Deactivate' });
+    if (consultation === undefined) {
+      throw new Error('no Deactivate button');
+    }
+    await userEvent.click(consultation);
 
     await waitFor(() => {
       const sent = stub.calls.requests.find((request) => request.method === 'PATCH');
@@ -182,6 +233,10 @@ describe('clinic settings', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.path).toContain('/booking-policy');
     expect(sent[0]?.body).toMatchObject({ minimumNoticeMinutes: 120 });
+    // No longer asked (2026-12-01), so cleared: nothing unseen spaces out the day or is read out.
+    expect(sent[0]?.body).toMatchObject({ defaultBufferMinutes: null, noShowPolicy: null });
+    expect(screen.queryByLabelText(/Gap after each appointment/)).toBeNull();
+    expect(screen.queryByLabelText('No-show policy')).toBeNull();
   });
 
   const openHours = async (stub = signedIn()) => {
@@ -211,8 +266,8 @@ describe('clinic settings', () => {
 
     // Monday is selected first, and the fixture opens it 09:00 to 17:00.
     expect(await screen.findByRole('heading', { name: 'Monday availability' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Starts')).toHaveValue('09:00');
-    expect(screen.getByLabelText('Ends')).toHaveValue('17:00');
+    expect(screen.getByLabelText('From')).toHaveValue('09:00');
+    expect(screen.getByLabelText('To')).toHaveValue('17:00');
     expect(screen.getByRole('switch', { name: 'Saturday open' })).toHaveAttribute(
       'aria-checked',
       'false',
@@ -239,29 +294,59 @@ describe('clinic settings', () => {
     expect(await screen.findByText('Weekly schedule saved.')).toBeInTheDocument();
   });
 
-  it('writes a break as two segments, on that day only', async () => {
+  it('takes as many sittings in a day as the clinic keeps, up to four (2026-12-01)', async () => {
     const stub = await openHours(withHoursSave());
 
-    await userEvent.type(await screen.findByLabelText('Break starts'), '13:00');
-    await userEvent.type(screen.getByLabelText('Break ends'), '14:00');
+    // Monday: 9 am to 1 pm, then 2 pm to 5 pm, then 6 pm to 8 pm.
+    const firstEnd = await screen.findByLabelText('To');
+    await userEvent.clear(firstEnd);
+    await userEvent.type(firstEnd, '13:00');
+    await userEvent.click(screen.getByRole('button', { name: 'Add hours' }));
+    await userEvent.clear(screen.getByLabelText('From (2)'));
+    await userEvent.type(screen.getByLabelText('From (2)'), '14:00');
+    await userEvent.clear(screen.getByLabelText('To (2)'));
+    await userEvent.type(screen.getByLabelText('To (2)'), '17:00');
+    await userEvent.click(screen.getByRole('button', { name: 'Add hours' }));
+    await userEvent.clear(screen.getByLabelText('From (3)'));
+    await userEvent.type(screen.getByLabelText('From (3)'), '18:00');
+    await userEvent.clear(screen.getByLabelText('To (3)'));
+    await userEvent.type(screen.getByLabelText('To (3)'), '20:00');
+    // The day list says it on the 12-hour clock.
+    expect(screen.getByText('9 am to 1 pm, 2 pm to 5 pm, 6 pm to 8 pm')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save weekly schedule' }));
 
     const days = await savedWeek(stub);
-    // D-013: a break IS the gap between two opening segments.
+    // D-013: each sitting is a segment, and the gaps between them are the breaks.
     expect(days.find((day) => day.weekday === 'MONDAY')?.segments).toEqual([
       { opensAtMinute: 540, closesAtMinute: 780 },
       { opensAtMinute: 840, closesAtMinute: 1020 },
+      { opensAtMinute: 1080, closesAtMinute: 1200 },
     ]);
-    // Each day is its own: Tuesday keeps its hours without a break.
+    // Each day is its own: Tuesday keeps its one range.
     expect(days.find((day) => day.weekday === 'TUESDAY')?.segments).toEqual([
       { opensAtMinute: 540, closesAtMinute: 1020 },
     ]);
   });
 
+  it('refuses two sittings that overlap, and removes one on request', async () => {
+    const stub = await openHours(withHoursSave());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add hours' }));
+    await userEvent.clear(screen.getByLabelText('From (2)'));
+    await userEvent.type(screen.getByLabelText('From (2)'), '16:00');
+    await userEvent.click(screen.getByRole('button', { name: 'Save weekly schedule' }));
+
+    expect(await screen.findByText(/Monday: two ranges overlap or meet/)).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.method === 'PUT')).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove hours 2 on Monday' }));
+    expect(screen.queryByLabelText('From (2)')).toBeNull();
+  });
+
   it('refuses hours the API would refuse, before sending anything', async () => {
     const stub = await openHours(withHoursSave());
 
-    const ends = await screen.findByLabelText('Ends');
+    const ends = await screen.findByLabelText('To');
     await userEvent.clear(ends);
     await userEvent.type(ends, '08:00');
     await userEvent.click(screen.getByRole('button', { name: 'Save weekly schedule' }));
@@ -273,8 +358,9 @@ describe('clinic settings', () => {
   it('shows the hours to a role that may not change them, with nothing to press', async () => {
     await openHours(signedIn(baseRoutes, 'STAFF'));
 
-    expect(await screen.findByLabelText('Starts')).toBeDisabled();
+    expect(await screen.findByLabelText('From')).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Monday open' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Add hours' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save weekly schedule' })).not.toBeInTheDocument();
   });
 
@@ -305,8 +391,9 @@ describe('clinic settings', () => {
       renderWith(<SettingsPage />, stub, ['/settings?section=doctors']);
 
       // The doctor's Monday, 10:00 to 16:00 with a break, not the clinic's 09:00 to 17:00.
-      expect(await screen.findByLabelText('Starts')).toHaveValue('10:00');
-      expect(screen.getByLabelText('Break starts')).toHaveValue('12:30');
+      expect(await screen.findByLabelText('From')).toHaveValue('10:00');
+      expect(screen.getByLabelText('To')).toHaveValue('12:30');
+      expect(screen.getByLabelText('From (2)')).toHaveValue('13:30');
       expect(screen.getByLabelText('Doctor')).toHaveValue(DOCTOR_ID);
 
       await userEvent.click(screen.getByRole('switch', { name: 'Tuesday open' }));
@@ -327,7 +414,7 @@ describe('clinic settings', () => {
     it('lets a role that may not change it read it', async () => {
       renderWith(<SettingsPage />, signedIn(routes, 'STAFF'), ['/settings?section=doctors']);
 
-      expect(await screen.findByLabelText('Starts')).toBeDisabled();
+      expect(await screen.findByLabelText('From')).toBeDisabled();
       expect(
         screen.queryByRole('button', { name: 'Save weekly schedule' }),
       ).not.toBeInTheDocument();
@@ -373,6 +460,46 @@ describe('clinic settings', () => {
 });
 
 describe('the overview', () => {
+  it('lists four of the day’s appointments, then links to the whole day (2026-11-27)', async () => {
+    const day = agenda('day');
+    const six = Array.from({ length: 6 }, (_, index) => ({
+      ...appointment,
+      id: `${appointment.id.slice(0, -1)}${String(index)}`,
+    }));
+    renderWith(
+      <OverviewPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/appointments/agenda': { body: { ...day, appointments: six } },
+      }),
+    );
+
+    const viewAll = await screen.findByRole('link', { name: /View all 6 appointments/ });
+    expect(viewAll.getAttribute('href')).toMatch(
+      /^\/appointments\?view=day&date=\d{4}-\d{2}-\d{2}$/,
+    );
+    expect(screen.getAllByRole('link', { name: /^Open Test Patient One/ })).toHaveLength(4);
+  });
+
+  it('shows today’s free slots by part of the day, each opening a filled-in booking in place', async () => {
+    renderWith(<OverviewPage />, signedIn());
+
+    expect(await screen.findByRole('heading', { name: 'Free slots today' })).toBeInTheDocument();
+    // The fixture's two slots are 09:00 and 09:30 in Asia/Kolkata: both in the morning.
+    const morning = await screen.findByRole('region', { name: 'Morning, 2 free' });
+    await userEvent.click(within(morning).getAllByRole('button')[0] as HTMLElement);
+
+    // The booking sheet opens over the overview (2026-11-30), on that doctor, service and time.
+    const dialog = await screen.findByRole('dialog', { name: /Book/ });
+    expect(await within(dialog).findByLabelText('Select service')).toHaveValue(SERVICE_ID);
+    expect(await within(dialog).findByRole('button', { name: '9:00 am' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('heading', { name: 'Free slots today' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Available Slots' })).not.toBeInTheDocument();
+  });
+
   /**
    * The cards against the overview fixture, whose figures are chosen so each card has
    * something different to say: a rise, a figure from nothing, and a fall.
@@ -443,30 +570,83 @@ describe('the overview', () => {
     expect(screen.queryByText('Live')).not.toBeInTheDocument();
   });
 
-  it('asks the server for the period chosen', async () => {
+  it('reports today only, with nothing to choose and no duplicate buttons (2026-11-27)', async () => {
     const stub = signedIn();
     renderWith(<OverviewPage />, stub);
-    await screen.findByText('+50%');
-
-    await userEvent.selectOptions(screen.getByLabelText('Period'), 'Last 30 days');
 
     await waitFor(() => {
-      expect(stub.calls.requests.some((request) => request.path.includes('range=30d'))).toBe(true);
+      expect(
+        stub.calls.requests.some((request) =>
+          /analytics\/overview.*range=today/.test(request.path),
+        ),
+      ).toBe(true);
     });
+    expect(
+      stub.calls.requests.some((request) =>
+        /analytics\/overview.*range=(?!today)/.test(request.path),
+      ),
+    ).toBe(false);
+    expect(screen.queryByLabelText('Period')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Book a visit/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Today’s schedule/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Last active/)).not.toBeInTheDocument();
+    // Today's appointments in the calendar's own words, adding up to the total.
+    const ring = await screen.findByRole('img', { name: /appointments today:/ });
+    const [total, completed, pending, cancelled] = (
+      ring.getAttribute('aria-label')?.match(/\d+/g) ?? []
+    ).map(Number);
+    expect(ring).toHaveAccessibleName(/completed, \d+ pending, \d+ cancelled$/);
+    expect((completed ?? 0) + (pending ?? 0) + (cancelled ?? 0)).toBe(total);
+    expect(screen.queryByText('Yet to come')).not.toBeInTheDocument();
   });
 
-  it('leads with the upcoming appointments, then the recent calls, and draws no charts', async () => {
+  it('keeps to today: no upcoming appointments card, the recent calls, and no charts', async () => {
     renderWith(<OverviewPage />, signedIn());
 
-    const upcoming = await screen.findByRole('heading', { name: 'Upcoming Appointments' });
-    const recent = screen.getByRole('heading', { name: 'Recent AI Calls' });
-
-    // Upcoming comes first in the document, which is also the order a screen reader reads.
+    expect(await screen.findByRole('heading', { name: 'Recent AI Calls' })).toBeInTheDocument();
+    // Removed 2026-11-27: the next days are on the appointments page and the calendar.
     expect(
-      upcoming.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      screen.queryByRole('heading', { name: 'Upcoming Appointments' }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'AI Call Activity' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Call Outcomes' })).not.toBeInTheDocument();
+  });
+
+  it('opens the list behind each card, and names the third card for what it counts', async () => {
+    renderWith(<OverviewPage />, signedIn());
+
+    const linkOf = async (name: string): Promise<string | null> =>
+      (await screen.findByRole('heading', { name })).closest('a')?.getAttribute('href') ?? null;
+
+    expect(await linkOf('Calls Answered')).toMatch(
+      /^\/calls\?day=\d{4}-\d{2}-\d{2}&direction=INBOUND&status=COMPLETED$/,
+    );
+    expect(await linkOf('AI Bookings')).toMatch(
+      /^\/appointments\?scope=ai&madeOn=\d{4}-\d{2}-\d{2}$/,
+    );
+    expect(await linkOf('Awaiting confirmation')).toBe('/appointments?scope=awaiting');
+    expect(await linkOf('Needs Attention')).toMatch(
+      /^\/calls\?day=\d{4}-\d{2}-\d{2}&status=MISSED$/,
+    );
+    expect(screen.queryByRole('heading', { name: 'Booking Requests' })).not.toBeInTheDocument();
+  });
+
+  it('lists the recent calls with their number, time, length and status, and opens one', async () => {
+    renderWith(<OverviewPage />, signedIn());
+
+    const table = await screen.findByRole('table', { name: 'The most recent calls' });
+    const row = within(table)
+      .getByRole('button', { name: 'Open the call with Test Patient One' })
+      .closest('tr') as HTMLElement;
+    expect(within(row).getByText('+919876543210')).toBeInTheDocument();
+    expect(within(row).getByText('1m 32s')).toBeInTheDocument();
+    expect(within(row).getByText('Incoming')).toBeInTheDocument();
+    expect(within(row).getByText('Completed')).toBeInTheDocument();
+
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Open the call with Test Patient One' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('starts the calendar on Sunday, as the reference does', async () => {
@@ -481,6 +661,16 @@ describe('the overview', () => {
   });
 
   it('draws a month grid whose days carry the appointments on them', async () => {
+    /**
+     * THE CLOCK IS PINNED to the fixture's day, because the grid opens on the current month.
+     * Unpinned, the test failed on 2026-12-01, the first day after the fixture's November.
+     * Only `Date` is faked, so Testing Library's waits keep their real timers.
+     */
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-16T06:00:00.000Z'));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     renderWith(<OverviewPage />, signedIn());
 
     const grid = await screen.findByRole('table', { name: /Appointments by day/ });
@@ -543,24 +733,13 @@ describe('the screens with no endpoint', () => {
    * Call History is NO LONGER ONE OF THESE. It was an honest empty state while nothing wrote
    * a call row; it now reads the real endpoint, and its own suite covers it.
    */
-  it.each([
-    ['Reminders', RemindersPage, /no tables and no endpoints/],
-    ['Reports', ReportsPage, /no analytics endpoint/],
-  ])('%s says what is missing rather than showing invented data', (_name, Page, expected) => {
-    renderWith(<Page />, signedIn());
+  it.each([['Reminders', RemindersPage, /no tables and no endpoints/]])(
+    '%s says what is missing rather than showing invented data',
+    (_name, Page, expected) => {
+      renderWith(<Page />, signedIn());
 
-    expect(screen.getByText('Not built yet')).toBeInTheDocument();
-    expect(screen.getByText(expected)).toBeInTheDocument();
-  });
-
-  it('never renders a figure on the reports screen', () => {
-    const { container } = renderWith(<ReportsPage />, signedIn());
-
-    /**
-     * No digits anywhere, which is a blunt assertion and the right one: the prototype's
-     * Reports screen is entirely numbers, and the failure this guards against is somebody
-     * filling them in from the capture because the screen looked empty.
-     */
-    expect(container.textContent).not.toMatch(/\d/);
-  });
+      expect(screen.getByText('Not built yet')).toBeInTheDocument();
+      expect(screen.getByText(expected)).toBeInTheDocument();
+    },
+  );
 });

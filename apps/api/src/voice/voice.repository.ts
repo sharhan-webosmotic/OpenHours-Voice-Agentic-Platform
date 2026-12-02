@@ -68,6 +68,7 @@ export type ResolvableTargets = {
     readonly name: string;
     readonly durationMinutes: number;
     readonly priceMinor: number | null;
+    readonly priceAtVisit: boolean;
   }[];
 };
 
@@ -90,8 +91,9 @@ export const resolvableTargets = async (
       take: 50,
     }),
     db.service.findMany({
-      where: { organisationId, active: true, deletedAt: null },
-      select: { id: true, name: true, durationMinutes: true, priceMinor: true },
+      // Bookable only (D-031): the agent never offers or quotes a charge the desk adds.
+      where: { organisationId, active: true, bookable: true, deletedAt: null },
+      select: { id: true, name: true, durationMinutes: true, priceMinor: true, priceAtVisit: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 50,
     }),
@@ -165,8 +167,9 @@ export const clinicInformation = async (
       take: 50,
     }),
     db.service.findMany({
-      where: { organisationId, active: true, deletedAt: null },
-      select: { id: true, name: true, durationMinutes: true, priceMinor: true },
+      // Bookable only (D-031): the agent never offers or quotes a charge the desk adds.
+      where: { organisationId, active: true, bookable: true, deletedAt: null },
+      select: { id: true, name: true, durationMinutes: true, priceMinor: true, priceAtVisit: true },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 50,
     }),
@@ -378,5 +381,29 @@ export const findActiveAgentsWithAppId = async (
     row.sarvamAppId === null
       ? []
       : [{ organisationId: row.organisationId, appId: row.sarvamAppId }],
+  );
+};
+
+/**
+ * Every processed call-finished event's clinic and payload, oldest first, for the one-off
+ * backfill of the agent's output variables (2026-11-30). Read with `asSystem`, as the job reads
+ * one event, because each row's own organisation is what says which tenant to write. Bounded,
+ * so a large table is taken in passes rather than in one read.
+ */
+export const processedEventPayloads = async (
+  db: TenantDb,
+  take: number,
+): Promise<readonly { readonly organisationId: string; readonly payload: unknown }[]> => {
+  const rows = await db.webhookEvent.findMany({
+    where: { provider: 'SARVAM', status: 'PROCESSED', organisationId: { not: null } },
+    select: { organisationId: true, payload: true },
+    orderBy: { receivedAt: 'asc' },
+    take,
+  });
+
+  return rows.flatMap((row) =>
+    row.organisationId === null
+      ? []
+      : [{ organisationId: row.organisationId, payload: row.payload }],
   );
 };

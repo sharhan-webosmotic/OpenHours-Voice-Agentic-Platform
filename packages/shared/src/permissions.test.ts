@@ -130,6 +130,16 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
     STAFF: 'RW',
     VOICE_AGENT: '-',
   },
+  // D-031 (2026-12-01): the desk records a visit's charges; a doctor reads their own.
+  visit_charges: {
+    SUPER_ADMIN: '-',
+    INTERNAL_ADMIN: '-',
+    CLINIC_OWNER: 'RW',
+    CLINIC_MANAGER: 'RW',
+    DOCTOR: 'R:own',
+    STAFF: 'RW',
+    VOICE_AGENT: '-',
+  },
   follow_ups: {
     SUPER_ADMIN: '-',
     INTERNAL_ADMIN: '-',
@@ -179,6 +189,15 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
     SUPER_ADMIN: 'R',
     INTERNAL_ADMIN: 'R',
     CLINIC_OWNER: '-',
+    CLINIC_MANAGER: '-',
+    DOCTOR: '-',
+    STAFF: '-',
+    VOICE_AGENT: '-',
+  }, // D-029: patient-identifying reports and their PDF export, the clinic owner only.
+  reports: {
+    SUPER_ADMIN: '-',
+    INTERNAL_ADMIN: '-',
+    CLINIC_OWNER: 'R',
     CLINIC_MANAGER: '-',
     DOCTOR: '-',
     STAFF: '-',

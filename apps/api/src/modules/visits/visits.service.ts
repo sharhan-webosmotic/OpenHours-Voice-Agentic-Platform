@@ -4,7 +4,8 @@ import {
   PRESCRIPTION_FILE_MAX_BYTES,
   startOfClinicDay,
   type CompleteVisitInput,
-  type PrescriptionFileType,
+  type VisitChargeInput,
+  type VisitChargesInput,
 } from '@clinicai/shared';
 import { config } from '../../config.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../common/errors.js';
@@ -13,10 +14,15 @@ import { requirePermission, type Principal } from '../../common/permissions.js';
 import { uuidV7 } from '../../common/uuid.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
+import { sniffedFileType } from '../../storage/file-type.js';
 import { createObjectStorage, type StorageClient } from '../../storage/object-storage.js';
 import { record } from '../audit/audit.service.js';
 import * as appointmentRepository from '../appointments/appointments.repository.js';
-import { changeStatusWithin, doctorScope } from '../appointments/appointments.service.js';
+import {
+  bookFirstFreeWithin,
+  changeStatusWithin,
+  doctorScope,
+} from '../appointments/appointments.service.js';
 import * as repository from './visits.repository.js';
 
 /**
@@ -29,27 +35,6 @@ import * as repository from './visits.repository.js';
  * prescription or half-recorded. A draft whose visit was never marked is harmless: it is
  * shown nowhere and can be replaced by another upload.
  */
-
-/**
- * The file's type, from its own first bytes, or undefined.
- *
- * NOT FROM THE HEADER ALONE. A label is whatever the sender wrote, and the file is later
- * opened in a browser from a URL this platform signed. Only the three formats a phone camera
- * or a scanner produces are accepted, and each must start the way that format starts.
- */
-const sniffedType = (bytes: Uint8Array): PrescriptionFileType | undefined => {
-  const starts = (...prefix: number[]): boolean => prefix.every((value, at) => bytes[at] === value);
-
-  if (starts(0xff, 0xd8, 0xff)) {
-    return 'image/jpeg';
-  }
-
-  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) {
-    return 'image/png';
-  }
-
-  return starts(0x25, 0x50, 0x44, 0x46, 0x2d) ? 'application/pdf' : undefined;
-};
 
 /** Ids only, organisation first, as every object key (see `object-storage.ts`). */
 const prescriptionKey = (organisationId: string, prescriptionId: string): string =>
@@ -92,7 +77,7 @@ export const uploadPrescription = async (
     );
   }
 
-  const contentType = sniffedType(bytes);
+  const contentType = sniffedFileType(bytes);
 
   if (contentType === undefined) {
     throw new ValidationError(
@@ -160,20 +145,108 @@ export const uploadPrescription = async (
   return { prescriptionId };
 };
 
+type PricedCharge = {
+  readonly serviceId: string;
+  readonly name: string;
+  readonly amountMinor: number;
+};
+
+/**
+ * The price the server charges for a service on this visit, or null when the desk must enter
+ * it: a price decided at the visit, or one nobody recorded. The service the visit was booked
+ * for is charged at the price quoted when it was booked, as the patient was told that one.
+ */
+const fixedPriceFor = (
+  service: repository.ChargeableService,
+  appointment: appointmentRepository.AppointmentListRow,
+): number | null => {
+  if (service.priceAtVisit) {
+    return null;
+  }
+  if (service.id === appointment.serviceId && appointment.priceMinor !== null) {
+    return appointment.priceMinor;
+  }
+  return service.priceMinor;
+};
+
+const chargeError = (index: number, message: string, field: string): ValidationError =>
+  new ValidationError(`visit charge ${String(index)}: ${field}`, message, [
+    { field: `body.charges.${String(index)}.${field}`, message },
+  ]);
+
+/**
+ * Each line priced BY THE SERVER (D-031). A fixed price is the service's, so a browser cannot
+ * charge another amount by sending one; an amount is taken only where the desk must enter it.
+ */
+const pricedCharges = async (
+  db: TenantDb,
+  organisationId: string,
+  appointment: appointmentRepository.AppointmentListRow,
+  charges: readonly VisitChargeInput[],
+): Promise<readonly PricedCharge[]> => {
+  if (charges.length === 0) {
+    return [];
+  }
+
+  const services = await repository.chargeableServices(
+    db,
+    organisationId,
+    [...new Set(charges.map((charge) => charge.serviceId))],
+    appointment.serviceId,
+  );
+  const byId = new Map(services.map((service) => [service.id, service]));
+
+  return charges.map((charge, index) => {
+    const service = byId.get(charge.serviceId);
+
+    if (service === undefined) {
+      throw chargeError(index, 'Choose one of the clinic’s services for each charge.', 'serviceId');
+    }
+
+    const fixed = fixedPriceFor(service, appointment);
+
+    if (fixed === null) {
+      if (charge.amountMinor === null) {
+        throw chargeError(index, `Enter the amount for ${service.name}.`, 'amountMinor');
+      }
+      return { serviceId: service.id, name: service.name, amountMinor: charge.amountMinor };
+    }
+
+    if (charge.amountMinor !== null && charge.amountMinor !== fixed) {
+      throw chargeError(
+        index,
+        `${service.name} has a fixed price. Change it in Services if it is wrong.`,
+        'amountMinor',
+      );
+    }
+
+    return { serviceId: service.id, name: service.name, amountMinor: fixed };
+  });
+};
+
+/** The follow-up appointment a closed visit booked, or null when the desk must choose a time. */
+export type CompletedVisit = {
+  readonly followUpAppointment: { readonly id: string; readonly startAt: string } | null;
+};
+
 export const completeVisit = async (
   principal: Principal,
   appointmentId: string,
   input: CompleteVisitInput,
   now: Date = new Date(),
-): Promise<void> => {
+): Promise<CompletedVisit> => {
   const scope = requirePermission('prescriptions', 'write', principal);
   requirePermission('appointments', 'write', principal);
   if (input.followUp !== null) {
     requirePermission('follow_ups', 'write', principal);
   }
+  // Only when there is a bill: a doctor, who reads charges but records none, still closes visits.
+  if (input.charges.length > 0) {
+    requirePermission('visit_charges', 'write', principal);
+  }
   const organisationId = organisationInScope(principal, undefined);
 
-  await withOrganisationScope(principal, organisationId, 'visits.complete', async (db) => {
+  return withOrganisationScope(principal, organisationId, 'visits.complete', async (db) => {
     const appointment = await reachableAppointment(
       db,
       principal,
@@ -212,6 +285,9 @@ export const completeVisit = async (
       );
     }
 
+    // Priced before anything is written, so a wrong charge leaves the visit open.
+    const charges = await pricedCharges(db, organisationId, appointment, input.charges);
+
     // Status first: it carries the concurrency guard, so a second submission stops here.
     await changeStatusWithin(db, principal, organisationId, appointmentId, 'COMPLETED', now);
 
@@ -235,12 +311,92 @@ export const completeVisit = async (
       });
     }
 
+    /**
+     * A FOLLOW-UP DATE IS A BOOKING (2026-12-01): the first free time that day, with this
+     * visit's doctor and service. When there is none, the screen opens the booking sheet on that
+     * day instead, so the desk still books it.
+     */
+    const booked =
+      input.followUp === null || appointment.serviceId === null
+        ? null
+        : await bookFirstFreeWithin(
+            db,
+            principal,
+            organisationId,
+            {
+              patientId: appointment.patientId,
+              doctorId: appointment.doctorId,
+              serviceId: appointment.serviceId,
+              day: input.followUp.dueOn,
+            },
+            now,
+          );
+
+    if (charges.length > 0) {
+      await repository.replaceCharges(db, organisationId, appointmentId, charges, principal.userId);
+      await repository.setPaymentMode(db, organisationId, appointmentId, input.paymentMode);
+    }
+
     await record(db, {
       action: 'appointment.visit_completed',
       entityType: 'appointment',
       entityId: appointmentId,
-      // Whether there is a follow-up, never what its note says (rule 5).
-      metadata: { prescriptionId: prescription.id, hasFollowUp: input.followUp !== null },
+      // Whether there is a follow-up, never what its note says (rule 5). The bill as a count
+      // and a mode: no amount sits in an audit row beside a patient's visit.
+      metadata: {
+        prescriptionId: prescription.id,
+        hasFollowUp: input.followUp !== null,
+        chargeLines: charges.length,
+        paymentMode: input.paymentMode,
+        followUpAppointmentId: booked?.appointmentId ?? null,
+      },
+    });
+
+    return {
+      followUpAppointment:
+        booked === null ? null : { id: booked.appointmentId, startAt: booked.startAt },
+    };
+  });
+};
+
+/**
+ * Corrects a closed visit's charges (D-031): the bill as it now stands, replacing the last one.
+ * Only a COMPLETED visit has a bill; an open one is billed when it is marked as visited.
+ */
+export const updateCharges = async (
+  principal: Principal,
+  appointmentId: string,
+  input: VisitChargesInput,
+): Promise<void> => {
+  const scope = requirePermission('visit_charges', 'write', principal);
+  const organisationId = organisationInScope(principal, undefined);
+
+  await withOrganisationScope(principal, organisationId, 'visits.charges.update', async (db) => {
+    const appointment = await reachableAppointment(
+      db,
+      principal,
+      organisationId,
+      appointmentId,
+      scope,
+    );
+
+    if (appointment.status !== 'COMPLETED') {
+      throw new ConflictError(
+        `appointment ${appointmentId} is ${appointment.status}, not a closed visit`,
+        'Charges are recorded when the visit is marked as visited.',
+      );
+    }
+
+    const charges = await pricedCharges(db, organisationId, appointment, input.charges);
+
+    await repository.replaceCharges(db, organisationId, appointmentId, charges, principal.userId);
+    await repository.setPaymentMode(db, organisationId, appointmentId, input.paymentMode);
+
+    await record(db, {
+      action: 'visit.charges_updated',
+      entityType: 'appointment',
+      entityId: appointmentId,
+      metadata: { chargeLines: charges.length, paymentMode: input.paymentMode },
     });
   });
 };

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Link } from 'react-router';
 import { renderWith, stubClient, user } from '../../test-support/harness';
 import {
   APPOINTMENT_ID,
@@ -9,12 +10,14 @@ import {
   availability,
   baseRoutes,
   DOCTOR_ID,
+  MEDICINE_SERVICE_ID,
   PATIENT_ID,
   SERVICE_ID,
   appointmentList,
 } from '../../test-support/fixtures';
 import { AppointmentDetail } from './AppointmentDetail';
 import { AppointmentsPage } from './AppointmentsPage';
+import { RowOutcome, VisitOutcome } from './VisitOutcome';
 
 /**
  * The appointments screen, driven as a user drives it.
@@ -31,8 +34,10 @@ import { AppointmentsPage } from './AppointmentsPage';
 
 const PRESCRIPTION_ID = '0192f0a1-0000-7000-8000-00000000c0de';
 
-const signedIn = (routes = baseRoutes) =>
-  stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes });
+const signedIn = (
+  routes = baseRoutes,
+  role: 'CLINIC_OWNER' | 'DOCTOR' | 'STAFF' = 'CLINIC_OWNER',
+) => stubClient({ user: user(role), bootSucceeds: true, routes });
 
 describe('the appointment list', () => {
   it('shows an appointment at the clinic time, not the browser time', async () => {
@@ -40,8 +45,8 @@ describe('the appointment list', () => {
 
     const row = await screen.findByRole('row', { name: /Test Patient One/ });
 
-    // 03:30Z is 09:00 in Kolkata, written on the 24-hour clock as the reference writes it.
-    expect(within(row).getByText('09:00')).toBeInTheDocument();
+    // 03:30Z is 9:00 am in Kolkata, on the 12-hour clock with am or pm (2026-12-01).
+    expect(within(row).getByText('9:00 am')).toBeInTheDocument();
     expect(within(row).getByText('Mon, 16 Nov 2026')).toBeInTheDocument();
     expect(within(row).getByText('Consultation')).toBeInTheDocument();
   });
@@ -63,13 +68,12 @@ describe('the appointment list', () => {
       }),
     );
 
-    expect(await screen.findByText('No appointments this month')).toBeInTheDocument();
+    expect(await screen.findByText('No appointments yet')).toBeInTheDocument();
     /**
-     * TWO of them, and that is the design: the toolbar keeps its action and the empty state
-     * names the next step, which is the house rule for an empty state. The assertion counts
-     * rather than expecting one, because expecting one would be asserting the rule away.
+     * ONE, in the empty state, which names the next step as the house rule for an empty state
+     * asks. The toolbar's was removed (2026-11-30): the top bar's is on every screen.
      */
-    expect(screen.getAllByRole('button', { name: /New Appointment/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /New Appointment/ })).toHaveLength(1);
   });
 
   it('distinguishes an empty filter from an empty book', async () => {
@@ -79,7 +83,7 @@ describe('the appointment list', () => {
     });
 
     renderWith(<AppointmentsPage />, stub);
-    await screen.findByText('No appointments this month');
+    await screen.findByText('No appointments yet');
 
     await userEvent.type(screen.getByLabelText('Date'), '2026-11-17');
 
@@ -127,14 +131,14 @@ describe('the appointment detail drawer', () => {
     const stub = signedIn();
     renderWith(<AppointmentsPage />, stub);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
     return stub;
   };
 
   it('shows the note written when it was booked', async () => {
     renderWith(<AppointmentsPage />, signedIn());
 
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
     const dialog = await screen.findByRole('dialog');
 
     expect(within(dialog).getByText('Prefers the first slot of the morning.')).toBeInTheDocument();
@@ -174,7 +178,7 @@ describe('the appointment detail drawer', () => {
     });
 
     renderWith(<AppointmentsPage />, stub);
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
 
     const dialog = await screen.findByRole('dialog');
 
@@ -191,7 +195,7 @@ describe('the appointment detail drawer', () => {
     });
 
     renderWith(<AppointmentsPage />, stub);
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel appointment' }));
 
     // The first click asks rather than acting: cancelling is destructive and the prototype
@@ -225,7 +229,7 @@ describe('the appointment detail drawer', () => {
       }),
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open the appointment for/ }));
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
 
     // Closing on failure would leave the user with no idea what happened to their click.
@@ -248,116 +252,31 @@ describe('the appointment detail drawer', () => {
     });
     // Without the return, a keyboard user lands at the top of the document and has to tab
     // back through the whole sidebar.
-    expect(screen.getByRole('button', { name: 'View details' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: /^Open the appointment for/ })).toHaveFocus();
   });
 });
 
-describe('the visit outcome in the drawer', () => {
-  /**
-   * RENDERED DIRECTLY WITH A FIXED `now`, because whether the outcome is offered depends on
-   * whether the visit has started, and a test reading the real clock would flip on the day
-   * the fixture's date passes.
-   */
-  const drawerWith = (stub: ReturnType<typeof signedIn>) => {
+describe('the drawer reads a visit (2026-11-30)', () => {
+  it('shows a completed visit’s record, and says what it does not have', async () => {
     renderWith(
       <AppointmentDetail
-        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        appointment={{ ...appointment, status: 'COMPLETED', prescription: null, followUp: null }}
         timeZone="Asia/Kolkata"
         onClose={() => undefined}
         onReschedule={() => undefined}
-        now={new Date('2026-11-16T04:00:00.000Z')}
-      />,
-      stub,
-    );
-  };
-
-  const drawerAt = (now: string, status: 'SCHEDULED' | 'CONFIRMED' = 'SCHEDULED') => {
-    renderWith(
-      <AppointmentDetail
-        appointment={{ ...appointment, status }}
-        timeZone="Asia/Kolkata"
-        onClose={() => undefined}
-        onReschedule={() => undefined}
-        now={new Date(now)}
       />,
       signedIn(),
     );
-  };
-
-  it('is not offered before the visit, because nobody has attended it yet', async () => {
-    drawerAt('2026-11-01T00:00:00.000Z');
 
     const dialog = await screen.findByRole('dialog');
 
-    expect(within(dialog).queryByText('Visit outcome')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Visit record')).toBeInTheDocument();
     expect(
-      within(dialog).queryByRole('button', { name: 'Mark as visited' }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(dialog).queryByRole('button', { name: 'Mark as no show' }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('is offered once the visit has started, and records the prescription and follow-up', async () => {
-    const stub = signedIn({
-      ...baseRoutes,
-      [`POST /api/v1/appointments/${APPOINTMENT_ID}/prescription`]: {
-        status: 201,
-        body: { prescriptionId: PRESCRIPTION_ID },
-      },
-      [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: { status: 204 },
-    });
-    renderWith(
-      <AppointmentDetail
-        appointment={{ ...appointment, status: 'CONFIRMED' }}
-        timeZone="Asia/Kolkata"
-        onClose={() => undefined}
-        onReschedule={() => undefined}
-        now={new Date('2026-11-16T04:00:00.000Z')}
-      />,
-      stub,
-    );
-
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Visit outcome')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Mark as no show' })).toBeInTheDocument();
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as visited' }));
-
-    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
-    await userEvent.upload(within(dialog).getByLabelText('Prescription'), photo);
-    await userEvent.type(within(dialog).getByLabelText('Follow-up date'), '2026-11-23');
-    await userEvent.type(within(dialog).getByLabelText('Follow-up note'), 'Review the ECG.');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save visit' }));
-
-    await waitFor(() => {
-      const visit = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
-      expect(visit?.body).toEqual({
-        prescriptionId: PRESCRIPTION_ID,
-        followUp: { dueOn: '2026-11-23', notes: 'Review the ECG.' },
-      });
-    });
-    // The file went as itself, before the visit was closed with it.
-    const uploaded = stub.calls.requests.find((request) => request.path.endsWith('/prescription'));
-    expect(uploaded?.body).toBe(photo);
-    // D-024: never the plain status route.
-    expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
-  });
-
-  it('will not record a visit without the prescription', async () => {
-    const stub = signedIn();
-    drawerWith(stub);
-
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as visited' }));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save visit' }));
-
-    expect(
-      await within(dialog).findByText(
-        'Add the prescription: a photo or a PDF of what the doctor wrote.',
-      ),
+      within(dialog).getByText('No prescription is on file for this visit.'),
     ).toBeInTheDocument();
-    expect(stub.calls.requests.some((request) => request.method === 'POST')).toBe(false);
+    expect(within(dialog).getByText('No follow-up was set at this visit.')).toBeInTheDocument();
+    // Closed, so the outcome buttons are not offered.
+    expect(within(dialog).queryByText('Visit outcome')).not.toBeInTheDocument();
   });
 
   it('opens a recorded prescription from a link fetched at the click', async () => {
@@ -383,7 +302,6 @@ describe('the visit outcome in the drawer', () => {
         timeZone="Asia/Kolkata"
         onClose={() => undefined}
         onReschedule={() => undefined}
-        now={new Date('2026-11-16T06:00:00.000Z')}
       />,
       stub,
     );
@@ -403,7 +321,15 @@ describe('the visit outcome in the drawer', () => {
   });
 
   it('asks a confirmed booking for nothing more than its outcome', async () => {
-    drawerAt('2026-11-16T04:00:00.000Z', 'CONFIRMED');
+    renderWith(
+      <AppointmentDetail
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn(),
+    );
 
     const dialog = await screen.findByRole('dialog');
 
@@ -413,14 +339,227 @@ describe('the visit outcome in the drawer', () => {
       within(dialog).queryByRole('button', { name: 'Confirm appointment' }),
     ).not.toBeInTheDocument();
   });
+
+  it('offers no outcome, which is the row’s own Visit outcome modal now', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn(),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).queryByRole('button', { name: 'Mark as visited' }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /no show/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('the visit outcome from the row (2026-11-30)', () => {
+  /**
+   * RENDERED WITH A FIXED `now`, because whether a no show can be recorded depends on whether
+   * the visit has started, and a test reading the real clock would flip on the day the
+   * fixture's date passes. The fixture's visit starts at 03:30Z, 9:00 am in Kolkata.
+   */
+  const buttonsAt = (now: string, stub = signedIn()) => {
+    renderWith(
+      <RowOutcome
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onVisited={() => undefined}
+        now={new Date(now)}
+      />,
+      stub,
+    );
+    return stub;
+  };
+
+  const visitAt = (now: string, stub = signedIn()) => {
+    renderWith(
+      <VisitOutcome
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        now={new Date(now)}
+      />,
+      stub,
+    );
+    return stub;
+  };
+
+  it('offers Visited before the start time, and Not visited only from it', async () => {
+    buttonsAt('2026-11-01T00:00:00.000Z');
+
+    // No time lock on a visit: a patient seen early is still seen.
+    expect(await screen.findByRole('button', { name: /as visited$/ })).toBeEnabled();
+    // Nobody can fail to come to a visit that has not begun, and it says when they can.
+    const notVisited = screen.getByRole('button', { name: /as not visited$/ });
+    expect(notVisited).toBeDisabled();
+    expect(notVisited).toHaveAttribute('title', expect.stringMatching(/Available from 9:00 am/));
+  });
+
+  it('confirms a booking still waiting for it in one click, and offers it only then', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`POST /api/v1/appointments/${APPOINTMENT_ID}/status`]: { status: 204 },
+    });
+    renderWith(
+      <RowOutcome
+        appointment={{ ...appointment, status: 'SCHEDULED' }}
+        timeZone="Asia/Kolkata"
+        onVisited={() => undefined}
+        now={new Date('2026-11-16T04:00:00.000Z')}
+      />,
+      stub,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Confirm .*appointment$/ }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
+      expect(sent?.body).toEqual({ status: 'CONFIRMED' });
+    });
+  });
+
+  it('offers no Confirm to a booking already confirmed', async () => {
+    buttonsAt('2026-11-16T04:00:00.000Z');
+
+    await screen.findByRole('button', { name: /as visited$/ });
+    expect(
+      screen.queryByRole('button', { name: /^Confirm .*appointment$/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('asks once before a no show, then records it', async () => {
+    const stub = buttonsAt(
+      '2026-11-16T04:00:00.000Z',
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/status`]: { status: 204 },
+      }),
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: /as not visited$/ }));
+    // The first click only asks: a no show cannot be undone.
+    expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: /did not come$/ }));
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
+      expect(sent?.body).toEqual({ status: 'NO_SHOW' });
+    });
+  });
+
+  it('records the visit with its prescription and follow-up, then opens the follow-up booking', async () => {
+    const stub = visitAt(
+      '2026-11-16T04:00:00.000Z',
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/prescription`]: {
+          status: 201,
+          body: { prescriptionId: PRESCRIPTION_ID },
+        },
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: {
+          status: 200,
+          body: { followUpAppointment: null },
+        },
+      }),
+    );
+
+    // Straight to the form: Visited on the row is the choice already made.
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
+    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
+    await userEvent.type(within(visit).getByLabelText('Follow-up note'), 'Review the ECG.');
+    // The booked service is already on the bill (D-031); only how it was paid is asked.
+    await userEvent.click(within(visit).getByRole('button', { name: 'Cash' }));
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    await waitFor(() => {
+      const closed = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
+      expect(closed?.body).toEqual({
+        prescriptionId: PRESCRIPTION_ID,
+        followUp: { dueOn: '2026-11-23', notes: 'Review the ECG.' },
+        charges: [{ serviceId: SERVICE_ID, amountMinor: null }],
+        paymentMode: 'CASH',
+      });
+    });
+    // The file went as itself, before the visit was closed with it.
+    const uploaded = stub.calls.requests.find((request) => request.path.endsWith('/prescription'));
+    expect(uploaded?.body).toBe(photo);
+    // D-024: never the plain status route.
+    expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
+
+    // A follow-up date is a booking to make: the sheet opens on that day.
+    expect(await screen.findByText('FOLLOW-UP APPOINTMENT')).toBeInTheDocument();
+    // Awaited: the sheet's fields appear once the clinic has loaded behind its heading.
+    expect(await screen.findByLabelText('Appointment date')).toHaveValue('2026-11-23');
+  });
+
+  it('books the follow-up by itself when the server found a time, and opens no sheet', async () => {
+    const stub = visitAt(
+      '2026-11-16T04:00:00.000Z',
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/prescription`]: {
+          status: 201,
+          body: { prescriptionId: PRESCRIPTION_ID },
+        },
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: {
+          status: 200,
+          body: {
+            followUpAppointment: {
+              id: '0199ff00-0000-7000-8000-00000000a0f1',
+              startAt: '2026-11-23T03:30:00.000Z',
+            },
+          },
+        },
+      }),
+    );
+
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
+    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
+    await userEvent.click(within(visit).getByRole('button', { name: 'Cash' }));
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    await waitFor(() => {
+      expect(stub.calls.requests.some((request) => request.path.endsWith('/visit'))).toBe(true);
+    });
+    // Booked already: no sheet asks the desk for a time.
+    await waitFor(() => {
+      expect(screen.queryByText('FOLLOW-UP APPOINTMENT')).toBeNull();
+    });
+  });
+
+  it('will not record a visit without the prescription', async () => {
+    visitAt('2026-11-16T04:00:00.000Z');
+
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    expect(
+      await within(visit).findByText(
+        'Add the prescription: a photo or a PDF of what the doctor wrote.',
+      ),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('the booking sheet', () => {
   const openSheet = async (routes = baseRoutes) => {
     const stub = stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes });
-    renderWith(<AppointmentsPage />, stub);
+    // Opened as the top bar's New Appointment opens it, which is the way in from this page.
+    renderWith(<AppointmentsPage />, stub, ['/appointments?book=1']);
 
-    await userEvent.click(await screen.findByRole('button', { name: /New Appointment/ }));
+    await screen.findByRole('dialog', { name: /Book/ });
     return stub;
   };
 
@@ -443,7 +582,7 @@ describe('the booking sheet', () => {
     expect(screen.getByLabelText('Doctor')).toBeInTheDocument();
     expect(screen.getByLabelText('Select service')).toBeInTheDocument();
     expect(screen.getByLabelText('Appointment date')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: '09:00' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '9:00 am' })).toBeInTheDocument();
     expect(screen.getByText(/Calculated from .* hours for this weekday/)).toBeInTheDocument();
   });
 
@@ -499,10 +638,9 @@ describe('the booking sheet', () => {
     const stub = await openSheet(routes);
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
     await userEvent.type(screen.getByLabelText('Notes (optional)'), 'Prefers the morning.');
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     await waitFor(() => {
       const booked = stub.calls.requests.find((request) => request.method === 'POST');
@@ -525,9 +663,8 @@ describe('the booking sheet', () => {
     });
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     await waitFor(() => {
       const booked = stub.calls.requests.find((request) => request.method === 'POST');
@@ -536,24 +673,25 @@ describe('the booking sheet', () => {
     });
   });
 
-  it('refuses to continue without a patient, and says what is missing', async () => {
-    await openSheet();
+  it('refuses to book without a patient, says what is missing, and sends nothing', async () => {
+    const stub = await openSheet();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Book appointment' }));
 
-    expect(await screen.findByText('Select a patient to continue.')).toBeInTheDocument();
+    expect(await screen.findByText('Select a patient to book for.')).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
-  it('refuses to continue without a time', async () => {
+  it('refuses to book without a time', async () => {
     await openSheet();
     await choosePatient();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     expect(await screen.findByText('Choose an available time.')).toBeInTheDocument();
   });
 
-  it('shows what is about to be booked, then books the slot it was offered', async () => {
+  it('books the slot it was offered in one click, with no review screen (2026-11-30)', async () => {
     const stub = await openSheet({
       ...baseRoutes,
       'POST /api/v1/appointments': {
@@ -568,14 +706,11 @@ describe('the booking sheet', () => {
     });
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-
-    // A last look before the one action here a patient will act on. Scoped to the sheet,
-    // because the same patient is in the list behind it.
-    const sheet = await screen.findByRole('dialog', { name: /Book with/ });
-    expect(await within(sheet).findByText('Test Patient One')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
+    // The summary beside the form already reads the booking back, so nothing repeats it.
+    const summary = await screen.findByRole('complementary', { name: 'Booking summary' });
+    expect(await within(summary).findByText('Test Patient One')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     await waitFor(() => {
       const booked = stub.calls.requests.find(
@@ -623,8 +758,7 @@ describe('the booking sheet', () => {
   /**
    * THE RACE THE FEATURE BRIEF ASKS FOR: a slot taken between the list being drawn and the
    * booking being submitted. The exclusion constraint refuses the write; what this asserts is
-   * the part the interface owns: words a receptionist can act on, the sheet back on the
-   * times, and the times read again rather than still offering the one that has gone.
+   * the part the interface owns: words a receptionist can act on, and the times read again rather than still offering the one that has gone.
    */
   it('explains a slot taken between load and submit, and refreshes the times', async () => {
     const stub = await openSheet({
@@ -641,21 +775,19 @@ describe('the booking sheet', () => {
     });
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
     const before = stub.calls.requests.filter((request) =>
       request.path.includes('availability'),
     ).length;
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     expect(
       await screen.findByText(
         'That time was just taken by another booking. Please choose another.',
       ),
     ).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: '09:30' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '9:30 am' })).toBeInTheDocument();
     await waitFor(() => {
       expect(
         stub.calls.requests.filter((request) => request.path.includes('availability')).length,
@@ -678,14 +810,12 @@ describe('the booking sheet', () => {
     });
 
     await choosePatient();
-    await userEvent.click(await screen.findByRole('button', { name: '09:00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
     await screen.findByText(/just taken/);
 
-    await userEvent.click(await screen.findByRole('button', { name: '09:30' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm appointment' }));
+    await userEvent.click(await screen.findByRole('button', { name: '9:30 am' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     /**
      * Two attempts, and the same key on both. A regenerated key would make the retry a NEW
@@ -828,7 +958,7 @@ describe('the calendar views', () => {
     // 16 Nov 2026 is a Monday, so its week is Sunday the 15th to Saturday the 21st.
     expect(await screen.findByText('Nov 15 – Nov 21, 2026')).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: /09:00, Test Patient One, AI Booking/ }),
+      await screen.findByRole('button', { name: /9:00 am, Test Patient One, AI Booking/ }),
     ).toBeInTheDocument();
   });
 
@@ -884,12 +1014,449 @@ describe('the calendar views', () => {
     at('view=week&date=2026-11-16');
 
     await userEvent.click(
-      await screen.findByRole('button', { name: /09:00, Test Patient One, AI Booking/ }),
+      await screen.findByRole('button', { name: /9:00 am, Test Patient One, AI Booking/ }),
     );
 
     const drawer = await screen.findByRole('dialog', { name: 'Test Patient One' });
     // The reference's date tile and the clinic's date with a 24-hour time.
     expect(within(drawer).getByText('Mon, 16 Nov 2026 · 9:00 am')).toBeInTheDocument();
     expect(within(drawer).getByText('30 minutes')).toBeInTheDocument();
+  });
+});
+
+describe('booking from a free slot on the overview (2026-11-27)', () => {
+  it('opens the sheet on that doctor, service, day and time', async () => {
+    const link = new URLSearchParams({
+      book: '1',
+      date: '2026-11-16',
+      doctorId: DOCTOR_ID,
+      serviceId: SERVICE_ID,
+      startAt: '2026-11-16T03:30:00.000Z',
+    });
+    renderWith(<AppointmentsPage />, signedIn(), [`/appointments?${link.toString()}`]);
+
+    const dialog = await screen.findByRole('dialog');
+
+    // The sheet opens at once and fills in when the clinic arrives, so the field is awaited.
+    expect(await within(dialog).findByLabelText('Select service')).toHaveValue(SERVICE_ID);
+    expect(within(dialog).getByLabelText('Appointment date')).toHaveValue('2026-11-16');
+    // The chosen time is already selected once the free times arrive.
+    expect(await within(dialog).findByRole('button', { name: '9:00 am' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+});
+
+describe('the lists the overview cards open (2026-11-27)', () => {
+  const listRequest = (stub: ReturnType<typeof signedIn>) =>
+    stub.calls.requests.find(
+      (request) =>
+        request.method === 'GET' &&
+        request.path.startsWith('/api/v1/appointments?') &&
+        !request.path.includes('/agenda'),
+    );
+
+  it('awaiting confirmation: every visit still scheduled from now, on any date', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub, ['/appointments?scope=awaiting']);
+
+    expect(await screen.findByText(/Showing Awaiting confirmation/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(listRequest(stub)).toBeDefined();
+    });
+    const path = listRequest(stub)?.path ?? '';
+    expect(path).toContain('status=SCHEDULED');
+    expect(path).toContain('from=');
+    // No end: an unconfirmed visit next month still needs confirming.
+    expect(path).not.toMatch(/[?&]to=/);
+  });
+
+  it('AI bookings: what the agent booked that day, whenever the visit is', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub, ['/appointments?scope=ai&madeOn=2026-11-02']);
+
+    expect(await screen.findByText(/Showing AI bookings/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(listRequest(stub)).toBeDefined();
+    });
+    const path = listRequest(stub)?.path ?? '';
+    expect(path).toContain('bookedBy=AI');
+    expect(path).toContain('createdFrom=');
+    expect(path).toContain('createdTo=');
+    expect(path).not.toMatch(/[?&]from=/);
+  });
+
+  it('goes back to the whole book from the bar', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub, ['/appointments?scope=awaiting']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Show all appointments' }));
+
+    expect(screen.queryByText(/Showing Awaiting confirmation/)).not.toBeInTheDocument();
+  });
+});
+
+describe('the top bar New Appointment while already on this page (2026-11-30)', () => {
+  it('opens the booking sheet, though the page does not mount again', async () => {
+    renderWith(
+      <>
+        {/* Stands in for the top bar's link, which is outside this page. */}
+        <Link to="/appointments?book=1">New Appointment</Link>
+        <AppointmentsPage />
+      </>,
+      signedIn(),
+      ['/appointments'],
+    );
+
+    await screen.findByRole('table');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'New Appointment' }));
+
+    expect(await screen.findByRole('dialog', { name: /Book/ })).toBeInTheDocument();
+  });
+});
+
+describe('the desk books any time (D-026, 2026-11-30)', () => {
+  const booked201 = {
+    ...baseRoutes,
+    'POST /api/v1/appointments': {
+      status: 201,
+      body: {
+        appointmentId: APPOINTMENT_ID,
+        startAt: '2026-11-16T03:30:00.000Z',
+        endAt: '2026-11-16T04:00:00.000Z',
+        replayed: false,
+      },
+    },
+  };
+
+  const openWithPatient = async () => {
+    const stub = stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes: booked201 });
+    renderWith(<AppointmentsPage />, stub, ['/appointments?book=1']);
+    await screen.findByRole('dialog', { name: /Book/ });
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Select patient' }), '98765');
+    await userEvent.click(await screen.findByRole('option', { name: /Test Patient One/ }));
+    await screen.findByRole('button', { name: /Change/ });
+    return stub;
+  };
+
+  const sentStartAt = (stub: Awaited<ReturnType<typeof openWithPatient>>) =>
+    (
+      stub.calls.requests.find(
+        (request) => request.method === 'POST' && request.path === '/api/v1/appointments',
+      )?.body as { startAt?: string } | undefined
+    )?.startAt;
+
+  it('books a walk-in seen now, to the minute', async () => {
+    const stub = await openWithPatient();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Walk-in now' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
+
+    await waitFor(() => {
+      expect(sentStartAt(stub)).toBeDefined();
+    });
+    const sent = new Date(sentStartAt(stub) ?? '');
+    // Now, to the minute: off the slot grid, and no seconds.
+    expect(Math.abs(sent.getTime() - Date.now())).toBeLessThan(2 * 60_000);
+    expect(sent.getUTCSeconds()).toBe(0);
+  });
+
+  it('books another time typed in, on the chosen date, in the clinic’s own clock', async () => {
+    const stub = await openWithPatient();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Other time' }));
+    // jsdom's date input takes no typing, so the value is set as a picker would set it.
+    fireEvent.change(screen.getByLabelText('Appointment date'), {
+      target: { value: '2026-11-02' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Time of the visit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'PM' }));
+    await userEvent.click(screen.getByRole('button', { name: "1 o'clock" }));
+    await userEvent.click(screen.getByRole('button', { name: '15 minutes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'One minute later' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
+
+    // 13:16 in Asia/Kolkata is 07:46 UTC: a past minute, off the grid, sent as it was typed.
+    await waitFor(() => {
+      expect(sentStartAt(stub)).toBe('2026-11-02T07:46:00.000Z');
+    });
+  });
+
+  it('asks for the time before booking another time', async () => {
+    const stub = await openWithPatient();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Other time' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
+
+    expect(await screen.findByText('Enter the date and the time.')).toBeInTheDocument();
+    expect(sentStartAt(stub)).toBeUndefined();
+  });
+});
+
+describe('the appointments list page (2026-11-30)', () => {
+  it('lists every appointment, newest booking first, with no month window', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub);
+    await screen.findByRole('row', { name: /Test Patient One/ });
+
+    const asked = stub.calls.requests.find((request) =>
+      request.path.startsWith('/api/v1/appointments?'),
+    );
+    expect(asked?.path).toContain('sort=created_desc');
+    expect(asked?.path).not.toMatch(/[?&](from|to)=/);
+    // The calendar's arrows and period name nothing in a list, so they are not drawn.
+    expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^[A-Z][a-z]+ \d{4}$/)).not.toBeInTheDocument();
+  });
+
+  it('sorts and filters by who booked on the server', async () => {
+    const stub = signedIn();
+    renderWith(<AppointmentsPage />, stub);
+    await screen.findByRole('row', { name: /Test Patient One/ });
+
+    await userEvent.selectOptions(screen.getByLabelText('Sort by'), 'start_asc');
+    await userEvent.selectOptions(screen.getByLabelText('Booked by'), 'VOICE_AGENT');
+
+    await waitFor(() => {
+      const last = stub.calls.requests
+        .filter((request) => request.path.startsWith('/api/v1/appointments?'))
+        .at(-1);
+      expect(last?.path).toContain('sort=start_asc');
+      expect(last?.path).toContain('source=VOICE_AGENT');
+    });
+  });
+
+  it('marks who booked each row in words, and plays an AI booking call from the row', async () => {
+    const callId = '01900000-0000-7000-8000-0000000000c1';
+    renderWith(
+      <AppointmentsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/appointments': {
+          body: {
+            items: [
+              {
+                ...appointment,
+                source: 'VOICE_AGENT',
+                bookingCall: { id: callId, hasRecording: true },
+              },
+            ],
+            nextCursor: null,
+          },
+        },
+        [`GET /api/v1/calls/${callId}/recording-url`]: {
+          body: { url: 'https://storage.test/booking.wav?signature=stub', expiresInSeconds: 300 },
+        },
+      }),
+    );
+
+    const row = await screen.findByRole('row', { name: /Test Patient One/ });
+    expect(within(row).getByText('Booked by the AI receptionist')).toBeInTheDocument();
+
+    await userEvent.click(within(row).getByRole('button', { name: /Play the booking call/ }));
+
+    const dialog = await screen.findByRole('dialog');
+    // Inside the visit's own card (2026-11-30).
+    expect(
+      within(dialog).getByText('Booked on a call with the AI receptionist'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('a row opens its appointment (2026-11-30)', () => {
+  it('opens the drawer from a click anywhere on the row', async () => {
+    renderWith(<AppointmentsPage />, signedIn());
+
+    const row = await screen.findByRole('row', { name: /Test Patient One/ });
+    await userEvent.click(within(row).getByText('Dr Test Doctor'));
+
+    expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View details' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the visit bill (D-031)', () => {
+  const visitRoutes = {
+    ...baseRoutes,
+    [`POST /api/v1/appointments/${APPOINTMENT_ID}/prescription`]: {
+      status: 201,
+      body: { prescriptionId: '0199ff00-0000-7000-8000-00000000d001' },
+    },
+    [`POST /api/v1/appointments/${APPOINTMENT_ID}/visit`]: {
+      status: 200,
+      body: { followUpAppointment: null },
+    },
+  };
+
+  const openVisit = async (role: 'CLINIC_OWNER' | 'DOCTOR' = 'CLINIC_OWNER') => {
+    const stub = signedIn(visitRoutes, role);
+    renderWith(
+      <VisitOutcome
+        appointment={{ ...appointment, status: 'CONFIRMED' }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        now={new Date('2026-11-16T04:00:00.000Z')}
+      />,
+      stub,
+    );
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
+    return { stub, visit };
+  };
+
+  it('starts with the booked service at its quoted price, and adds medicines at an entered amount', async () => {
+    const { stub, visit } = await openVisit();
+    const bill = await within(visit).findByRole('region', { name: 'Charges' });
+
+    expect(
+      await within(bill).findByRole('button', { name: 'Remove Consultation' }),
+    ).toBeInTheDocument();
+    expect(within(bill).getAllByText('₹500').length).toBeGreaterThan(0);
+
+    await userEvent.selectOptions(
+      within(bill).getByLabelText('Add a service'),
+      MEDICINE_SERVICE_ID,
+    );
+    await userEvent.type(within(bill).getByLabelText('Amount for Medicine in rupees'), '120');
+    // The total adds the entered amount to the fixed price: ₹500 + ₹120.
+    expect(within(bill).getByText('₹620')).toBeInTheDocument();
+
+    await userEvent.click(within(bill).getByRole('button', { name: 'UPI' }));
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    await waitFor(() => {
+      const closed = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
+      expect(closed?.body).toMatchObject({
+        charges: [
+          { serviceId: SERVICE_ID, amountMinor: null },
+          { serviceId: MEDICINE_SERVICE_ID, amountMinor: 12_000 },
+        ],
+        paymentMode: 'UPI',
+      });
+    });
+  });
+
+  it('asks how the visit was paid, and for the amount of medicines, before sending anything', async () => {
+    const { stub, visit } = await openVisit();
+    const bill = await within(visit).findByRole('region', { name: 'Charges' });
+    await within(bill).findByRole('button', { name: 'Remove Consultation' });
+
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+    expect(await within(visit).findByText(/Choose how the visit was paid/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(
+      within(bill).getByLabelText('Add a service'),
+      MEDICINE_SERVICE_ID,
+    );
+    await userEvent.click(within(bill).getByRole('button', { name: 'Cash' }));
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+    expect(await within(visit).findByText(/Enter the amount for Medicine/)).toBeInTheDocument();
+
+    expect(stub.calls.requests.some((request) => request.path.endsWith('/visit'))).toBe(false);
+  });
+
+  it('lets a doctor close a visit without a bill, which they do not record', async () => {
+    const { stub, visit } = await openVisit('DOCTOR');
+
+    expect(within(visit).queryByRole('region', { name: 'Charges' })).toBeNull();
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    await waitFor(() => {
+      const closed = stub.calls.requests.find((request) => request.path.endsWith('/visit'));
+      expect(closed?.body).toMatchObject({ charges: [], paymentMode: null });
+    });
+  });
+
+  it('shows a closed visit’s bill in the drawer, and corrects it in place', async () => {
+    const billed = {
+      ...appointment,
+      status: 'COMPLETED' as const,
+      billing: {
+        totalMinor: 62_000,
+        paymentMode: 'UPI' as const,
+        charges: [
+          { id: 'c1', serviceId: SERVICE_ID, name: 'Consultation', amountMinor: 50_000 },
+          { id: 'c2', serviceId: MEDICINE_SERVICE_ID, name: 'Medicine', amountMinor: 12_000 },
+        ],
+      },
+    };
+    const stub = signedIn({
+      ...baseRoutes,
+      [`GET /api/v1/appointments/${APPOINTMENT_ID}`]: { body: billed },
+      [`PUT /api/v1/appointments/${APPOINTMENT_ID}/charges`]: { status: 204 },
+    });
+    renderWith(
+      <AppointmentDetail
+        appointment={billed}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      stub,
+    );
+
+    expect(await screen.findByText('Paid by UPI')).toBeInTheDocument();
+    expect(screen.getByText('₹620')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit charges' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit charges' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Medicine' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Card' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save charges' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'PUT');
+      expect(sent?.body).toEqual({
+        charges: [{ serviceId: SERVICE_ID, amountMinor: null }],
+        paymentMode: 'CARD',
+      });
+    });
+  });
+
+  it('opens the patient’s profile from the top of the drawer', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={appointment}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn(),
+    );
+
+    expect(await screen.findByRole('link', { name: 'View patient profile' })).toHaveAttribute(
+      'href',
+      `/patients/${PATIENT_ID}`,
+    );
+  });
+
+  it('shows a billed visit’s total and payment in its list row', async () => {
+    renderWith(
+      <AppointmentsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/appointments': {
+          body: {
+            ...appointmentList,
+            items: [
+              {
+                ...appointment,
+                status: 'COMPLETED',
+                billing: { totalMinor: 125_000, paymentMode: 'UPI', charges: [] },
+              },
+            ],
+          },
+        },
+      }),
+      ['/appointments?view=list'],
+    );
+
+    const row = await screen.findByRole('row', { name: /Test Patient One/ });
+    expect(within(row).getByText('₹1,250')).toBeInTheDocument();
+    expect(within(row).getByText('UPI')).toBeInTheDocument();
   });
 });

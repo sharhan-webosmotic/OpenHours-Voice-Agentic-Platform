@@ -501,7 +501,16 @@ export const SettingsPage = () => {
                   onClick={() => {
                     void save(
                       'Booking preferences',
-                      () => updateBookingPolicy({ organisationId, input: policy }).unwrap(),
+                      () =>
+                        updateBookingPolicy({
+                          organisationId,
+                          /*
+                           * THE GAP AND THE NO-SHOW POLICY ARE NO LONGER ASKED (2026-12-01), so
+                           * saving clears them: a value nobody can see must not keep spacing
+                           * out appointments or be read to callers.
+                           */
+                          input: { ...policy, defaultBufferMinutes: null, noShowPolicy: null },
+                        }).unwrap(),
                       () => {
                         const parsed = bookingPolicySchema.safeParse(policy);
                         return parsed.success
@@ -571,24 +580,8 @@ export const SettingsPage = () => {
                 }}
               />
               <Field
-                label="Gap after each appointment, in minutes"
-                hint="Applied unless a doctor has a buffer of their own."
-                type="number"
-                min={0}
-                max={120}
-                value={policy.defaultBufferMinutes ?? ''}
-                disabled={!canWrite}
-                onChange={(event) => {
-                  setPolicy({
-                    ...policy,
-                    defaultBufferMinutes:
-                      event.target.value === '' ? null : Number(event.target.value),
-                  });
-                }}
-              />
-              <Field
                 label="Patients per slot"
-                hint="One per slot. Overbooking is not available yet."
+                hint="Up to 10. The AI receptionist books a time until this many hold it. The desk can always add more."
                 type="number"
                 min={1}
                 max={MAX_PER_SLOT_SUPPORTED}
@@ -617,17 +610,6 @@ export const SettingsPage = () => {
                 }}
               />
             </div>
-
-            <TextAreaField
-              label="No-show policy"
-              hint="In the clinic's own words. The agent reads this out when a caller asks."
-              rows={2}
-              value={policy.noShowPolicy ?? ''}
-              disabled={!canWrite}
-              onChange={(event) => {
-                setPolicy({ ...policy, noShowPolicy: event.target.value });
-              }}
-            />
           </SectionCard>
         )}
 

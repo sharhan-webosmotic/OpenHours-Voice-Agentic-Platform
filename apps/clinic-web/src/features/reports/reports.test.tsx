@@ -1,0 +1,310 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReportDocument } from '@clinicai/api-client';
+import { renderWith, stubClient, user, type StubRoutes } from '../../test-support/harness';
+import { baseRoutes } from '../../test-support/fixtures';
+import { ReportsPage } from './ReportsPage';
+
+/**
+ * The Reports page (D-029): choose, preview, download. The API formats every cell, so these
+ * assert that the page asks for the right report and shows what came back as it came.
+ */
+
+const document_: ReportDocument = {
+  type: 'appointments',
+  title: 'Appointments report',
+  clinicName: 'Test Clinic',
+  from: '2026-11-01',
+  to: '2026-11-30',
+  rangeLabel: '01 Nov 2026 to 30 Nov 2026',
+  timeZone: 'Asia/Kolkata',
+  generatedAt: '2026-11-30T06:00:00.000Z',
+  generatedAtLabel: '30 Nov 2026, 11:30 am',
+  summary: [
+    { label: 'Appointments', value: '2' },
+    { label: 'First visits', value: '1' },
+  ],
+  columns: [
+    { key: 'date', label: 'Date', width: 1 },
+    { key: 'patient', label: 'Patient', width: 2 },
+    { key: 'visitType', label: 'Visit type', width: 1 },
+  ],
+  rows: [
+    { date: '02 Nov 2026', patient: 'Test Patient One', visitType: 'First visit' },
+    { date: '16 Nov 2026', patient: 'Test Patient One', visitType: 'Follow-up' },
+  ],
+  rowCount: 2,
+  truncated: false,
+};
+
+const routes = (extra: StubRoutes = {}): StubRoutes => ({
+  ...baseRoutes,
+  'GET /api/v1/reports/appointments': { body: document_ },
+  'GET /api/v1/reports/appointments/pdf': {
+    body: {
+      delivery: 'inline',
+      fileName: 'appointments-report.pdf',
+      contentBase64: 'JVBERi0xLjc=',
+    },
+  },
+  ...extra,
+});
+
+const signedIn = (extra: StubRoutes = {}) =>
+  stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes: routes(extra) });
+
+const setRange = (from: string, to: string) => {
+  fireEvent.change(screen.getByLabelText('From'), { target: { value: from } });
+  fireEvent.change(screen.getByLabelText('To'), { target: { value: to } });
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('the reports page', () => {
+  it('asks for the chosen report and period, and shows it with its summary', async () => {
+    const stub = signedIn();
+    renderWith(<ReportsPage />, stub, ['/reports']);
+
+    await userEvent.click(await screen.findByRole('radio', { name: 'Appointments' }));
+    setRange('2026-11-01', '2026-11-30');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    expect(
+      within(preview).getByText('Period: 01 Nov 2026 to 30 Nov 2026', { exact: false }),
+    ).toBeInTheDocument();
+    expect(within(preview).getByText('First visits')).toBeInTheDocument();
+    expect(within(preview).getAllByRole('row')).toHaveLength(3);
+    expect(
+      stub.calls.requests.some(
+        (request) => request.path === '/api/v1/reports/appointments?from=2026-11-01&to=2026-11-30',
+      ),
+    ).toBe(true);
+  });
+
+  it('marks first visits and follow-ups apart', async () => {
+    renderWith(<ReportsPage />, signedIn(), [
+      '/reports?type=appointments&from=2026-11-01&to=2026-11-30',
+    ]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    expect(within(preview).getByText('First visit')).toBeInTheDocument();
+    expect(within(preview).getByText('Follow-up')).toBeInTheDocument();
+  });
+
+  it('refuses a period that ends before it starts, without asking the server', async () => {
+    const stub = signedIn();
+    renderWith(<ReportsPage />, stub, ['/reports']);
+
+    await screen.findByRole('radio', { name: 'Patients' });
+    setRange('2026-11-30', '2026-11-01');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+    expect(
+      await screen.findByText('The end date must be on or after the start date.'),
+    ).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.path.startsWith('/api/v1/reports'))).toBe(
+      false,
+    );
+  });
+
+  it('offers the PDF only for a previewed report', async () => {
+    renderWith(<ReportsPage />, signedIn(), ['/reports']);
+
+    expect(await screen.findByRole('button', { name: 'Download PDF' })).toBeDisabled();
+  });
+
+  it('downloads the previewed report as a file when the API returns it inline', async () => {
+    const createObjectURL = vi.fn(() => 'blob:report');
+    const revokeObjectURL = vi.fn();
+    // jsdom has no object URLs; a stand-in for the one the download makes and releases.
+    vi.stubGlobal(
+      'URL',
+      Object.assign(Object.create(URL) as typeof URL, { createObjectURL, revokeObjectURL }),
+    );
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    const stub = signedIn();
+    renderWith(<ReportsPage />, stub, ['/reports?type=appointments&from=2026-11-01&to=2026-11-30']);
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+
+    await waitFor(() => {
+      expect(click).toHaveBeenCalled();
+    });
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:report');
+    expect(
+      stub.calls.requests.some(
+        (request) =>
+          request.path === '/api/v1/reports/appointments/pdf?from=2026-11-01&to=2026-11-30',
+      ),
+    ).toBe(true);
+  });
+
+  it('opens the link when the API stores reports and returns one', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderWith(
+      <ReportsPage />,
+      signedIn({
+        'GET /api/v1/reports/appointments/pdf': {
+          body: {
+            delivery: 'url',
+            fileName: 'appointments-report.pdf',
+            url: 'https://storage.test/report.pdf?signature=stub',
+            expiresInSeconds: 300,
+          },
+        },
+      }),
+      ['/reports?type=appointments&from=2026-11-01&to=2026-11-30'],
+    );
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+
+    await waitFor(() => {
+      expect(open).toHaveBeenCalledWith(
+        'https://storage.test/report.pdf?signature=stub',
+        '_blank',
+        'noopener,noreferrer',
+      );
+    });
+  });
+
+  it('asks for a fresh preview before downloading once a date is typed by hand', async () => {
+    renderWith(<ReportsPage />, signedIn(), [
+      '/reports?type=appointments&from=2026-11-01&to=2026-11-30',
+    ]);
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    setRange('2026-11-01', '2026-11-15');
+
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    expect(screen.getByText(/Preview again before downloading/)).toBeInTheDocument();
+  });
+
+  it('previews a quick period as soon as it is chosen, and shows it as chosen', async () => {
+    const stub = signedIn();
+    renderWith(<ReportsPage />, stub, ['/reports']);
+
+    const lastWeek = await screen.findByRole('button', { name: 'Last 7 days' });
+    expect(lastWeek).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(lastWeek);
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    expect(lastWeek).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Last 30 days' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    const from = screen.getByLabelText<HTMLInputElement>('From').value;
+    const to = screen.getByLabelText<HTMLInputElement>('To').value;
+    expect(
+      stub.calls.requests.some(
+        (request) => request.path === `/api/v1/reports/appointments?from=${from}&to=${to}`,
+      ),
+    ).toBe(true);
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+  });
+
+  it('drops the chosen mark when a date is typed that matches no quick period', async () => {
+    renderWith(<ReportsPage />, signedIn(), ['/reports']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Today' }));
+    expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
+    setRange('2020-01-01', '2020-01-31');
+
+    expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('switches the report at once when another is chosen', async () => {
+    const stub = signedIn({
+      'GET /api/v1/reports/calls': {
+        body: { ...document_, type: 'calls', title: 'Call logs report' },
+      },
+    });
+    renderWith(<ReportsPage />, stub, ['/reports?type=appointments&from=2026-11-01&to=2026-11-30']);
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(screen.getByRole('radio', { name: 'Call logs' }));
+
+    expect(
+      await screen.findByRole('article', { name: 'Call logs report preview' }),
+    ).toBeInTheDocument();
+    expect(
+      stub.calls.requests.some(
+        (request) => request.path === '/api/v1/reports/calls?from=2026-11-01&to=2026-11-30',
+      ),
+    ).toBe(true);
+  });
+
+  it('names each caller and tags them Patient or New caller, as Call History does', async () => {
+    renderWith(
+      <ReportsPage />,
+      signedIn({
+        'GET /api/v1/reports/calls': {
+          body: {
+            ...document_,
+            type: 'calls',
+            title: 'Call logs report',
+            columns: [
+              { key: 'contact', label: 'Patient / contact', width: 2 },
+              { key: 'caller', label: 'Caller', width: 1 },
+            ],
+            rows: [
+              { contact: 'Test Patient One', caller: 'Patient' },
+              { contact: 'Test Spoken (name given on the call)', caller: 'New caller' },
+            ],
+          },
+        },
+      }),
+      ['/reports?type=calls&from=2026-11-01&to=2026-11-30'],
+    );
+
+    const preview = await screen.findByRole('article', { name: 'Call logs report preview' });
+    const [, patientRow, newRow] = within(preview).getAllByRole('row');
+    expect(patientRow).toHaveTextContent('Test Patient One');
+    expect(within(patientRow as HTMLElement).getByText('Patient')).toHaveClass('text-accent');
+    expect(newRow).toHaveTextContent('Test Spoken (name given on the call)');
+    expect(within(newRow as HTMLElement).getByText('New caller')).toHaveClass('text-warning');
+  });
+
+  it('says plainly when the period has nothing in it', async () => {
+    renderWith(
+      <ReportsPage />,
+      signedIn({
+        'GET /api/v1/reports/appointments': { body: { ...document_, rows: [], rowCount: 0 } },
+      }),
+      ['/reports?type=appointments&from=2026-11-01&to=2026-11-30'],
+    );
+
+    expect(await screen.findByText(/Nothing in this period/)).toBeInTheDocument();
+  });
+
+  it('shows the API’s refusal with a way to try again', async () => {
+    renderWith(
+      <ReportsPage />,
+      signedIn({
+        'GET /api/v1/reports/appointments': {
+          status: 403,
+          body: {
+            type: 'about:blank',
+            title: 'Forbidden',
+            status: 403,
+            detail: 'You do not have permission.',
+          },
+        },
+      }),
+      ['/reports?type=appointments&from=2026-11-01&to=2026-11-30'],
+    );
+
+    expect(await screen.findByText('You do not have permission.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});

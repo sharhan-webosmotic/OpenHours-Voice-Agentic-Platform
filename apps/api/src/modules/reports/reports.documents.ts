@@ -1,0 +1,291 @@
+import type { ReportType } from '@clinicai/shared';
+import type * as repository from './reports.repository.js';
+import {
+  formatClock,
+  formatDateOfBirth,
+  formatDay,
+  formatDayTime,
+  formatDuration,
+  formatPhone,
+  formatRupees,
+  words,
+  yesNo,
+} from './reports.format.js';
+import { isKnownCaller } from '../calls/known-caller.js';
+import type { ReportColumn } from './reports.schemas.js';
+
+/**
+ * Turning rows into a report's columns, cells and summary (D-029). Pure: no database, no
+ * clock, so each report's wording is tested without either.
+ */
+
+type Rows<T extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<T>>;
+
+export type Built = {
+  readonly title: string;
+  readonly columns: readonly ReportColumn[];
+  readonly rows: readonly Readonly<Record<string, string>>[];
+  readonly summary: readonly { readonly label: string; readonly value: string }[];
+};
+
+export const TITLES: Readonly<Record<ReportType, string>> = {
+  patients: 'Patients report',
+  appointments: 'Appointments report',
+  calls: 'Call logs report',
+};
+
+const count = (value: number): string => value.toLocaleString('en-IN');
+
+// ─── Patients ───────────────────────────────────────────────────────────────────
+
+const PATIENT_COLUMNS: readonly ReportColumn[] = [
+  { key: 'patientId', label: 'Patient ID', width: 2.4 },
+  { key: 'name', label: 'Name', width: 2 },
+  { key: 'phone', label: 'Phone', width: 1.6 },
+  { key: 'contactPhone', label: 'Contact number', width: 1.6 },
+  { key: 'email', label: 'Email', width: 2 },
+  { key: 'sex', label: 'Sex', width: 0.8 },
+  { key: 'dateOfBirth', label: 'Date of birth', width: 1.6 },
+  { key: 'registeredOn', label: 'Registered on', width: 1.5 },
+  { key: 'bookings', label: 'Bookings', width: 0.9 },
+  { key: 'visits', label: 'Visits attended', width: 0.9 },
+  { key: 'firstVisit', label: 'First visit', width: 1.3 },
+  { key: 'lastVisit', label: 'Last visit', width: 1.3 },
+];
+
+export const buildPatients = (
+  patients: Rows<typeof repository.patientsRegistered>,
+  history: Rows<typeof repository.visitHistory>,
+  timeZone: string,
+  today: string,
+): Built => {
+  const booked = new Map(history.booked.map((row) => [row.patientId, row]));
+  const attended = new Map(history.attended.map((row) => [row.patientId, row]));
+
+  const rows = patients.map((patient) => {
+    const bookedRow = booked.get(patient.id);
+    const attendedRow = attended.get(patient.id);
+    const firstVisit = bookedRow?._min.startAt ?? null;
+    const lastVisit = attendedRow?._max.startAt ?? null;
+
+    return {
+      patientId: patient.id,
+      name: patient.fullName,
+      phone: formatPhone(patient.phone),
+      contactPhone: formatPhone(patient.contactPhone),
+      email: patient.email ?? '',
+      sex: words(patient.sex),
+      dateOfBirth: formatDateOfBirth(patient.dateOfBirth, today),
+      registeredOn: formatDay(patient.createdAt, timeZone),
+      bookings: count(bookedRow?._count._all ?? 0),
+      visits: count(attendedRow?._count._all ?? 0),
+      firstVisit: firstVisit === null ? '' : formatDay(firstVisit, timeZone),
+      lastVisit: lastVisit === null ? '' : formatDay(lastVisit, timeZone),
+    };
+  });
+
+  const withVisits = rows.filter((row) => row.visits !== '0').length;
+
+  return {
+    title: TITLES.patients,
+    columns: PATIENT_COLUMNS,
+    rows,
+    summary: [
+      { label: 'Patients registered', value: count(rows.length) },
+      { label: 'Have attended a visit', value: count(withVisits) },
+      { label: 'Not yet seen', value: count(rows.length - withVisits) },
+    ],
+  };
+};
+
+// ─── Appointments ───────────────────────────────────────────────────────────────
+
+const APPOINTMENT_COLUMNS: readonly ReportColumn[] = [
+  { key: 'date', label: 'Date', width: 1.3 },
+  { key: 'time', label: 'Time', width: 1 },
+  { key: 'patient', label: 'Patient', width: 1.8 },
+  { key: 'phone', label: 'Phone', width: 1.5 },
+  { key: 'doctor', label: 'Doctor', width: 1.6 },
+  { key: 'service', label: 'Service', width: 1.5 },
+  { key: 'status', label: 'Status', width: 1.1 },
+  { key: 'visitType', label: 'Visit type', width: 1.1 },
+  { key: 'bookedBy', label: 'Booked by', width: 1.3 },
+  { key: 'bookedOn', label: 'Booked on', width: 2 },
+  { key: 'prescription', label: 'Prescription', width: 1.25 },
+  { key: 'amount', label: 'Amount', width: 1.2 },
+  { key: 'paidBy', label: 'Paid by', width: 0.9 },
+  { key: 'notes', label: 'Rescheduled / cancelled', width: 1.9 },
+];
+
+export const FIRST_VISIT = 'First visit';
+export const FOLLOW_UP = 'Follow-up';
+
+/**
+ * First visit or follow-up (D-029). The patient's earliest appointment that was not cancelled
+ * is their first visit, and every one after it a follow-up. A cancelled appointment before it,
+ * or for a patient with nothing else, is still their first: they have not been seen yet.
+ */
+export const visitType = (
+  appointment: { readonly id: string; readonly startAt: Date },
+  first: { readonly id: string; readonly startAt: Date } | undefined,
+): string =>
+  first === undefined || appointment.id === first.id || appointment.startAt < first.startAt
+    ? FIRST_VISIT
+    : FOLLOW_UP;
+
+export const buildAppointments = (
+  appointments: Rows<typeof repository.appointmentsInWindow>,
+  firsts: Rows<typeof repository.firstVisits>,
+  timeZone: string,
+): Built => {
+  let charged = 0;
+  const paidBy = { CASH: 0, UPI: 0, CARD: 0 };
+
+  const rows = appointments.map((appointment) => {
+    // The visit's bill (D-031): blank for a visit not billed, never a made-up zero.
+    const billed = appointment.visitCharges.length > 0;
+    const total = appointment.visitCharges.reduce((sum, charge) => sum + charge.amountMinor, 0);
+    charged += total;
+    if (appointment.paymentMode !== null) {
+      paidBy[appointment.paymentMode] += total;
+    }
+    const notes = [
+      appointment.rescheduledFromId === null ? '' : 'Rescheduled booking',
+      appointment.status === 'CANCELLED'
+        ? `Cancelled${appointment.cancellationReason === null ? '' : `: ${appointment.cancellationReason}`}`
+        : '',
+    ].filter((part) => part !== '');
+
+    return {
+      date: formatDay(appointment.startAt, timeZone),
+      time: formatClock(appointment.startAt, timeZone),
+      patient: appointment.patient.fullName,
+      phone: formatPhone(appointment.patient.phone),
+      doctor: appointment.doctor.fullName,
+      service: appointment.service?.name ?? '',
+      status: words(appointment.status),
+      visitType: visitType(appointment, firsts.get(appointment.patientId)),
+      bookedBy: words(appointment.source),
+      bookedOn: formatDayTime(appointment.createdAt, timeZone),
+      prescription: yesNo(appointment.prescriptions.length > 0),
+      amount: billed ? formatRupees(total) : '',
+      paidBy: words(appointment.paymentMode),
+      notes: notes.join('. '),
+    };
+  });
+
+  const by = (key: 'status' | 'visitType' | 'bookedBy', value: string): string =>
+    count(rows.filter((row) => row[key] === value).length);
+
+  return {
+    title: TITLES.appointments,
+    columns: APPOINTMENT_COLUMNS,
+    rows,
+    summary: [
+      { label: 'Appointments', value: count(rows.length) },
+      { label: 'First visits', value: by('visitType', FIRST_VISIT) },
+      { label: 'Follow-ups', value: by('visitType', FOLLOW_UP) },
+      { label: 'Visited', value: by('status', words('COMPLETED')) },
+      { label: 'Cancelled', value: by('status', words('CANCELLED')) },
+      { label: 'Not visited', value: by('status', words('NO_SHOW')) },
+      { label: 'Booked by the AI receptionist', value: by('bookedBy', words('VOICE_AGENT')) },
+      { label: 'Amount charged', value: formatRupees(charged) },
+      { label: 'Paid by cash', value: formatRupees(paidBy.CASH) },
+      { label: 'Paid by UPI', value: formatRupees(paidBy.UPI) },
+      { label: 'Paid by card', value: formatRupees(paidBy.CARD) },
+    ],
+  };
+};
+
+// ─── Calls ──────────────────────────────────────────────────────────────────────
+
+const CALL_COLUMNS: readonly ReportColumn[] = [
+  { key: 'date', label: 'Date', width: 1.3 },
+  { key: 'time', label: 'Time', width: 1 },
+  { key: 'direction', label: 'Direction', width: 1.1 },
+  { key: 'contact', label: 'Patient / contact', width: 2 },
+  { key: 'caller', label: 'Caller', width: 1.1 },
+  { key: 'phone', label: 'Phone', width: 1.6 },
+  { key: 'status', label: 'Status', width: 1.1 },
+  { key: 'outcome', label: 'Outcome', width: 1.2 },
+  { key: 'duration', label: 'Duration', width: 0.9 },
+  { key: 'endedAt', label: 'Ended', width: 1 },
+  { key: 'recording', label: 'Recording', width: 1 },
+  { key: 'appointment', label: 'Linked appointment', width: 1.2 },
+];
+
+export const KNOWN_CALLER = 'Patient';
+export const NEW_CALLER = 'New caller';
+
+/**
+ * Who was on the other end, as Call History names them: the patient on record, else the name
+ * the caller gave on the call, marked as such because speech recognition mishears names.
+ */
+const contactOf = (call: {
+  readonly patient: { readonly fullName: string } | null;
+  readonly callerName: string | null;
+}): string =>
+  call.patient?.fullName ??
+  (call.callerName === null ? 'Unknown caller' : `${call.callerName} (name given on the call)`);
+
+/** A call's status in words. COMPLETED is a call that was answered, not a visit. */
+const callStatus = (status: string): string =>
+  status === 'COMPLETED' ? 'Answered' : words(status);
+
+export const buildCalls = (
+  calls: Rows<typeof repository.callsInWindow>,
+  registered: ReadonlyMap<string, Date>,
+  timeZone: string,
+): Built => {
+  const rows = calls.map((call) => {
+    const when = call.startedAt ?? call.createdAt;
+    // The other party: the caller on an incoming call, the number dialled on an outgoing one.
+    const number = call.direction === 'INBOUND' ? call.fromE164 : call.toE164;
+
+    return {
+      date: formatDay(when, timeZone),
+      time: formatClock(when, timeZone),
+      direction: words(call.direction),
+      contact: contactOf(call),
+      // A patient's call, or a new caller's: whether the line was a patient's BEFORE the call.
+      caller: isKnownCaller(call, registered) ? KNOWN_CALLER : NEW_CALLER,
+      phone: formatPhone(number),
+      status: callStatus(call.status),
+      outcome: words(call.outcome),
+      duration: formatDuration(call.durationSeconds),
+      endedAt: call.endedAt === null ? '' : formatClock(call.endedAt, timeZone),
+      recording: yesNo(call.hasRecording),
+      appointment: yesNo(call.appointmentId !== null),
+    };
+  });
+
+  const answered = calls.filter((call) => call.status === 'COMPLETED');
+  const talked = answered.reduce((total, call) => total + (call.durationSeconds ?? 0), 0);
+
+  return {
+    title: TITLES.calls,
+    columns: CALL_COLUMNS,
+    rows,
+    summary: [
+      { label: 'Calls', value: count(rows.length) },
+      { label: 'Answered', value: count(answered.length) },
+      { label: 'Missed', value: count(calls.filter((call) => call.status === 'MISSED').length) },
+      {
+        label: 'Patients / new callers',
+        value: `${count(rows.filter((row) => row.caller === KNOWN_CALLER).length)} / ${count(rows.filter((row) => row.caller === NEW_CALLER).length)}`,
+      },
+      {
+        label: 'Incoming / outgoing',
+        value: `${count(calls.filter((call) => call.direction === 'INBOUND').length)} / ${count(calls.filter((call) => call.direction === 'OUTBOUND').length)}`,
+      },
+      {
+        label: 'Average answered call',
+        value: answered.length === 0 ? '' : formatDuration(Math.round(talked / answered.length)),
+      },
+      {
+        label: 'Led to a booking',
+        value: count(calls.filter((call) => call.outcome === 'BOOKED').length),
+      },
+    ],
+  };
+};

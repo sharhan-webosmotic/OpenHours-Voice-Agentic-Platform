@@ -1,15 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import {
-  ArrowRight,
   Bot,
   CalendarCheck2,
   CalendarDays,
-  CircleCheck,
-  CircleDot,
-  CircleX,
-  Plus,
-  ChevronDown,
+  Clock,
   Inbox,
   PhoneIncoming,
   TrendingDown,
@@ -51,14 +46,6 @@ export const Panel = ({
     {children}
   </section>
 );
-
-export const RANGE_LABELS: Record<OverviewRange, string> = {
-  today: 'Today',
-  '7d': 'Last 7 days',
-  '30d': 'Last 30 days',
-  month: 'This month',
-  'last-month': 'Last month',
-};
 
 /** What a delta is measured against, in words, for each range. */
 const COMPARED_WITH: Record<OverviewRange, string> = {
@@ -106,58 +93,6 @@ const DELTA_TONE = {
   flat: 'bg-surface-muted text-muted',
 } as const;
 
-/**
- * The period dropdown, as a translucent pill on the hero's gradient. A native select, so the
- * keyboard and the screen reader get the platform's own control.
- */
-export const PeriodSelect = ({
-  value,
-  onChange,
-}: {
-  readonly value: OverviewRange;
-  readonly onChange: (next: OverviewRange) => void;
-}) => (
-  <label className="relative block">
-    <span className="sr-only">Period</span>
-    <select
-      value={value}
-      onChange={(event) => {
-        onChange(event.target.value as OverviewRange);
-      }}
-      className="h-8 cursor-pointer appearance-none rounded-full border border-inverse/25 bg-inverse/15 pr-8 pl-3.5 font-semibold text-inverse text-xs backdrop-blur-sm hover:bg-inverse/25 [&>option]:text-default"
-    >
-      {(Object.keys(RANGE_LABELS) as OverviewRange[]).map((range) => (
-        <option key={range} value={range}>
-          {RANGE_LABELS[range]}
-        </option>
-      ))}
-    </select>
-    <ChevronDown
-      size={14}
-      aria-hidden="true"
-      className="-translate-y-1/2 pointer-events-none absolute top-1/2 right-3 text-inverse"
-    />
-  </label>
-);
-
-/** "2 min ago", "3 h ago", "4 days ago": how the reference words the agent's last activity. */
-const relative = (instant: string, now: Date): string => {
-  const minutes = Math.max(0, Math.round((now.getTime() - new Date(instant).getTime()) / 60_000));
-
-  if (minutes < 1) {
-    return 'just now';
-  }
-  if (minutes < 60) {
-    return `${String(minutes)} min ago`;
-  }
-  if (minutes < 60 * 24) {
-    return `${String(Math.round(minutes / 60))} h ago`;
-  }
-
-  const days = Math.round(minutes / (60 * 24));
-  return `${String(days)} day${days === 1 ? '' : 's'} ago`;
-};
-
 /** Morning until noon, afternoon until five, evening after, in the CLINIC's hours. */
 const greetingFor = (now: Date, timeZone: string): string => {
   const hour = Number(
@@ -169,42 +104,127 @@ const greetingFor = (now: Date, timeZone: string): string => {
 
 /** Today's appointments, counted for the hero. Undefined while the day is loading. */
 export type TodayCounts = {
-  readonly booked: number;
-  readonly seen: number;
-  readonly toCome: number;
-  readonly missed: number;
+  /** Every appointment today, cancelled ones included, so the three groups add up to it. */
+  readonly total: number;
+  readonly completed: number;
+  /** Scheduled or confirmed: not yet seen, whatever the time. */
+  readonly pending: number;
+  /** Cancelled or a no-show, as the calendar's red dot groups them. */
+  readonly cancelled: number;
+  /** The next patient still to come today, by start time, or null when nobody is left. */
+  readonly next: { readonly time: string; readonly name: string | null } | null;
+};
+
+const RING_RADIUS = 38;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+
+/**
+ * Today as a ring: green for completed, red for cancelled and white for pending, as the legend
+ * beside it, with the total in the middle. The arcs are SVG attributes, so nothing is an inline style.
+ */
+const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => {
+  const total = counts?.total ?? 0;
+  const completed = total === 0 ? 0 : ((counts?.completed ?? 0) / total) * RING_LENGTH;
+  const cancelled = total === 0 ? 0 : ((counts?.cancelled ?? 0) / total) * RING_LENGTH;
+  const pending = total === 0 ? 0 : ((counts?.pending ?? 0) / total) * RING_LENGTH;
+
+  return (
+    <div
+      role="img"
+      aria-label={
+        counts === undefined
+          ? 'Loading today’s appointments'
+          : `${String(total)} appointments today: ${String(counts.completed)} completed, ${String(counts.pending)} pending, ${String(counts.cancelled)} cancelled`
+      }
+      className="relative grid size-[92px] shrink-0 place-items-center"
+    >
+      <svg viewBox="0 0 92 92" aria-hidden="true" className="-rotate-90 absolute inset-0 size-full">
+        <circle
+          cx="46"
+          cy="46"
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth="8"
+          className="stroke-inverse/15"
+        />
+        {completed > 0 && (
+          <circle
+            cx="46"
+            cy="46"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={`${String(completed)} ${String(RING_LENGTH)}`}
+            className="stroke-success"
+          />
+        )}
+        {cancelled > 0 && (
+          <circle
+            cx="46"
+            cy="46"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={`${String(cancelled)} ${String(RING_LENGTH)}`}
+            strokeDashoffset={-completed}
+            className="stroke-danger"
+          />
+        )}
+        {pending > 0 && (
+          <circle
+            cx="46"
+            cy="46"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={`${String(pending)} ${String(RING_LENGTH)}`}
+            strokeDashoffset={-(completed + cancelled)}
+            className="stroke-inverse"
+          />
+        )}
+      </svg>
+      <span className="relative flex flex-col items-center leading-none">
+        <span className="font-bold text-[1.875rem] tabular-nums tracking-[-1px]">
+          {counts?.total ?? '—'}
+        </span>
+        <span className="pt-1 font-semibold text-[0.625rem] text-inverse/70 uppercase tracking-[0.8px]">
+          Today
+        </span>
+      </span>
+    </div>
+  );
 };
 
 /**
- * The hero, the redesign's lead card: the brand gradient, the greeting, the agent's state as
- * a translucent pill, and today's appointment count as the one large figure on the screen,
- * the way the reference leads with its "84".
+ * The hero: the brand gradient, the greeting, the agent's state, and today's appointments.
  *
- * ─── THE PILL SAYS ONLY WHAT IS TRUE ────────────────────────────────────────────
+ * TODAY ONLY, AND NOTHING TO DO HERE (2026-11-27). The screen is run by reception staff, so it
+ * reports today and nothing else: the period filter is gone, and so are "Book a visit" and
+ * "Today's schedule", which repeated the top bar's "New Appointment" and the calendar beside
+ * this card. "Last active" went too: the Live pill already says whether the agent is working.
  *
- * "Live" is the server's verdict on the agent, and "Last active" is when it last took a call.
- * The reference's "Call Forwarding active" is NOT drawn: forwarding is the Android app, which
- * is built last and does not exist, and a chip asserting it is on would be the most
- * confident claim on the screen.
+ * TODAY'S APPOINTMENTS ARE A RING beside the greeting, filling green and red as the day is
+ * worked, with completed, pending and cancelled beside it (the calendar's own words, 2026-11-27)
+ * and the next patient below.
+ *
+ * "Live" is the server's verdict on the agent. The reference's "Call Forwarding active" is
+ * NOT drawn: forwarding is the Android app, which is built last and does not exist.
  */
 export const HeroCard = ({
   personName,
   timeZone,
-  agent,
   voiceAgent,
   today,
-  range,
-  onRangeChange,
   now,
 }: {
   readonly personName: string;
   readonly timeZone: string;
-  readonly agent: OverviewResult['agent'] | undefined;
   /** The server's verdict on the agent, from the clinic. Undefined while it loads. */
   readonly voiceAgent: VoiceAgentStatus | undefined;
   readonly today: TodayCounts | undefined;
-  readonly range: OverviewRange;
-  readonly onRangeChange: (next: OverviewRange) => void;
   readonly now: Date;
 }) => {
   const dateLine = new Intl.DateTimeFormat('en-GB', {
@@ -214,10 +234,6 @@ export const HeroCard = ({
     month: 'long',
   }).format(now);
   const state = voiceAgent?.state;
-
-  const booked = today?.booked ?? 0;
-  const done = (today?.seen ?? 0) + (today?.missed ?? 0);
-  const progress = booked === 0 ? 0 : Math.round((done / booked) * 100);
 
   return (
     <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] px-6 py-5 text-inverse shadow-accent-strong">
@@ -230,128 +246,82 @@ export const HeroCard = ({
         className="pointer-events-none absolute inset-0 bg-[image:var(--ca-texture-dots)] bg-[size:var(--ca-texture-dots-size)] [mask-image:linear-gradient(90deg,transparent_10%,black_70%)]"
       />
 
-      <div className="@container relative flex flex-col gap-3">
-        {/* The header row: what this card is on the left, the period it reports on the right. */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+      <div className="relative grid grid-cols-1 items-center gap-5 @2xl:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="flex min-w-0 flex-col">
+          <p className="m-0 flex items-center gap-2 font-semibold text-inverse/80 text-sm">
+            <CalendarDays size={15} aria-hidden="true" />
+            {dateLine}
+          </p>
+          <p className="m-0 pt-1.5 font-bold text-[1.5rem] leading-tight tracking-[-0.6px] @4xl:text-[1.75rem] @4xl:tracking-[-0.7px]">
+            {greetingFor(now, timeZone)}, {personName}
+          </p>
+          <p className="m-0 max-w-[440px] pt-1 text-inverse/75 text-sm">
+            {voiceAgent === undefined
+              ? 'Checking on your AI receptionist…'
+              : voiceAgentSentence(voiceAgent)}
+          </p>
+          <span className="mt-3 flex h-7 items-center gap-2 self-start rounded-full border border-inverse/20 bg-inverse/10 pr-3 pl-2.5 font-semibold text-xs">
+            <Bot size={14} aria-hidden="true" />
             <span
               aria-hidden="true"
-              className="grid size-8 place-items-center rounded-lg border border-inverse/15 bg-inverse/10"
-            >
-              <CalendarDays size={16} />
-            </span>
-            <p className="m-0 font-semibold text-inverse/85 text-sm">{dateLine}</p>
-          </div>
-          <PeriodSelect value={range} onChange={onRangeChange} />
+              className={cn(
+                'size-2 rounded-full',
+                state === 'LIVE'
+                  ? 'bg-success ring-2 ring-success/30'
+                  : state === 'PARTLY_CONFIGURED'
+                    ? 'bg-warning'
+                    : 'bg-inverse/50',
+              )}
+            />
+            {voiceAgent === undefined ? '…' : VOICE_AGENT_BADGE[voiceAgent.state].label}
+          </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 @2xl:grid-cols-[minmax(0,1fr)_minmax(250px,300px)] @2xl:items-center">
-          <div className="flex min-w-0 flex-col">
-            <p className="m-0 font-bold text-[1.75rem] leading-tight tracking-[-0.7px]">
-              {greetingFor(now, timeZone)}, {personName}
-            </p>
-            <p className="m-0 max-w-[440px] pt-1.5 text-inverse/75 text-sm">
-              {voiceAgent === undefined
-                ? 'Checking on your AI receptionist…'
-                : voiceAgentSentence(voiceAgent)}
-            </p>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-3">
-              <span className="flex h-7 items-center gap-2 rounded-full border border-inverse/20 bg-inverse/10 pr-3 pl-2.5 font-semibold text-xs">
-                <Bot size={14} aria-hidden="true" />
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'size-2 rounded-full',
-                    state === 'LIVE'
-                      ? 'bg-success ring-2 ring-success/30'
-                      : state === 'PARTLY_CONFIGURED'
-                        ? 'bg-warning'
-                        : 'bg-inverse/50',
-                  )}
-                />
-                {voiceAgent === undefined ? '…' : VOICE_AGENT_BADGE[voiceAgent.state].label}
-              </span>
-              <span className="font-medium text-inverse/65 text-xs">
-                {agent?.lastCallAt === null || agent?.lastCallAt === undefined
-                  ? 'No calls yet'
-                  : `Last active ${relative(agent.lastCallAt, now)}`}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-4">
-              <Link
-                to="/appointments?book=1"
-                className="flex h-10 items-center gap-2 rounded-full bg-surface px-[18px] font-semibold text-default text-sm shadow-control transition-colors hover:bg-surface-muted"
-              >
-                <Plus size={16} aria-hidden="true" />
-                Book a visit
-              </Link>
-              <Link
-                to="/appointments?view=day"
-                className="flex h-10 items-center gap-2 rounded-full border border-inverse/20 bg-inverse/10 px-[18px] font-semibold text-inverse text-sm transition-colors hover:bg-inverse/15"
-              >
-                Today’s schedule
-                <ArrowRight size={16} aria-hidden="true" />
-              </Link>
-            </div>
-          </div>
-
-          {/*
-           * Today, on a frosted card, as the reference sets its status card: the count as the
-           * card's title figure, then the day's three states as rows, then how much of the day
-           * is behind the clinic.
-           */}
-          <div className="flex flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] px-5 py-4 backdrop-blur-md">
-            {/* The count on one line with its words, so the card stays short. */}
-            <div className="flex items-baseline gap-2">
-              <span className="font-bold text-[2rem] leading-none tabular-nums tracking-[-1px]">
-                {today?.booked ?? '—'}
-              </span>
-              <span className="text-inverse/65 text-xs">appointments today</span>
-            </div>
-
-            <dl className="m-0 flex flex-col gap-1.5 pt-3">
+        {/*
+         * Today's appointments: the ring on the left, what each colour means on the right, and the
+         * next patient along the foot, which is what the desk most often needs to know.
+         */}
+        <section
+          aria-label="Today's appointments"
+          className="flex w-full flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] backdrop-blur-md @2xl:w-[330px] @4xl:w-[360px]"
+        >
+          <div className="flex items-center gap-5 px-5 pt-4 pb-3.5">
+            <TodayRing counts={today} />
+            <dl className="m-0 flex flex-1 flex-col gap-2">
               {(
                 [
-                  ['Seen', today?.seen, CircleCheck],
-                  ['Still to come', today?.toCome, CircleDot],
-                  ['No-shows', today?.missed, CircleX],
+                  ['Completed', today?.completed, 'bg-success'],
+                  ['Pending', today?.pending, 'bg-inverse'],
+                  ['Cancelled', today?.cancelled, 'bg-danger'],
                 ] as const
-              ).map(([label, value, Mark]) => (
+              ).map(([label, value, dot]) => (
                 <div key={label} className="flex items-center justify-between gap-3">
                   <dt className="flex items-center gap-2 text-inverse/80 text-sm">
-                    <Mark size={15} aria-hidden="true" className="text-inverse/70" />
+                    <span aria-hidden="true" className={cn('size-2 rounded-full', dot)} />
                     {label}
                   </dt>
                   <dd className="m-0 font-semibold text-sm tabular-nums">{value ?? '—'}</dd>
                 </div>
               ))}
             </dl>
-
-            <div className="flex flex-col gap-1 pt-3">
-              <div
-                role="progressbar"
-                aria-label="Share of today's appointments behind the clinic"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={progress}
-                className="h-1.5 overflow-hidden rounded-full bg-inverse/15"
-              >
-                {/* An SVG rect, so the width is an attribute rather than an inline style. */}
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 100 2"
-                  preserveAspectRatio="none"
-                  className="block h-full w-full"
-                >
-                  <rect width={progress} height="2" rx="1" className="fill-inverse" />
-                </svg>
-              </div>
-              <span className="text-inverse/60 text-xs">{progress}% of the day done</span>
-            </div>
           </div>
-        </div>
+
+          <p className="m-0 flex items-center gap-2 border-inverse/10 border-t px-5 py-2.5 text-xs">
+            <Clock size={13} aria-hidden="true" className="shrink-0 text-inverse/60" />
+            {today === undefined ? (
+              <span className="text-inverse/70">…</span>
+            ) : today.next === null ? (
+              <span className="text-inverse/70">No more appointments today</span>
+            ) : (
+              <span className="min-w-0 truncate text-inverse/70">
+                Next · <strong className="font-semibold text-inverse">{today.next.time}</strong>
+                {today.next.name !== null && (
+                  <span className="text-inverse/85"> · {today.next.name}</span>
+                )}
+              </span>
+            )}
+          </p>
+        </section>
       </div>
     </section>
   );
@@ -376,6 +346,7 @@ export const KpiCard = ({
   value,
   detail,
   trend,
+  to,
 }: {
   readonly label: string;
   readonly icon: LucideIcon;
@@ -383,24 +354,33 @@ export const KpiCard = ({
   readonly value: number | undefined;
   readonly detail: ReactNode;
   readonly trend: readonly number[];
+  /** The list behind the number (2026-11-27): the card opens the rows it counted. */
+  readonly to: string;
 }) => (
-  <Panel className="flex min-h-[150px] flex-col overflow-hidden p-5">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="m-0 font-medium text-muted text-sm">{label}</h3>
-      <span className={cn('grid size-9 place-items-center rounded-xl', TONES[tone].tile)}>
-        <Icon size={17} aria-hidden="true" />
-      </span>
-    </div>
-    <p className="m-0 pt-2 font-bold text-[2rem] text-default leading-none tabular-nums tracking-[-1px]">
-      {value ?? '—'}
-    </p>
-    <div className="flex flex-1 items-end justify-between gap-3 pt-3">
-      <p className="m-0 flex flex-wrap items-center gap-1.5 text-xs">{detail}</p>
-      <span className={cn('shrink-0', TONES[tone].line)}>
-        <Sparkline values={trend} />
-      </span>
-    </div>
-  </Panel>
+  <Link
+    to={to}
+    className="group block rounded-card focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+  >
+    <Panel className="flex h-full min-h-[150px] flex-col overflow-hidden p-5 transition-shadow group-hover:shadow-popover">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="m-0 font-medium text-muted text-sm">{label}</h3>
+        <span className={cn('grid size-9 place-items-center rounded-xl', TONES[tone].tile)}>
+          <Icon size={17} aria-hidden="true" />
+        </span>
+      </div>
+      <p className="m-0 pt-2 font-bold text-[2rem] text-default leading-none tabular-nums tracking-[-1px]">
+        {value ?? '—'}
+      </p>
+      <div className="flex flex-1 items-end justify-between gap-3 pt-3">
+        <p className="m-0 flex flex-wrap items-center gap-1.5 text-xs">{detail}</p>
+        {trend.length > 1 && (
+          <span className={cn('shrink-0', TONES[tone].line)}>
+            <Sparkline values={trend} />
+          </span>
+        )}
+      </div>
+    </Panel>
+  </Link>
 );
 
 /** "+12.4% vs last week": the change as a pill with an arrow, then what it is against. */
@@ -438,9 +418,12 @@ export const Change = ({
 export const KpiRow = ({
   overview,
   range,
+  today,
 }: {
   readonly overview: OverviewResult | undefined;
   readonly range: OverviewRange;
+  /** The clinic's today, which the lists the cards open are filtered to. */
+  readonly today: string;
 }) => {
   const daily = overview?.daily ?? [];
 
@@ -453,6 +436,7 @@ export const KpiRow = ({
         value={overview?.kpis.callsAnswered.value}
         detail={<Change metric={overview?.kpis.callsAnswered} range={range} />}
         trend={daily.map((day) => day.callsAnswered)}
+        to={`/calls?day=${today}&direction=INBOUND&status=COMPLETED`}
       />
       <KpiCard
         label="AI Bookings"
@@ -461,9 +445,10 @@ export const KpiRow = ({
         value={overview?.kpis.aiBookings.value}
         detail={<Change metric={overview?.kpis.aiBookings} range={range} />}
         trend={daily.map((day) => day.aiBookings)}
+        to={`/appointments?scope=ai&madeOn=${today}`}
       />
       <KpiCard
-        label="Booking Requests"
+        label="Awaiting confirmation"
         icon={Inbox}
         tone="orange"
         value={overview?.kpis.bookingRequests.value}
@@ -475,11 +460,12 @@ export const KpiRow = ({
               <span className="inline-flex h-5 items-center rounded-full bg-success-surface px-1.5 font-semibold text-success">
                 +{overview.kpis.bookingRequests.today} today
               </span>
-              <span className="text-muted">awaiting review</span>
+              <span className="text-muted">booked today</span>
             </>
           )
         }
         trend={daily.map((day) => day.bookingRequests)}
+        to="/appointments?scope=awaiting"
       />
       <KpiCard
         label="Needs Attention"
@@ -488,6 +474,7 @@ export const KpiRow = ({
         value={overview?.kpis.needsAttention.value}
         detail={<Change metric={overview?.kpis.needsAttention} range={range} />}
         trend={daily.map((day) => day.needsAttention)}
+        to={`/calls?day=${today}&status=MISSED`}
       />
     </div>
   );

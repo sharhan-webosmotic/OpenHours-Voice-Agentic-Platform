@@ -57,16 +57,14 @@ export type OrganisationStatus = (typeof ORGANISATION_STATUSES)[number];
 export const MINUTES_IN_DAY = 1440;
 
 /**
- * The most appointments one doctor may hold at one start time, whatever a clinic asks for.
+ * The most appointments one doctor may hold overlapping one time, whatever a clinic asks for.
  *
- * ONE, because the database allows one. `appointments_no_overlap` refuses any two live
- * appointments for a doctor whose times overlap, so a clinic that set "two per slot" was
- * offered a second patient at a time the database then refused: the patient heard a time and
- * then "that time was just taken" (Feature 3 review, I5). Overbooking needs that constraint
- * redesigned and is not built. Until it is, the settings forms, this schema and the slot
- * engine all stop at this value, and a larger value already stored is read as this one.
+ * TEN (D-026, 2026-11-30). It was one while the database's `appointments_no_overlap` allowed
+ * only one live appointment per doctor at a time (Feature 3 review, I5). That constraint is
+ * gone: the booking transaction locks the doctor and counts, so a clinic's "patients per slot"
+ * is what the slot engine and the voice agent follow, up to this value.
  */
-export const MAX_PER_SLOT_SUPPORTED = 1;
+export const MAX_PER_SLOT_SUPPORTED = 10;
 
 const minuteOfDay = z
   .number()
@@ -320,7 +318,7 @@ export const bookingPolicySchema = z
     acceptsNewPatients: z.boolean().nullable(),
     /** Gap enforced after every appointment, unless a doctor overrides it. */
     defaultBufferMinutes: z.number().int().min(0).max(120).nullable(),
-    /** Capped at MAX_PER_SLOT_SUPPORTED until overbooking exists. */
+    /** Patients one doctor may see in one slot, up to MAX_PER_SLOT_SUPPORTED (D-026). */
     maxPerSlot: z.number().int().min(1).max(MAX_PER_SLOT_SUPPORTED).nullable(),
     /** What the clinic does about a no-show. Read to the caller, so it is text. */
     noShowPolicy: text(1000),
@@ -445,18 +443,37 @@ export type TelephonyInput = z.infer<typeof telephonySchema>;
 
 // ─── Services and doctors ───────────────────────────────────────────────────────
 
-export const serviceSchema = z.object({
+const serviceFields = z.object({
   name: requiredText(200),
   /** Positive, and a real appointment length rather than a whole day. */
   durationMinutes: z.number().int().min(5, 'must be at least 5 minutes').max(480),
   /** Integer paise. Never a float: money must not be approximated (root CLAUDE.md). */
   priceMinor: z.number().int().min(0).max(100_000_000).nullable(),
   active: z.boolean(),
+  /** Whether it can be booked, at the desk or by the voice agent (D-031). */
+  bookable: z.boolean(),
+  /**
+   * The price is decided at the visit, such as medicines (D-031): no fixed price, and the desk
+   * enters the amount while closing the visit. The API and the database both refuse one that
+   * also carries a fixed price.
+   */
+  priceAtVisit: z.boolean(),
 });
+
+/**
+ * DEFAULTS ON CREATE ONLY. An update is partial, and a default there would quietly set a flag
+ * the request never mentioned, so a rename would make a service bookable again.
+ */
+export const serviceSchema = serviceFields
+  .extend({ bookable: z.boolean().default(true), priceAtVisit: z.boolean().default(false) })
+  .refine((value) => !value.priceAtVisit || value.priceMinor === null, {
+    message: 'a price decided at the visit has no fixed price',
+    path: ['priceMinor'],
+  });
 
 export type ServiceInput = z.infer<typeof serviceSchema>;
 
-export const updateServiceSchema = serviceSchema
+export const updateServiceSchema = serviceFields
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: 'nothing to update' });
 
