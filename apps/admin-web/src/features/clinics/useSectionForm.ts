@@ -22,25 +22,34 @@ import { applyServerErrors } from './useClinics';
  * the form on every refetch, and since saving any section invalidates the whole clinic, a
  * save in one section would wipe half-finished typing in another.
  */
-export const useSectionForm = <TInput extends FieldValues>({
+export const useSectionForm = <TInput extends FieldValues, TForm extends FieldValues = TInput>({
   schema,
   defaultValues,
   save,
   successMessage,
+  toForm,
 }: {
+  /** Parses what the form holds into what is sent. */
   readonly schema: ZodType;
-  readonly defaultValues: DefaultValues<TInput>;
+  readonly defaultValues: DefaultValues<TForm>;
   readonly save: (input: TInput) => Promise<unknown>;
   readonly successMessage: string;
+  /**
+   * For a section whose fields hold something other than what is sent (2026-12-02): a list
+   * edited as lines of text. Turns the saved values back into what the fields hold. Without
+   * it, the form library writes an array into a text box joined with commas, and the next
+   * save reads `hi-IN,en-IN` as one language.
+   */
+  readonly toForm?: (saved: TInput) => TForm;
 }): {
-  readonly form: UseFormReturn<TInput>;
+  readonly form: UseFormReturn<TForm>;
   readonly submit: () => void;
   readonly saving: boolean;
   readonly error: string | undefined;
   readonly success: string | undefined;
 } => {
-  const form = useForm<TInput>({
-    resolver: zodResolver<TInput>(schema),
+  const form = useForm<TForm>({
+    resolver: zodResolver<TForm>(schema),
     defaultValues,
   });
 
@@ -53,11 +62,15 @@ export const useSectionForm = <TInput extends FieldValues>({
     setSuccess(undefined);
     setSaving(true);
 
+    // The resolver hands over the schema's output, which is what is sent, not what the
+    // fields hold. The two types are the same except for a section that passes `toForm`.
+    const parsed = values as unknown as TInput;
+
     try {
-      await save(values);
+      await save(parsed);
       setSuccess(successMessage);
       // The parsed values, so the form shows what was stored rather than what was typed.
-      form.reset(values);
+      form.reset(toForm === undefined ? values : toForm(parsed));
     } catch (caught) {
       setError(
         applyServerErrors(caught, form.setError) ??

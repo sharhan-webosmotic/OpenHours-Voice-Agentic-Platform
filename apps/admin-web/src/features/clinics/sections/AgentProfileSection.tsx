@@ -5,6 +5,7 @@ import {
   type AgentProfileInput,
 } from '@clinicai/shared';
 import type { ClinicDetailView } from '@clinicai/api-client';
+import { z } from 'zod';
 import { SelectField, TextAreaField } from '../../../components/ui/Input';
 import { clinicsApi } from '../../../lib/clinicsApi';
 import { SectionCard } from '../SectionCard';
@@ -25,7 +26,17 @@ import { useSectionForm } from '../useSectionForm';
  * editor would be nicer and is not worth building for a pilot where a clinic names two
  * languages once. The schema validates each line, so a mistyped tag is named rather than
  * silently stored.
+ *
+ * THE FIELDS HOLD TEXT, AND THE LISTS ARE MADE ONLY ON SAVE (2026-12-02). The form used to
+ * hold the arrays themselves. The form library then wrote a saved list into its text box
+ * joined with commas, so `hi-IN` and `en-IN` came back as the one line `hi-IN,en-IN`, and
+ * the next save failed on it as a single language with no message anywhere on the page.
  */
+
+type AgentProfileFormValues = Omit<AgentProfileInput, 'languages' | 'neverPromise'> & {
+  readonly languages: string;
+  readonly neverPromise: string;
+};
 
 const linesToArray = (value: unknown): readonly string[] =>
   typeof value === 'string'
@@ -36,6 +47,25 @@ const linesToArray = (value: unknown): readonly string[] =>
     : [];
 
 const arrayToLines = (value: readonly string[]): string => value.join('\n');
+
+/** The shared schema, after turning each list's lines into the list it is sent as. */
+const agentProfileFormSchema = z.preprocess(
+  (raw) =>
+    typeof raw === 'object' && raw !== null
+      ? {
+          ...raw,
+          languages: linesToArray((raw as Record<string, unknown>)['languages']),
+          neverPromise: linesToArray((raw as Record<string, unknown>)['neverPromise']),
+        }
+      : raw,
+  agentProfileSchema,
+);
+
+const toForm = (saved: AgentProfileInput): AgentProfileFormValues => ({
+  ...saved,
+  languages: arrayToLines(saved.languages),
+  neverPromise: arrayToLines(saved.neverPromise),
+});
 
 export const AgentProfileSection = ({
   clinic,
@@ -51,23 +81,41 @@ export const AgentProfileSection = ({
     clinicsApi.saveAgentProfile,
   );
 
-  const { form, submit, saving, error, success } = useSectionForm<AgentProfileInput>({
-    schema: agentProfileSchema,
+  const { form, submit, saving, error, success } = useSectionForm<
+    AgentProfileInput,
+    AgentProfileFormValues
+  >({
+    schema: agentProfileFormSchema,
     defaultValues: {
       greeting: clinic.agentProfile?.greeting ?? '',
-      languages: clinic.agentProfile?.languages ?? [],
+      languages: arrayToLines(clinic.agentProfile?.languages ?? []),
       tone: clinic.agentProfile?.tone ?? null,
       fullyBookedResponse: clinic.agentProfile?.fullyBookedResponse ?? '',
       escalationRules: clinic.agentProfile?.escalationRules ?? '',
-      neverPromise: clinic.agentProfile?.neverPromise ?? [],
+      neverPromise: arrayToLines(clinic.agentProfile?.neverPromise ?? []),
     } as never,
     save: (input) => save.mutateAsync(input),
     successMessage: 'Agent behaviour saved.',
+    toForm,
   });
 
   const { register, formState } = form;
-  const fieldError = (name: keyof AgentProfileInput): string | undefined =>
-    formState.errors[name]?.message;
+  /**
+   * A list's complaint is about one of its lines, keyed `languages.0` and so on, so it is
+   * looked for under the list's own name too. Missing it is what made a bad line look like a
+   * Save button that did nothing.
+   */
+  const fieldError = (name: keyof AgentProfileFormValues): string | undefined => {
+    const errors = formState.errors as Record<string, { message?: string } | undefined>;
+    const own = errors[name]?.message;
+    if (own !== undefined) {
+      return own;
+    }
+    const line = Object.entries(errors).find(([key]) => key.startsWith(`${name}.`));
+    return line === undefined
+      ? undefined
+      : `Line ${Number(line[0].split('.')[1]) + 1}: ${line[1]?.message ?? 'is not valid'}`;
+  };
 
   return (
     <SectionCard
@@ -97,8 +145,7 @@ export const AgentProfileSection = ({
           rows={3}
           disabled={!canWrite}
           error={fieldError('languages')}
-          defaultValue={arrayToLines(clinic.agentProfile?.languages ?? [])}
-          {...register('languages' as never, { setValueAs: linesToArray })}
+          {...register('languages')}
         />
 
         <SelectField
@@ -140,8 +187,7 @@ export const AgentProfileSection = ({
         rows={4}
         disabled={!canWrite}
         error={fieldError('neverPromise')}
-        defaultValue={arrayToLines(clinic.agentProfile?.neverPromise ?? [])}
-        {...register('neverPromise' as never, { setValueAs: linesToArray })}
+        {...register('neverPromise')}
       />
     </SectionCard>
   );
