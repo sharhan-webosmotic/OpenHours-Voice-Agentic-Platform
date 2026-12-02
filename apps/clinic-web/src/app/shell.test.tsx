@@ -26,7 +26,7 @@ describe('the sidebar', () => {
       .map((link) => link.textContent);
 
     expect(labels).toEqual([
-      'Overview',
+      'Dashboard',
       'Appointments',
       'Patients',
       'AI Call History',

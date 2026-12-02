@@ -146,7 +146,7 @@ describe('the session ending on its own', () => {
     const stub = stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true });
     renderWith(<AppRoutes />, stub, ['/overview']);
 
-    await screen.findByRole('heading', { name: 'Overview' });
+    await screen.findByRole('heading', { name: 'Dashboard' });
 
     // What the client does when a refresh is refused: the user is signed out where they
     // stand and the screen explains itself.
@@ -212,7 +212,7 @@ describe('a signed-in user who navigates back to sign-in', () => {
     const stub = stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true });
     renderWith(<AppRoutes />, stub, ['/sign-in']);
 
-    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 });

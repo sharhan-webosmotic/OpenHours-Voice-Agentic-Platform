@@ -56,7 +56,7 @@ export type NavItem = {
 export const CLINIC_NAV = [
   {
     path: '/overview',
-    label: 'Overview',
+    label: 'Dashboard',
     resource: 'analytics',
     action: 'read',
     icon: 'LayoutDashboard',

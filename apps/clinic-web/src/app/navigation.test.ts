@@ -63,16 +63,16 @@ describe('visibleNavigation agrees with the matrix for every role', () => {
 });
 
 describe('the specific denials that shape the product', () => {
-  it('hides Overview and Reports from STAFF, because analytics is denied', () => {
+  it('hides Dashboard and Reports from STAFF, because analytics is denied', () => {
     const visible = visibleNavigation(CLINIC_NAV, 'STAFF').map((item) => item.label);
 
     /**
      * The case that forced the landing route to be computed. `analytics` is `none` for
-     * STAFF, and both Overview and Reports read it, so a staff member has neither. A
+     * STAFF, and both Dashboard and Reports read it, so a staff member has neither. A
      * hardcoded redirect to /overview would have put every staff member on the no-access
      * page at every sign-in.
      */
-    expect(visible).not.toContain('Overview');
+    expect(visible).not.toContain('Dashboard');
     expect(visible).not.toContain('Reports');
     expect(visible).toContain('Appointments');
   });

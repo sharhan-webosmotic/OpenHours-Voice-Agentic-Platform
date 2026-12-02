@@ -110,7 +110,7 @@ export const OverviewPage = () => {
        * The page's own heading, visually hidden. The design opens on the greeting card with
        * no title above it, and a page still needs a landmark heading named after it.
        */}
-      <h1 className="sr-only">Overview</h1>
+      <h1 className="sr-only">Dashboard</h1>
 
       {/*
        * THE LEFT COLUMN IS A CONTAINER, and the cards inside it lay out by its width rather

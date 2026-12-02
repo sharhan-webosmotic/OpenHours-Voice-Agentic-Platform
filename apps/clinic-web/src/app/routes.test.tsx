@@ -43,7 +43,7 @@ describe('the landing route', () => {
     // The concrete consequence of computing the landing route. A constant /overview here
     // would show every staff member the no-access page at every sign-in.
     expect(await screen.findByRole('heading', { name: 'Appointments' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Overview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument();
   });
 });
 
@@ -133,7 +133,7 @@ describe('an unknown path', () => {
   it('goes to the landing route rather than a blank screen', async () => {
     renderWith(<AppRoutes />, signedIn('CLINIC_OWNER'), ['/not-a-page']);
 
-    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 });
 
