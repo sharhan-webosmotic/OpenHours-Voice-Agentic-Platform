@@ -430,10 +430,10 @@ const PageTitle = ({ items }: { readonly items: readonly NavItem[] }) => {
    * NO HEADING ON THE OVERVIEW. That page opens on its own greeting card and carries its own
    * `h1`, visually hidden; a second one here would give the page two.
    */
-  if (active === undefined || active.path === '/overview') {
+  if (active === undefined || active.path === '/dashboard') {
     return (
       <p className="m-0 flex flex-col leading-tight">
-        <span className="font-bold text-default text-xl tracking-[-0.4px]">Overview</span>
+        <span className="font-bold text-default text-xl tracking-[-0.4px]">Dashboard</span>
         <span className="text-muted text-xs">Everything happening at the clinic today</span>
       </p>
     );

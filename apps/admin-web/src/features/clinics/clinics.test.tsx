@@ -943,3 +943,64 @@ describe('the webhook secret on the clinic page', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('agent behaviour', () => {
+  const stored = () =>
+    detail({
+      agentProfile: {
+        greeting: 'Namaste',
+        languages: ['hi-IN', 'en-IN'],
+        tone: null,
+        fullyBookedResponse: 'Offer the next day.',
+        escalationRules: 'In an emergency, call 108.',
+        neverPromise: ['Medical advice', 'A diagnosis'],
+      },
+    });
+
+  it('shows each saved language and rule on its own line', async () => {
+    get.mockResolvedValue(stored());
+    renderWith(<AppRoutes />, asSuperAdmin(), [`/clinics/${CLINIC_ID}`]);
+
+    expect(await screen.findByLabelText('Languages')).toHaveValue('hi-IN\nen-IN');
+    expect(screen.getByLabelText('What the agent must never say or promise')).toHaveValue(
+      'Medical advice\nA diagnosis',
+    );
+  });
+
+  it('saves after a change, sending the lists as lists', async () => {
+    get.mockResolvedValue(stored());
+    saveAgentProfile.mockResolvedValue(undefined);
+    renderWith(<AppRoutes />, asSuperAdmin(), [`/clinics/${CLINIC_ID}`]);
+
+    const languages = await screen.findByLabelText('Languages');
+    await userEvent.type(languages, '\nta-IN');
+    await userEvent.click(screen.getByRole('button', { name: /Save agent behaviour/i }));
+
+    await waitFor(() => {
+      expect(saveAgentProfile).toHaveBeenCalledWith(
+        CLINIC_ID,
+        expect.objectContaining({
+          languages: ['hi-IN', 'en-IN', 'ta-IN'],
+          neverPromise: ['Medical advice', 'A diagnosis'],
+        }),
+      );
+    });
+
+    // After the save the form is reset to what was stored, and still reads one per line.
+    expect(await screen.findByText('Agent behaviour saved.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Languages')).toHaveValue('hi-IN\nen-IN\nta-IN');
+  });
+
+  it('names a mistyped language rather than doing nothing', async () => {
+    get.mockResolvedValue(stored());
+    renderWith(<AppRoutes />, asSuperAdmin(), [`/clinics/${CLINIC_ID}`]);
+
+    const languages = await screen.findByLabelText('Languages');
+    await userEvent.clear(languages);
+    await userEvent.type(languages, 'hi-IN,en-IN');
+    await userEvent.click(screen.getByRole('button', { name: /Save agent behaviour/i }));
+
+    expect(await screen.findByText(/language tag like en-IN/)).toBeInTheDocument();
+    expect(saveAgentProfile).not.toHaveBeenCalled();
+  });
+});

@@ -123,7 +123,7 @@ refusal is an explanation rather than a screen of failed requests.
 
 Two consequences that look odd until you read the matrix:
 
-- **The landing route is computed, not `/overview`.** `analytics` is denied to STAFF, so
+- **The landing route is computed, not `/dashboard`.** `analytics` is denied to STAFF, so
   Overview and Reports do not exist for a staff member. A fixed redirect would have dropped
   every staff member on the no-access page at every sign-in.
 - **The admin console requires a platform role as well as the matrix cell.** `CLINIC_OWNER`

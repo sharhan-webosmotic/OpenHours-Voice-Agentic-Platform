@@ -40,10 +40,10 @@ describe('the landing route', () => {
   it('does not land STAFF on the overview, which analytics denies them', async () => {
     renderWith(<AppRoutes />, signedIn('STAFF'), ['/']);
 
-    // The concrete consequence of computing the landing route. A constant /overview here
+    // The concrete consequence of computing the landing route. A constant /dashboard here
     // would show every staff member the no-access page at every sign-in.
     expect(await screen.findByRole('heading', { name: 'Appointments' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Overview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument();
   });
 });
 
@@ -111,7 +111,7 @@ describe('a session that is still being restored', () => {
     // The boot refresh has not answered yet. On a cold load there is no access token,
     // because it only ever lived in memory, but the cookie may still be good: showing
     // sign-in here would flash it at everyone who reloads the page and then navigate away.
-    renderWith(<AppRoutes />, signedIn('CLINIC_OWNER'), ['/overview']);
+    renderWith(<AppRoutes />, signedIn('CLINIC_OWNER'), ['/dashboard']);
 
     expect(screen.getByRole('status', { name: 'Restoring your session' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
@@ -133,7 +133,13 @@ describe('an unknown path', () => {
   it('goes to the landing route rather than a blank screen', async () => {
     renderWith(<AppRoutes />, signedIn('CLINIC_OWNER'), ['/not-a-page']);
 
-    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+  });
+
+  it('takes a link saved before the rename, /overview, to the dashboard', async () => {
+    renderWith(<AppRoutes />, signedIn('CLINIC_OWNER'), ['/overview']);
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 });
 

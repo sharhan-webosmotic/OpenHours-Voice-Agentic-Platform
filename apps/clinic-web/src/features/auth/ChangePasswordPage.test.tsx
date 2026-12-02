@@ -102,7 +102,7 @@ describe('who may see this screen', () => {
     renderWith(<AppRoutes />, stub, ['/change-password']);
 
     // Nothing to replace, and the screen sits outside the shell, so it would be a dead end.
-    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 
   it('turns away a signed-out visitor', async () => {
