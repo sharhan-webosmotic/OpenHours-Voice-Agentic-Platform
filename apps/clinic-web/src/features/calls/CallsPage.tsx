@@ -346,6 +346,7 @@ export const CallsPage = () => {
           <Table
             caption="Calls at this clinic, newest first"
             head={['Time & date', 'Caller', 'Call type', 'Outcome', 'Duration', 'Actions']}
+            stacked
           >
             {data.items.map((call) => {
               const at = call.startedAt ?? call.createdAt;
@@ -359,7 +360,7 @@ export const CallsPage = () => {
 
               return (
                 <Row key={call.id}>
-                  <Cell>
+                  <Cell className="max-md:order-3">
                     <span className="flex flex-col gap-0.5">
                       <strong className="font-semibold text-default">
                         {formatDate(at, timeZone)}
@@ -369,7 +370,7 @@ export const CallsPage = () => {
                       </small>
                     </span>
                   </Cell>
-                  <Cell>
+                  <Cell className="max-md:order-1">
                     <span className="flex items-center gap-3">
                       {call.patient === null ? (
                         <span
@@ -398,7 +399,7 @@ export const CallsPage = () => {
                       </span>
                     </span>
                   </Cell>
-                  <Cell>
+                  <Cell className="max-md:order-5">
                     <span
                       className={cn(
                         'inline-flex items-center gap-2',
@@ -409,7 +410,7 @@ export const CallsPage = () => {
                       <span className="text-default">{directionLabel(call.direction)}</span>
                     </span>
                   </Cell>
-                  <Cell>
+                  <Cell className="max-md:order-2 max-md:justify-self-end">
                     {/*
                      * One badge, the thing to act on: how the call ended when it did not end
                      * normally, otherwise what came of it.
@@ -420,10 +421,10 @@ export const CallsPage = () => {
                       <Badge kind={outcomeBadge(call.outcome)}>{outcomeLabel(call.outcome)}</Badge>
                     )}
                   </Cell>
-                  <Cell>
+                  <Cell className="max-md:order-4 max-md:justify-self-end">
                     <span className="tabular-nums">{durationLabel(call.durationSeconds)}</span>
                   </Cell>
-                  <Cell>
+                  <Cell className="max-md:order-6 max-md:justify-self-end">
                     <span className="flex items-center gap-2">
                       {/*
                        * A fixed slot for the play button on every row (2026-12-01), so "Open

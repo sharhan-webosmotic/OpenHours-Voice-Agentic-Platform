@@ -63,6 +63,9 @@ type View = (typeof VIEWS)[number];
 
 const PAGE_SIZE = 25;
 
+const hasRecording = (appointment: AppointmentView): boolean =>
+  appointment.bookingCall?.hasRecording === true;
+
 type ListSort = 'created_desc' | 'start_desc' | 'start_asc';
 
 const SORT_OPTIONS: readonly { readonly value: ListSort; readonly label: string }[] = [
@@ -301,6 +304,7 @@ export const AppointmentsPage = () => {
     },
     { skip: clinicLoading || view !== 'list' },
   );
+  const pageHasRecording = list.data?.items.some(hasRecording) ?? false;
 
   const step = (by: number): void => {
     navigate({
@@ -347,7 +351,7 @@ export const AppointmentsPage = () => {
               onClick={() => {
                 step(-1);
               }}
-              className="grid size-9 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted"
+              className="grid size-9 shrink-0 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted max-md:size-10"
             >
               <ChevronLeft size={16} aria-hidden="true" />
             </button>
@@ -356,7 +360,7 @@ export const AppointmentsPage = () => {
               onClick={() => {
                 navigate({ date: today });
               }}
-              className="h-9 rounded-full bg-surface-muted px-4 font-semibold text-default text-sm hover:bg-border"
+              className="h-9 shrink-0 rounded-full bg-surface-muted px-4 font-semibold text-default text-sm hover:bg-border max-md:h-10"
             >
               Today
             </button>
@@ -366,7 +370,7 @@ export const AppointmentsPage = () => {
               onClick={() => {
                 step(1);
               }}
-              className="grid size-9 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted"
+              className="grid size-9 shrink-0 place-items-center rounded-full border border-border-chrome bg-surface text-default shadow-control hover:border-border-strong hover:bg-surface-muted max-md:size-10"
             >
               <ChevronRight size={16} aria-hidden="true" />
             </button>
@@ -379,7 +383,7 @@ export const AppointmentsPage = () => {
         <div
           role="tablist"
           aria-label="Calendar view"
-          className="flex gap-0.5 rounded-full bg-surface-muted p-1"
+          className="flex gap-0.5 rounded-full bg-surface-muted p-1 max-md:p-0.5"
         >
           {VIEWS.map((option) => (
             <button
@@ -396,7 +400,7 @@ export const AppointmentsPage = () => {
                * tests read the tab roles.
                */
               className={cn(
-                'h-8 rounded-full px-4 font-semibold text-sm capitalize transition-colors',
+                'h-8 rounded-full px-4 font-semibold text-sm capitalize transition-colors max-md:h-10',
                 view === option
                   ? 'bg-ink text-inverse shadow-control'
                   : 'text-muted hover:bg-surface hover:text-default',
@@ -588,13 +592,11 @@ export const AppointmentsPage = () => {
               <Table
                 caption={SORT_CAPTIONS[sort]}
                 head={['When', 'Patient', 'Doctor & service', 'Status', 'Amount', '']}
+                stacked
               >
                 {list.data.items.map((appointment) => {
                   const byAgent = appointment.source === 'VOICE_AGENT';
-                  const recording =
-                    appointment.bookingCall !== undefined &&
-                    appointment.bookingCall !== null &&
-                    appointment.bookingCall.hasRecording;
+                  const recording = hasRecording(appointment);
 
                   return (
                     <Row
@@ -609,7 +611,7 @@ export const AppointmentsPage = () => {
                         byAgent ? 'bg-accent-surface/45 hover:bg-accent-surface/70' : undefined
                       }
                     >
-                      <Cell className="relative">
+                      <Cell className="relative max-md:static max-md:order-3">
                         {byAgent && (
                           <>
                             <span
@@ -622,10 +624,17 @@ export const AppointmentsPage = () => {
                         )}
                         <span className="flex items-center gap-3">
                           {/*
-                           * A fixed slot for the booking call's play button, on every row, so
-                           * the times line up whether or not a row has one.
+                           * A fixed slot for the booking call's play button, on every row of a
+                           * page that has one, so the times line up. A page with no recording
+                           * reserves nothing, or every time would sit behind an empty gap.
                            */}
-                          <span className="flex w-8 shrink-0 justify-center">
+                          <span
+                            className={cn(
+                              'flex w-8 shrink-0 justify-center',
+                              !recording && 'max-md:hidden',
+                              !pageHasRecording && 'hidden',
+                            )}
+                          >
                             {recording && (
                               <button
                                 type="button"
@@ -668,7 +677,7 @@ export const AppointmentsPage = () => {
                           </span>
                         </span>
                       </Cell>
-                      <Cell>
+                      <Cell className="max-md:order-1">
                         <span className="flex items-center gap-3">
                           <Avatar name={appointment.patient.fullName} />
                           <span className="flex min-w-0 flex-col">
@@ -692,7 +701,7 @@ export const AppointmentsPage = () => {
                           </span>
                         </span>
                       </Cell>
-                      <Cell>
+                      <Cell className="max-md:order-5 max-md:col-span-2">
                         <span className="flex min-w-0 flex-col gap-0.5">
                           <span className="truncate font-medium text-default text-sm">
                             {appointment.service?.name ?? 'No service'}
@@ -702,7 +711,7 @@ export const AppointmentsPage = () => {
                           </span>
                         </span>
                       </Cell>
-                      <Cell>
+                      <Cell className="max-md:order-2 max-md:justify-self-end">
                         <Badge kind={statusBadge(appointment.status, appointment.source)}>
                           {statusLabel(appointment.status, appointment.source)}
                         </Badge>
@@ -712,7 +721,7 @@ export const AppointmentsPage = () => {
                        * paid as a small chip with its icon. A dash for a visit not billed yet,
                        * nothing for one still open. Null billing for a role that may not read it.
                        */}
-                      <Cell>
+                      <Cell className="max-md:order-4 max-md:justify-self-end">
                         {appointment.billing !== null ? (
                           <span className="inline-flex items-center gap-2">
                             <strong className="font-bold text-[0.9375rem] text-default tabular-nums">
@@ -726,7 +735,7 @@ export const AppointmentsPage = () => {
                           <span className="text-subtle text-sm">Not billed</span>
                         ) : null}
                       </Cell>
-                      <Cell className="text-right">
+                      <Cell className="text-right max-md:order-6 max-md:col-span-2 max-md:text-left">
                         {canWrite &&
                           (appointment.status === 'SCHEDULED' ||
                             appointment.status === 'CONFIRMED') && (

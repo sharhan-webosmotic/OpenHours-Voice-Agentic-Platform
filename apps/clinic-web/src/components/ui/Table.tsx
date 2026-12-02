@@ -21,16 +21,23 @@ export const Table = ({
   caption,
   head,
   children,
+  stacked = false,
 }: {
   /** Describes the table to a screen reader. Required, deliberately. */
   readonly caption: string;
   readonly head: readonly string[];
   readonly children: ReactNode;
+  readonly stacked?: boolean | undefined;
 }) => (
   <div className="overflow-x-auto rounded-card border border-border-chrome/70 bg-surface shadow-card">
-    <table className="w-full border-collapse text-sm">
+    <table
+      className={cn(
+        'w-full border-collapse text-sm',
+        stacked && 'max-md:block md:max-lg:[&_td]:px-3 md:max-lg:[&_th]:px-3',
+      )}
+    >
       <caption className="sr-only">{caption}</caption>
-      <thead>
+      <thead className={cn(stacked && 'max-md:hidden')}>
         <tr>
           {head.map((heading) => (
             <th
@@ -44,7 +51,14 @@ export const Table = ({
           ))}
         </tr>
       </thead>
-      <tbody>{children}</tbody>
+      <tbody
+        className={cn(
+          stacked &&
+            'max-md:block max-md:[&>tr]:relative max-md:[&>tr]:grid max-md:[&>tr]:grid-cols-[minmax(0,1fr)_auto] max-md:[&>tr]:items-center max-md:[&>tr]:gap-x-3 max-md:[&>tr]:gap-y-2.5 max-md:[&>tr]:px-4 max-md:[&>tr]:py-4 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden',
+        )}
+      >
+        {children}
+      </tbody>
     </table>
   </div>
 );
