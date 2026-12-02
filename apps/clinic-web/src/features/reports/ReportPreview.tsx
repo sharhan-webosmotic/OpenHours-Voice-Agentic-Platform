@@ -67,11 +67,11 @@ export const ReportPreview = ({ report }: { readonly report: ReportDocument }) =
         </p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-border-chrome/70">
-          <table className="w-full min-w-[960px] border-collapse text-xs">
+          <table className="w-full border-collapse text-xs max-md:block md:min-w-[960px]">
             <caption className="sr-only">
               {report.title}, {report.rangeLabel}
             </caption>
-            <thead>
+            <thead className="max-md:hidden">
               <tr>
                 {report.columns.map((column) => (
                   <th
@@ -84,18 +84,22 @@ export const ReportPreview = ({ report }: { readonly report: ReportDocument }) =
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block">
               {report.rows.map((row, index) => (
                 <tr
                   // Rows have no id of their own in a report; the order is the report's.
                   key={index}
                   className={cn(
-                    'border-border-chrome/70 border-b last:border-b-0',
+                    'border-border-chrome/70 border-b last:border-b-0 max-md:block max-md:px-4 max-md:py-3',
                     index % 2 === 1 && 'bg-surface-muted/60',
                   )}
                 >
                   {report.columns.map((column) => (
-                    <td key={column.key} className="px-3 py-2 align-top text-default">
+                    <td
+                      key={column.key}
+                      data-label={column.label}
+                      className="px-3 py-2 align-top text-default max-md:flex max-md:gap-3 max-md:px-0 max-md:py-1 max-md:before:w-28 max-md:before:shrink-0 max-md:before:text-subtle max-md:before:content-[attr(data-label)]"
+                    >
                       <Cell column={column.key} value={row[column.key] ?? ''} />
                     </td>
                   ))}

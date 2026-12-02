@@ -191,6 +191,35 @@ unused variant is a variant nobody maintains.
 | `Logo`       | Mark plus wordmark, accent-driven                                                                                                                                                                                                           |
 | `Spinner`    | `aria-hidden` always: the thing that owns the wait does the announcing                                                                                                                                                                      |
 
+## Responsive layout (clinic dashboard, 2026-12-02)
+
+The dashboard is desktop-first, because reception PCs are the main screen, but every page
+works from a 320px phone up to a 1920px monitor. The breakpoints are Tailwind's defaults.
+
+| Width         | What changes                                                                                       |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| Below 768px   | List tables become cards, controls are at least 40px tall, the report preview is one card per row  |
+| Below 1024px  | The sidebar becomes a drawer opened from a menu button in the header                               |
+| Below 1280px  | The top bar search collapses to a button that opens it over the header                             |
+| 1024px and up | The sidebar can be collapsed to an icon rail. The choice is not stored (D-002 keeps storage empty) |
+| Above 1500px  | Clinic Settings stops growing at 1200px, aligned left, so form fields stay a readable width        |
+
+- **Cards, not sideways scrolling, on phones.** `Table` takes `stacked`, which turns each row
+  into a two-column grid below 768px. A page places its cells with `max-md:order-*`,
+  `max-md:col-span-2` and `max-md:justify-self-end`, and adds a short label (`md:hidden`) only
+  where a value would be ambiguous without its column heading.
+- **Touch targets are 40px below 768px.** Desktop keeps its denser 32px to 36px controls,
+  because a mouse does not need the extra size and the reception screen needs the density.
+- **Shortened labels stay whole for a screen reader.** A label cut down on a phone hides the
+  rest with `max-sm:sr-only`, never `hidden`, so "Add" still announces as "Add Patient".
+- **Wide tables may still scroll inside their own box** where a card would lose meaning. The
+  appointments list does so at 1280px with the sidebar open, by about 80px, which was chosen
+  over icon-only action buttons (2026-12-02).
+- **Check at 320, 375, 768, 1280 and 1920 pixels** before calling a screen done.
+
+The console (`apps/admin-web`) has not had this pass. Its shell and `Table` are separate copies
+(D-009), so the same work has to be repeated there.
+
 ## Accessibility decisions that are not negotiable
 
 - **The focus ring is defined once**, globally, on `:focus-visible` for every focusable
@@ -205,8 +234,8 @@ unused variant is a variant nobody maintains.
 
 - **No dark mode.** Deliberate, and the token structure is ready for it.
 - **The prototype is desktop-only.** Its `body` sets `min-width: 1180px` and its stage
-  `1920px`. The applications do not carry those rules, but they have not been designed for a
-  phone either, and the sidebar is a fixed 240px. A narrow viewport is untested.
+  `1920px`. The clinic dashboard now has its own responsive rules (see Responsive layout). The
+  console does not yet, and a narrow viewport there is untested.
 - **No disabled or hover state was specified for anything but buttons and the accent.** Those
   were derived.
 - **Only seven components exist.** Tables, the calendar, dialogs, toasts, badges and the date
