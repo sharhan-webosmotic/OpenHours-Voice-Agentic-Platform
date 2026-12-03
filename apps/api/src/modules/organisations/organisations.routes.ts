@@ -4,7 +4,6 @@ import type {
   BookingPolicyInput,
   ClinicFaqsInput,
   ClinicHoursInput,
-  ClinicProfileInput,
   CreateClinicOwnerInput,
   CreateOrganisationInput,
   DoctorInput,
@@ -12,6 +11,7 @@ import type {
   SarvamMappingInput,
   ServiceInput,
   TelephonyInput,
+  UpdateClinicProfileInput,
   UpdateOrganisationInput,
 } from '@clinicai/shared';
 import { registerRoute } from '../../common/route-registry.js';
@@ -135,7 +135,7 @@ registerRoute({
   path: `${BASE}/:organisationId/profile`,
   summary: 'Replace identity, contact details, address and map link',
   params: schemas.organisationParamsSchema,
-  body: schemas.clinicProfileSchema,
+  body: schemas.updateClinicProfileSchema,
   permission: 'clinic_settings:write',
   phiSensitive: false,
   auditAction: 'clinic_settings.profile.updated',
@@ -379,9 +379,9 @@ export const organisationsRouter = (): Router => {
   router.put(
     '/:organisationId/profile',
     ...AUTHENTICATED,
-    validate({ params: schemas.organisationParamsSchema, body: schemas.clinicProfileSchema }),
+    validate({ params: schemas.organisationParamsSchema, body: schemas.updateClinicProfileSchema }),
     async (req: Request, res: Response) => {
-      const { body } = validatedData<OrganisationParams, unknown, ClinicProfileInput>(req);
+      const { body } = validatedData<OrganisationParams, unknown, UpdateClinicProfileInput>(req);
       await service.updateClinicProfile(currentPrincipal(), organisationId(req), body);
 
       res.status(204).end();

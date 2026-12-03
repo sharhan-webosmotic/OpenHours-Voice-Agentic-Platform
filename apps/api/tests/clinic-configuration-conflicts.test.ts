@@ -101,6 +101,27 @@ describe('duplicate names', () => {
     expect((await detail(other)).organisation.name).not.toBe(taken.toUpperCase());
   });
 
+  it('rejects a duplicate name from Clinic profile and leaves the public number unchanged', async () => {
+    const taken = `Taken Profile Name ${uniqueSuffix()}`;
+    await createClinic(taken);
+    const currentName = `Current Profile Name ${uniqueSuffix()}`;
+    const currentNumber = uniquePhone();
+    const other = await createClinic(currentName, currentNumber);
+
+    const response = await send('put', `/${other}/profile`, {
+      ...PROFILE_BODY,
+      name: taken.toUpperCase(),
+      contactPhone: uniquePhone(),
+    });
+
+    expect(response.status).toBe(409);
+    expect(problemBody(response).detail).toMatch(/with that name already exists/);
+    expect((await detail(other)).organisation).toMatchObject({
+      name: currentName,
+      clinicPhone: currentNumber,
+    });
+  });
+
   it('answers 409, not 500, when a service is renamed to a sibling’s name', async () => {
     const organisationId = await createClinic(`Service Clash ${uniqueSuffix()}`);
     const service = { durationMinutes: 30, priceMinor: 50_000, active: true };

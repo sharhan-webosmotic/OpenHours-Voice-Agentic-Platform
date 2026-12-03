@@ -6,7 +6,6 @@ import {
   type BookingPolicyInput,
   type ClinicFaqsInput,
   type ClinicHoursInput,
-  type ClinicProfileInput,
   type ClinicReadiness,
   type CreateOrganisationInput,
   type DoctorInput,
@@ -14,6 +13,7 @@ import {
   type SarvamMappingInput,
   type ServiceInput,
   type TelephonyInput,
+  type UpdateClinicProfileInput,
   type UpdateOrganisationInput,
   type VoiceAgentStatus,
   type Weekday,
@@ -38,8 +38,8 @@ import * as repository from './organisations.repository.js';
  *
  * Four cells, not one, because the sections are genuinely different kinds of thing:
  *
- *   organisations           the clinic's existence, name, timezone and status
- *   clinic_settings         profile, hours, booking policy, agent behaviour, FAQs, consent
+ *   organisations           clinic creation and platform edits to name, timezone and status
+ *   clinic_settings         profile (including name), hours, booking policy, agent behaviour, FAQs, consent
  *   doctors_services_hours  services and doctors
  *   phone_voice_mapping     the Sarvam mapping
  *
@@ -443,14 +443,28 @@ const writeSection = async <T>(
 export const updateClinicProfile = async (
   principal: Principal,
   organisationId: string,
-  input: ClinicProfileInput,
+  input: UpdateClinicProfileInput,
 ): Promise<void> => {
+  const { name, ...profile } = input;
+
   await writeSection(principal, organisationId, {
     resource: 'clinic_settings',
     auditAction: 'clinic_settings.profile.updated',
     changedFields: Object.keys(input),
     apply: async (db) => {
-      await repository.updateClinicProfile(db, organisationId, input);
+      if (name !== undefined) {
+        try {
+          await repository.updateOrganisation(db, organisationId, { name });
+        } catch (error) {
+          const target = repository.uniqueViolationTarget(error);
+          if (target !== undefined) {
+            throw duplicateClinicName(target);
+          }
+          throw error;
+        }
+      }
+
+      await repository.updateClinicProfile(db, organisationId, profile);
 
       /**
        * The contact number is also the clinic's public line.
@@ -459,12 +473,12 @@ export const updateClinicProfile = async (
        * stored as the clinic's line being different values is the kind of divergence
        * nobody notices until a call is forwarded to the wrong place.
        */
-      if (input.contactPhone !== null) {
+      if (profile.contactPhone !== null) {
         const agentPhone = await repository.findAgentNumber(db, organisationId);
-        if (agentPhone === input.contactPhone) {
+        if (agentPhone === profile.contactPhone) {
           throw sameNumberForAgentAndClinic();
         }
-        await repository.setClinicLine(db, organisationId, input.contactPhone);
+        await repository.setClinicLine(db, organisationId, profile.contactPhone);
       }
     },
   });

@@ -2,9 +2,9 @@ import type { ClinicDetailView } from '@clinicai/api-client';
 import type {
   BookingPolicyInput,
   ClinicHoursInput,
-  ClinicProfileInput,
   DoctorInput,
   ServiceInput,
+  UpdateClinicProfileInput,
 } from '@clinicai/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../app/AuthProvider';
@@ -49,14 +49,15 @@ const clinicEndpoints = api.injectEndpoints({
 
     updateProfile: build.mutation<
       void,
-      { readonly organisationId: string; readonly input: ClinicProfileInput }
+      { readonly organisationId: string; readonly input: UpdateClinicProfileInput }
     >({
       query: ({ organisationId, input }) => ({
         path: `/api/v1/organisations/${organisationId}/profile`,
         method: 'PUT',
         body: input,
       }),
-      invalidatesTags: (_r, _e, { organisationId }) => [{ type: 'Clinic', id: organisationId }],
+      invalidatesTags: (_result, error, { organisationId }) =>
+        error === undefined ? [{ type: 'Clinic', id: organisationId }] : [],
     }),
 
     replaceHours: build.mutation<

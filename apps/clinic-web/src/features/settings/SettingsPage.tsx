@@ -5,7 +5,7 @@ import {
   MAX_PER_SLOT_SUPPORTED,
   bookingPolicySchema,
   clinicHoursSchema,
-  clinicProfileSchema,
+  updateClinicProfileSchema,
   type BookingPolicyInput,
   type ClinicProfileInput,
 } from '@clinicai/shared';
@@ -38,10 +38,8 @@ import { WeeklyHoursEditor, type WeekHours } from './WeeklyHoursEditor';
  *    The API replaces sections one at a time, so a single button would fire four requests and
  *    then have to explain a partial failure: profile saved, booking policy refused, two
  *    unknown. A per-section button says exactly what was saved.
- * 2. THE CLINIC NAME AND PUBLIC NUMBER ARE READ-ONLY HERE. They live on the organisation,
- *    which the matrix lets a clinic owner READ and not write; a platform administrator
- *    changes them in the admin console. Showing them as editable and having the server refuse
- *    the save would be the product offering a door that is locked.
+ * 2. THE CLINIC NAME AND MOBILE NUMBER SAVE WITH THE PROFILE. The number is both the
+ *    profile contact number and the public clinic line.
  * 3. OPENING HOURS ARE EDITED HERE, a day at a time, and nowhere else. The prototype has an
  *    editor on two screens; two editors for one record is two things to keep in step, so the
  *    one on Doctors and Staff now points here.
@@ -149,6 +147,7 @@ export const SettingsPage = () => {
   const section: SectionId = isSection(requested) ? requested : 'profile';
 
   const [profile, setProfile] = useState<ClinicProfileInput | undefined>(undefined);
+  const [clinicName, setClinicName] = useState<string | undefined>(undefined);
   const [policy, setPolicy] = useState<BookingPolicyInput | undefined>(undefined);
   const toast = useToast();
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -164,11 +163,11 @@ export const SettingsPage = () => {
       return;
     }
 
-    setProfile(
-      clinic.profile ?? {
+    setClinicName(undefined);
+    setProfile({
+      ...(clinic.profile ?? {
         legalName: null,
         contactEmail: null,
-        contactPhone: null,
         website: null,
         addressLine1: null,
         addressLine2: null,
@@ -177,8 +176,9 @@ export const SettingsPage = () => {
         postalCode: null,
         country: null,
         mapUrl: null,
-      },
-    );
+      }),
+      contactPhone: clinic.organisation.clinicPhone ?? clinic.profile?.contactPhone ?? null,
+    });
     setPolicy(
       clinic.bookingPolicy ?? {
         slotGranularityMinutes: null,
@@ -218,6 +218,11 @@ export const SettingsPage = () => {
   }
 
   const organisationId = clinic.organisation.id;
+  const editedName = clinicName?.trim();
+  const profileInput = {
+    ...profile,
+    ...(editedName === clinic.organisation.name ? {} : { name: editedName }),
+  };
 
   const save = async (
     section: string,
@@ -299,9 +304,18 @@ export const SettingsPage = () => {
                   onClick={() => {
                     void save(
                       'Clinic profile',
-                      () => updateProfile({ organisationId, input: profile }).unwrap(),
+                      () => updateProfile({ organisationId, input: profileInput }).unwrap(),
                       () => {
-                        const parsed = clinicProfileSchema.safeParse(profile);
+                        if (
+                          clinic.organisation.clinicPhone !== null &&
+                          !profile.contactPhone?.trim()
+                        ) {
+                          return { ok: false, message: 'Enter a mobile number for the clinic.' };
+                        }
+                        if (editedName === '') {
+                          return { ok: false, message: 'Enter a clinic name.' };
+                        }
+                        const parsed = updateClinicProfileSchema.safeParse(profileInput);
                         return parsed.success
                           ? { ok: true }
                           : {
@@ -322,17 +336,22 @@ export const SettingsPage = () => {
             <FieldGroup title="Identity">
               <Field
                 label="Clinic name"
-                hint="Changed by a platform administrator, not here."
-                value={clinic.organisation.name}
-                readOnly
-                disabled
+                value={clinicName ?? clinic.organisation.name}
+                disabled={!canWrite || savingProfile.isLoading}
+                maxLength={200}
+                onChange={(event) => {
+                  setClinicName(event.target.value);
+                }}
               />
               <Field
-                label="Public phone number"
-                hint="The number patients call. Also changed in the admin console."
-                value={clinic.organisation.clinicPhone ?? 'Not recorded'}
-                readOnly
-                disabled
+                label="Mobile number"
+                type="tel"
+                hint="The clinic number shared with patients."
+                value={profile.contactPhone ?? ''}
+                disabled={!canWrite || savingProfile.isLoading}
+                onChange={(event) => {
+                  setProfile({ ...profile, contactPhone: event.target.value });
+                }}
               />
               <Field
                 label="Legal name"
@@ -352,14 +371,6 @@ export const SettingsPage = () => {
                 disabled={!canWrite}
                 onChange={(event) => {
                   setProfile({ ...profile, contactEmail: event.target.value });
-                }}
-              />
-              <Field
-                label="Contact phone"
-                value={profile.contactPhone ?? ''}
-                disabled={!canWrite}
-                onChange={(event) => {
-                  setProfile({ ...profile, contactPhone: event.target.value });
                 }}
               />
               <Field

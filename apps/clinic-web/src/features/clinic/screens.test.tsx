@@ -92,9 +92,9 @@ describe('services', () => {
     await userEvent.type(screen.getByLabelText('Service name'), 'Dressing');
     await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
 
-    expect(
-      await toasts().findByText('A service with that name already exists.'),
-    ).toHaveTextContent(/^Error:/);
+    expect(await toasts().findByText('A service with that name already exists.')).toHaveTextContent(
+      /^Error:/,
+    );
     expect(screen.getByLabelText('Service name')).toHaveValue('Dressing');
   });
 
@@ -228,15 +228,40 @@ describe('doctors and staff', () => {
 });
 
 describe('clinic settings', () => {
-  it('shows the clinic name as read-only, because a clinic owner may not change it', async () => {
-    renderWith(<SettingsPage />, signedIn());
+  it('saves the clinic name and mobile number together from Clinic profile', async () => {
+    const path = `/api/v1/organisations/${ORGANISATION_ID}/profile`;
+    const stub = signedIn({ ...baseRoutes, [`PUT ${path}`]: { status: 204 } });
+    renderWith(<SettingsPage />, stub);
 
     const name = await screen.findByLabelText('Clinic name');
-
-    // The matrix gives a clinic owner `read` on organisations and not `write`. An editable
-    // field here would be a door the server refuses to open.
+    const mobile = screen.getByLabelText('Mobile number');
     expect(name).toHaveValue('Test Clinic One');
-    expect(name).toBeDisabled();
+    expect(mobile).toHaveValue(clinic.organisation.clinicPhone);
+
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Renamed Clinic');
+    await userEvent.clear(mobile);
+    await userEvent.type(mobile, '098765 43211');
+    await userEvent.click(screen.getByRole('button', { name: 'Save clinic profile' }));
+
+    expect(await toasts().findByText('Clinic profile saved')).toBeInTheDocument();
+    expect(stub.calls.requests.find((request) => request.method === 'PUT')).toMatchObject({
+      path,
+      body: { name: 'Renamed Clinic', contactPhone: '098765 43211' },
+    });
+  });
+
+  it('keeps clinic identity read-only for a clinic manager', async () => {
+    const stub = stubClient({
+      user: user('CLINIC_MANAGER'),
+      bootSucceeds: true,
+      routes: baseRoutes,
+    });
+    renderWith(<SettingsPage />, stub);
+
+    expect(await screen.findByLabelText('Clinic name')).toBeDisabled();
+    expect(screen.getByLabelText('Mobile number')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save clinic profile' })).not.toBeInTheDocument();
   });
 
   it('saves one section at a time, naming what was saved', async () => {
@@ -468,13 +493,11 @@ describe('clinic settings', () => {
     );
 
     await userEvent.click(await screen.findByRole('button', { name: /Booking preferences/ }));
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Save booking preferences' }),
-    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Save booking preferences' }));
 
-    expect(
-      await toasts().findByText('The booking policy could not be applied.'),
-    ).toHaveTextContent(/^Error:/);
+    expect(await toasts().findByText('The booking policy could not be applied.')).toHaveTextContent(
+      /^Error:/,
+    );
   });
 
   it('opens on the section the address names', async () => {

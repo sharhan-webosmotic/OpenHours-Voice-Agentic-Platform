@@ -175,6 +175,7 @@ export {
   serviceSchema,
   telephonySchema,
   timezoneSchema,
+  updateClinicProfileSchema,
   updateDoctorSchema,
   updateOrganisationSchema,
   updateServiceSchema,
@@ -195,6 +196,7 @@ export {
   type CreateClinicOwnerInput,
   type ServiceInput,
   type TelephonyInput,
+  type UpdateClinicProfileInput,
   type UpdateOrganisationInput,
   type Weekday,
 } from './clinic.js';

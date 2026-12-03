@@ -202,6 +202,13 @@ export const clinicProfileSchema = z.object({
 
 export type ClinicProfileInput = z.infer<typeof clinicProfileSchema>;
 
+// The display name belongs to the organisation, so it appears only in the write body.
+export const updateClinicProfileSchema = clinicProfileSchema.extend({
+  name: createOrganisationSchema.shape.name.optional(),
+});
+
+export type UpdateClinicProfileInput = z.infer<typeof updateClinicProfileSchema>;
+
 // ─── Opening hours, with breaks and a weekly off ────────────────────────────────
 
 export const hoursSegmentSchema = z

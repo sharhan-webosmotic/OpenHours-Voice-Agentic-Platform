@@ -301,12 +301,13 @@ describe('tenancy', () => {
     const response = await request(app)
       .put(`/api/v1/organisations/${clinicB.organisationId}/profile`)
       .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ ...PROFILE_BODY, city: 'Written By The Wrong Clinic' });
+      .send({ ...PROFILE_BODY, name: 'Written By The Wrong Clinic', contactPhone: uniquePhone() });
 
     expect(response.status).toBe(404);
 
     const after = await detailOf(clinicB.organisationId);
-    expect(after.profile?.city).toBe(before.profile?.city);
+    expect(after.organisation).toEqual(before.organisation);
+    expect(after.profile).toEqual(before.profile);
   });
 
   it('answers a cross-tenant service update with 404', async () => {
@@ -462,6 +463,20 @@ describe('opening hours', () => {
 });
 
 describe('data quality on the other sections', () => {
+  it('lets a clinic owner update the clinic name and public phone in one profile save', async () => {
+    const name = `Renamed Clinic ${uniqueSuffix()}`;
+    const mobileNumber = uniquePhone();
+    const response = await request(app)
+      .put(`/api/v1/organisations/${clinicA.organisationId}/profile`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ ...PROFILE_BODY, name: ` ${name} `, contactPhone: `0${mobileNumber.slice(3)}` });
+
+    expect(response.status).toBe(204);
+    const detail = await detailOf(clinicA.organisationId);
+    expect(detail.organisation).toMatchObject({ name, clinicPhone: mobileNumber });
+    expect(detail.profile?.contactPhone).toBe(mobileNumber);
+  });
+
   it('normalises every phone number it stores', async () => {
     expect(
       (
