@@ -101,13 +101,13 @@ export const buildPatients = (
 // ─── Appointments ───────────────────────────────────────────────────────────────
 
 /**
- * Read left to right as when, who, with whom, the outcome, then the money. The appointment's
- * own day and time say "Appointment" so they are not mistaken for when it was booked, which
- * sits beside them. No prescription column: the clinic asked for it out of the report.
+ * Read left to right as when, who, with whom, the outcome, then the money: the appointment's
+ * day and time, then when it was booked beside them. No prescription column: the clinic asked
+ * for it out of the report.
  */
 const APPOINTMENT_COLUMNS: readonly ReportColumn[] = [
-  { key: 'date', label: 'Appointment date', width: 1.4 },
-  { key: 'time', label: 'Appointment time', width: 1.5 },
+  { key: 'date', label: 'Date', width: 1.3 },
+  { key: 'time', label: 'Time', width: 1 },
   { key: 'bookedOn', label: 'Booked on', width: 2.1 },
   { key: 'patient', label: 'Patient', width: 1.8 },
   { key: 'phone', label: 'Phone', width: 1.5 },
@@ -118,7 +118,7 @@ const APPOINTMENT_COLUMNS: readonly ReportColumn[] = [
   { key: 'bookedBy', label: 'Booked by', width: 1.3 },
   { key: 'amount', label: 'Amount', width: 1.1 },
   { key: 'paidBy', label: 'Paid by', width: 0.9 },
-  { key: 'notes', label: 'Rescheduled / cancelled', width: 2.1 },
+  { key: 'notes', label: 'Rescheduled / cancelled', width: 2.4 },
 ];
 
 export const FIRST_VISIT = 'First visit';

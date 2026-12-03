@@ -181,12 +181,12 @@ describe('building the reports', () => {
     expect(built.summary).toContainEqual({ label: 'Follow-ups', value: '1' });
   });
 
-  it('puts when the appointment is and when it was booked first, with no prescription column', () => {
+  it('puts the appointment’s date and time and when it was booked first, with no prescription column', () => {
     const built = buildAppointments([], new Map(), ZONE);
 
     expect(built.columns.map((column) => column.label)).toEqual([
-      'Appointment date',
-      'Appointment time',
+      'Date',
+      'Time',
       'Booked on',
       'Patient',
       'Phone',
