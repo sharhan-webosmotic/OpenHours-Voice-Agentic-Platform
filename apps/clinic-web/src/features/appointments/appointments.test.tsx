@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link } from 'react-router';
-import { chooseOption, renderWith, stubClient, user } from '../../test-support/harness';
+import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import {
   APPOINTMENT_ID,
   agenda,
@@ -17,6 +17,7 @@ import {
 } from '../../test-support/fixtures';
 import { AppointmentDetail } from './AppointmentDetail';
 import { AppointmentsPage } from './AppointmentsPage';
+import { RescheduleForm } from './RescheduleForm';
 import { RowOutcome, VisitOutcome } from './VisitOutcome';
 
 /**
@@ -210,6 +211,7 @@ describe('the appointment detail drawer', () => {
       const sent = stub.calls.requests.find((request) => request.path.includes('/cancel'));
       expect(sent?.body).toEqual({ reason: 'Patient called to cancel.' });
     });
+    expect(await toasts().findByText('Appointment cancelled')).toBeInTheDocument();
   });
 
   it('stays open and explains when the server refuses', async () => {
@@ -234,10 +236,10 @@ describe('the appointment detail drawer', () => {
 
     // Closing on failure would leave the user with no idea what happened to their click.
     expect(
-      await screen.findByText(
+      await toasts().findByText(
         'That appointment was changed by someone else. Reload and try again.',
       ),
-    ).toBeInTheDocument();
+    ).toHaveTextContent(/^Error:/);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
@@ -423,6 +425,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
       const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
       expect(sent?.body).toEqual({ status: 'CONFIRMED' });
     });
+    expect(await toasts().findByText('Appointment confirmed')).toBeInTheDocument();
   });
 
   it('offers no Confirm to a booking already confirmed', async () => {
@@ -452,6 +455,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
       const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
       expect(sent?.body).toEqual({ status: 'NO_SHOW' });
     });
+    expect(await toasts().findByText('Appointment marked as not visited')).toBeInTheDocument();
   });
 
   it('records the visit with its prescription and follow-up, then opens the follow-up booking', async () => {
@@ -495,6 +499,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
     expect(uploaded?.body).toBe(photo);
     // D-024: never the plain status route.
     expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
+    expect(await toasts().findByText('Visit closed')).toBeInTheDocument();
 
     // A follow-up date is a booking to make: the sheet opens on that day.
     expect(await screen.findByText('FOLLOW-UP APPOINTMENT')).toBeInTheDocument();
@@ -729,6 +734,7 @@ describe('the booking sheet', () => {
         startAt: '2026-11-16T03:30:00.000Z',
       });
     });
+    expect(await toasts().findByText('Appointment booked')).toBeInTheDocument();
   });
 
   it('offers only active services', async () => {
@@ -781,10 +787,10 @@ describe('the booking sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     expect(
-      await screen.findByText(
+      await toasts().findByText(
         'That time was just taken by another booking. Please choose another.',
       ),
-    ).toBeInTheDocument();
+    ).toHaveTextContent(/^Error:/);
     expect(await screen.findByRole('button', { name: '9:30 am' })).toBeInTheDocument();
     await waitFor(() => {
       expect(
@@ -1415,6 +1421,7 @@ describe('the visit bill (D-031)', () => {
         reason: 'Paid by card, not UPI',
       });
     });
+    expect(await toasts().findByText('Charges saved')).toBeInTheDocument();
   });
 
   it('opens the patient’s profile from the top of the drawer', async () => {
@@ -1563,5 +1570,59 @@ describe('the charges history (D-033)', () => {
 
     expect(dialog).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit charges' })).toBeNull();
+  });
+});
+
+describe('rescheduling', () => {
+  const moveTo930 = async (route: { readonly status: number; readonly body?: unknown }) => {
+    const moved = vi.fn();
+    renderWith(
+      <RescheduleForm
+        appointment={appointment}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onMoved={moved}
+      />,
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/reschedule`]: route,
+      }),
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '9:30 am' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move appointment' }));
+    return moved;
+  };
+
+  it('says the appointment was rescheduled, without naming the patient (2026-12-03)', async () => {
+    const moved = await moveTo930({
+      status: 201,
+      body: { appointmentId: APPOINTMENT_ID, replayed: false },
+    });
+
+    const toast = await toasts().findByText('Appointment rescheduled');
+    expect(toast).toHaveTextContent(/^Done:/);
+    expect(toast).not.toHaveTextContent('Test Patient One');
+    expect(moved).toHaveBeenCalledWith(APPOINTMENT_ID);
+  });
+
+  it('shows the server’s reason in an error toast and stays open when it is refused', async () => {
+    const moved = await moveTo930({
+      status: 409,
+      body: {
+        type: 'about:blank',
+        title: 'Conflict',
+        status: 409,
+        detail: 'That time was just taken by another booking. Please choose another.',
+      },
+    });
+
+    expect(
+      await toasts().findByText(
+        'That time was just taken by another booking. Please choose another.',
+      ),
+    ).toHaveTextContent(/^Error:/);
+    expect(screen.getByRole('dialog', { name: 'Reschedule appointment' })).toBeInTheDocument();
+    expect(moved).not.toHaveBeenCalled();
   });
 });
