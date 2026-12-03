@@ -161,10 +161,18 @@ describe('where it goes next', () => {
     // must survive the trip through sign-in, or they land on the list instead.
     renderWith(<AppRoutes />, stub, [`/appointments?open=${APPOINTMENT_ID}`]);
 
+    // Signed out, the link shows the sign-in form and nothing of the appointment: it is not
+    // even asked for until they have signed in.
     await screen.findByRole('button', { name: 'Sign in' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Test Patient One')).toBeNull();
+    const appointmentRead = `/api/v1/appointments/${APPOINTMENT_ID}`;
+    expect(stub.calls.requests.some((request) => request.path === appointmentRead)).toBe(false);
+
     await signIn('owner@clinic.example', 'password');
 
     expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.path === appointmentRead)).toBe(true);
   });
 
   it('sends a user with a temporary password to the change screen, not to the dashboard', async () => {
