@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReportDocument } from '@clinicai/api-client';
 import { renderWith, stubClient, user, type StubRoutes } from '../../test-support/harness';
-import { baseRoutes } from '../../test-support/fixtures';
+import { APPOINTMENT_ID, baseRoutes } from '../../test-support/fixtures';
 import { ReportsPage } from './ReportsPage';
 
 /**
@@ -439,5 +439,90 @@ describe('the reports page', () => {
 
     expect(await screen.findByText('You do not have permission.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+/**
+ * The appointments report's last column opens each row's appointment over the report, by
+ * its id: the same drawer the patient timeline opens.
+ */
+describe('opening an appointment from the report', () => {
+  const OTHER_ID = '0199ff00-0000-7000-8000-000000010999';
+  const linked: ReportDocument = {
+    ...document_,
+    columns: [
+      { key: 'date', label: 'Date', width: 1 },
+      { key: 'time', label: 'Time', width: 1 },
+      { key: 'patient', label: 'Patient', width: 2 },
+      { key: 'open', label: 'Open', width: 0.7 },
+    ],
+    rows: [
+      { date: '02 Nov 2026', time: '9:00 am', patient: 'Test Patient One', open: 'View' },
+      { date: '16 Nov 2026', time: '10:30 am', patient: 'Test Patient One', open: 'View' },
+    ],
+    rowIds: [APPOINTMENT_ID, OTHER_ID],
+  };
+  const at = '/reports?type=appointments&from=2026-11-01&to=2026-11-30';
+
+  it('opens the row’s appointment over the report, and closing it leaves the report as it was', async () => {
+    const stub = signedIn({ 'GET /api/v1/reports/appointments': { body: linked } });
+    renderWith(<ReportsPage />, stub, [at]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    // Named by the day and time, never the patient.
+    await userEvent.click(
+      within(preview).getByRole('button', { name: 'View appointment, 02 Nov 2026 9:00 am' }),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Test Patient One' });
+    expect(
+      stub.calls.requests.some(
+        (request) => request.path === `/api/v1/appointments/${APPOINTMENT_ID}`,
+      ),
+    ).toBe(true);
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole('article', { name: 'Appointments report preview' }),
+    ).toBeInTheDocument();
+    // The report was not asked for again: closing the drawer is not a new report.
+    expect(
+      stub.calls.requests.filter((request) => request.path.startsWith('/api/v1/reports/')),
+    ).toHaveLength(1);
+  });
+
+  it('opens the row it is on, on a later page too', async () => {
+    const rows = Array.from({ length: 30 }, (_, index) => ({
+      date: '02 Nov 2026',
+      time: `${String(index + 1)}:00`,
+      patient: `Test Patient ${String(index + 1)}`,
+      open: 'View',
+    }));
+    const ids = rows.map((_, index) => (index === 26 ? APPOINTMENT_ID : `other-${String(index)}`));
+    const stub = signedIn({
+      'GET /api/v1/reports/appointments': {
+        body: { ...linked, rows, rowIds: ids, rowCount: rows.length },
+      },
+    });
+    renderWith(<ReportsPage />, stub, [at]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(within(preview).getByRole('button', { name: 'Next' }));
+    // The 27th row is the second on page two.
+    await userEvent.click(
+      within(preview).getByRole('button', { name: 'View appointment, 02 Nov 2026 27:00' }),
+    );
+
+    expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
+  });
+
+  it('offers no way in on a report without appointment ids', async () => {
+    renderWith(<ReportsPage />, signedIn(), [at]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    expect(within(preview).queryByRole('button', { name: /View appointment/ })).toBeNull();
   });
 });

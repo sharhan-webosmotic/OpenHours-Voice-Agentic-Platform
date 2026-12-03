@@ -241,6 +241,7 @@ export const ReportsPage = () => {
             // A new report, or a fresh copy of it, starts again at its first page.
             key={`${report.data.type}:${report.data.from}:${report.data.to}:${report.data.generatedAt}`}
             report={report.data}
+            timeZone={timeZone}
           />
         ))}
     </div>
