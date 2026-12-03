@@ -116,6 +116,8 @@ model Organisation {
   prescriptionItems   PrescriptionItem[]
   patientReports      PatientReport[]
   visitCharges        VisitCharge[]
+  chargeRevisions     VisitChargeRevision[]
+  chargeRevisionLines VisitChargeRevisionLine[]
   followUps           FollowUp[]
   outboundCalls       OutboundCall[]
   forwardingSchedules ForwardingSchedule[]
@@ -152,7 +154,7 @@ model User {
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organisation      Organisation?    @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  organisation      Organisation?         @relation(fields: [organisationId], references: [id], onDelete: Restrict)
   refreshTokens     RefreshToken[]
   pairingCodes      PairingCode[]
   notifications     Notification[]
@@ -160,6 +162,7 @@ model User {
   assignedFollowUps FollowUp[]
   uploadedReports   PatientReport[]
   addedVisitCharges VisitCharge[]
+  chargeRevisions   VisitChargeRevision[]
   supportSessions   SupportSession[]
 
   @@index([organisationId, status])
@@ -606,10 +609,11 @@ model Service {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organisation Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  doctors      DoctorService[]
-  appointments Appointment[]
-  visitCharges VisitCharge[]
+  organisation  Organisation              @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  doctors       DoctorService[]
+  appointments  Appointment[]
+  visitCharges  VisitCharge[]
+  revisionLines VisitChargeRevisionLine[]
 
   @@unique([organisationId, name])
   @@index([organisationId, active, deletedAt])
@@ -706,16 +710,17 @@ model Appointment {
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organisation    Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  patient         Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor          Doctor         @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  service         Service?       @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-  rescheduledFrom Appointment?   @relation("AppointmentReschedule", fields: [rescheduledFromId], references: [id], onDelete: SetNull)
-  rescheduledTo   Appointment?   @relation("AppointmentReschedule")
+  organisation    Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  patient         Patient               @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor          Doctor                @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  service         Service?              @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  rescheduledFrom Appointment?          @relation("AppointmentReschedule", fields: [rescheduledFromId], references: [id], onDelete: SetNull)
+  rescheduledTo   Appointment?          @relation("AppointmentReschedule")
   calls           Call[]
   prescriptions   Prescription[]
   followUps       FollowUp[]
   visitCharges    VisitCharge[]
+  chargeRevisions VisitChargeRevision[]
 
   @@unique([organisationId, idempotencyKey])
   @@index([organisationId, startAt])
@@ -911,6 +916,60 @@ model VisitCharge {
 
   @@index([organisationId, appointmentId])
   @@map("visit_charges")
+}
+
+/// One correction of a closed visit's charges (D-033): the bill before and after, who saved
+/// it, when, and why. Append-only: nothing in the application updates or deletes one.
+model VisitChargeRevision {
+  id                String       @id @db.Uuid
+  organisationId    String       @map("organisation_id") @db.Uuid
+  appointmentId     String       @map("appointment_id") @db.Uuid
+  /// Who saved it. Null only if that login is later removed.
+  changedByUserId   String?      @map("changed_by_user_id") @db.Uuid
+  /// Free text the desk typed, so it may name a patient: never logged, never audited.
+  reason            String?
+  beforePaymentMode PaymentMode? @map("before_payment_mode")
+  afterPaymentMode  PaymentMode? @map("after_payment_mode")
+  /// Integer paise, the sum of the side's lines.
+  beforeTotalMinor  Int          @map("before_total_minor")
+  afterTotalMinor   Int          @map("after_total_minor")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organisation Organisation              @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  appointment  Appointment               @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  changedBy    User?                     @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+  lines        VisitChargeRevisionLine[]
+
+  @@index([organisationId, appointmentId, createdAt])
+  @@map("visit_charge_revisions")
+}
+
+/// Which side of a revision a line belongs to.
+enum ChargeRevisionSide {
+  BEFORE
+  AFTER
+}
+
+/// One line of the bill on one side of a revision, copied as it was, so a service renamed or
+/// repriced later leaves the history as it happened.
+model VisitChargeRevisionLine {
+  id             String             @id @db.Uuid
+  organisationId String             @map("organisation_id") @db.Uuid
+  revisionId     String             @map("revision_id") @db.Uuid
+  side           ChargeRevisionSide
+  /// Order on the bill, from 0.
+  position       Int
+  serviceId      String             @map("service_id") @db.Uuid
+  name           String
+  /// Integer paise.
+  amountMinor    Int                @map("amount_minor")
+
+  organisation Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  revision     VisitChargeRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  service      Service             @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@index([organisationId, revisionId])
+  @@map("visit_charge_revision_lines")
 }
 
 model PrescriptionItem {

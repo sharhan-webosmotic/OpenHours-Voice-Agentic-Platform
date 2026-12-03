@@ -12,6 +12,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../../common/erro
 import { organisationInScope } from '../../common/organisation-scope.js';
 import { requirePermission, type Principal } from '../../common/permissions.js';
 import { uuidV7 } from '../../common/uuid.js';
+import { lockVisitCharges } from '../../db/advisory-lock.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
 import { sniffedFileType } from '../../storage/file-type.js';
@@ -23,6 +24,7 @@ import {
   changeStatusWithin,
   doctorScope,
 } from '../appointments/appointments.service.js';
+import type { ChargesHistoryResponse } from './visits.schemas.js';
 import * as repository from './visits.repository.js';
 
 /**
@@ -359,9 +361,27 @@ export const completeVisit = async (
   });
 };
 
+const lineKey = (line: repository.BillLine): string =>
+  `${line.serviceId}:${String(line.amountMinor)}:${line.name}`;
+
+/** The same payment mode and the same lines, in any order. */
+const sameBill = (before: repository.Bill, after: repository.Bill): boolean => {
+  if (before.paymentMode !== after.paymentMode || before.lines.length !== after.lines.length) {
+    return false;
+  }
+  const sorted = (bill: repository.Bill): string[] => bill.lines.map(lineKey).sort();
+  const left = sorted(before);
+  const right = sorted(after);
+
+  return left.every((key, index) => key === right[index]);
+};
+
 /**
  * Corrects a closed visit's charges (D-031): the bill as it now stands, replacing the last one.
  * Only a COMPLETED visit has a bill; an open one is billed when it is marked as visited.
+ *
+ * Each correction is kept in the visit's history (D-033): the bill before and after, who saved
+ * it, and the optional reason. A save that changes nothing records nothing.
  */
 export const updateCharges = async (
   principal: Principal,
@@ -389,15 +409,86 @@ export const updateCharges = async (
 
     const charges = await pricedCharges(db, organisationId, appointment, input.charges);
 
-    await repository.replaceCharges(db, organisationId, appointmentId, charges, principal.userId);
-    await repository.setPaymentMode(db, organisationId, appointmentId, input.paymentMode);
+    await lockVisitCharges(db, organisationId, appointmentId);
+    const before = await repository.currentBill(db, organisationId, appointmentId);
+    const after: repository.Bill = { paymentMode: input.paymentMode, lines: charges };
+
+    const changed = !sameBill(before, after);
+
+    // A save that changes nothing writes nothing and gains no history entry (D-033). It is still
+    // audited, as every write attempt is.
+    if (changed) {
+      await repository.replaceCharges(db, organisationId, appointmentId, charges, principal.userId);
+      await repository.setPaymentMode(db, organisationId, appointmentId, input.paymentMode);
+      await repository.createChargeRevision(db, {
+        organisationId,
+        appointmentId,
+        changedByUserId: principal.userId,
+        reason: input.reason,
+        before,
+        after,
+      });
+    }
 
     await record(db, {
       action: 'visit.charges_updated',
       entityType: 'appointment',
       entityId: appointmentId,
-      metadata: { chargeLines: charges.length, paymentMode: input.paymentMode },
+      // Never the reason's text (it is free text) and never an amount (D-031).
+      metadata: {
+        chargeLines: charges.length,
+        paymentMode: input.paymentMode,
+        hasReason: input.reason !== null,
+        changed,
+      },
     });
+  });
+};
+
+const snapshot = (
+  row: repository.ChargeRevisionRow,
+  side: 'BEFORE' | 'AFTER',
+): ChargesHistoryResponse['revisions'][number]['before'] => ({
+  paymentMode: side === 'BEFORE' ? row.beforePaymentMode : row.afterPaymentMode,
+  totalMinor: side === 'BEFORE' ? row.beforeTotalMinor : row.afterTotalMinor,
+  lines: row.lines
+    .filter((line) => line.side === side)
+    .map(({ serviceId, name, amountMinor }) => ({ serviceId, name, amountMinor })),
+});
+
+/**
+ * Every correction of a visit's charges, newest first (D-033). Whoever may read the bill may read
+ * its history, so a doctor sees it only for their own patients, and another clinic gets a 404.
+ */
+export const chargesHistory = async (
+  principal: Principal,
+  appointmentId: string,
+): Promise<ChargesHistoryResponse> => {
+  const scope = requirePermission('visit_charges', 'read', principal);
+  const organisationId = organisationInScope(principal, undefined);
+
+  return withOrganisationScope(principal, organisationId, 'visits.charges.history', async (db) => {
+    await reachableAppointment(db, principal, organisationId, appointmentId, scope);
+    const rows = await repository.listChargeRevisions(db, organisationId, appointmentId);
+
+    await record(db, {
+      action: 'visit.charges_history_read',
+      entityType: 'appointment',
+      entityId: appointmentId,
+      metadata: { revisions: rows.length },
+    });
+
+    return {
+      revisions: rows.map((row) => ({
+        id: row.id,
+        changedAt: row.createdAt.toISOString(),
+        changedBy:
+          row.changedBy === null ? null : { id: row.changedBy.id, name: row.changedBy.fullName },
+        reason: row.reason,
+        before: snapshot(row, 'BEFORE'),
+        after: snapshot(row, 'AFTER'),
+      })),
+    };
   });
 };
 

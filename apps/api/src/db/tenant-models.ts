@@ -37,6 +37,8 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'SupportSession',
   'User',
   'VisitCharge',
+  'VisitChargeRevision',
+  'VisitChargeRevisionLine',
   'VoiceAgent',
   'WebhookEvent',
 ]);

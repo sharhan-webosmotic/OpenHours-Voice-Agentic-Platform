@@ -407,6 +407,18 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
     },
   ],
   [
+    'GET /api/v1/appointments/:appointmentId/charges/history',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const id = await bookForAudit(token);
+      await recordVisit(app, token, id);
+      const response = await request(app)
+        .get(`/api/v1/appointments/${id}/charges/history`)
+        .set('Authorization', `Bearer ${token}`);
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
     'POST /api/v1/patients/import',
     async () => {
       const token = await loginAs(ownerEmail);

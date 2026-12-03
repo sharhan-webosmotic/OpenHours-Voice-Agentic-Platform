@@ -58,6 +58,8 @@ const TENANT_TABLES = [
   'services',
   'support_sessions',
   'users',
+  'visit_charge_revision_lines',
+  'visit_charge_revisions',
   'visit_charges',
   'voice_agents',
   'webhook_events',

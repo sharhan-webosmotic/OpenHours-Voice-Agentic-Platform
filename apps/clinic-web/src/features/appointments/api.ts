@@ -12,6 +12,7 @@ import {
   type PrescriptionFileUrl,
   type CompletedVisit,
   type PrescriptionUploadResult,
+  type VisitChargesHistory,
 } from '@clinicai/api-client';
 import type {
   AppointmentStatus,
@@ -203,6 +204,17 @@ export const appointmentsApi = api.injectEndpoints({
     }),
 
     /**
+     * Every correction of a closed visit's charges (D-033). Tagged as the appointment, so a
+     * correction, which invalidates the appointment, refreshes an open history as well.
+     */
+    visitChargesHistory: build.query<VisitChargesHistory, string>({
+      query: (appointmentId) => ({ path: DASHBOARD_PATHS.visitChargesHistory(appointmentId) }),
+      providesTags: (_result, _error, appointmentId) => [
+        { type: 'Appointment' as const, id: appointmentId },
+      ],
+    }),
+
+    /**
      * A short-lived link to a prescription's file. A mutation, not a query: the URL expires in
      * minutes, so it is fetched at the click that opens it and never cached.
      */
@@ -224,5 +236,6 @@ export const {
   useUploadPrescriptionMutation,
   useCompleteVisitMutation,
   useUpdateVisitChargesMutation,
+  useVisitChargesHistoryQuery,
   usePrescriptionFileUrlMutation,
 } = appointmentsApi;

@@ -21,3 +21,19 @@ export const lockDoctorTimeline = async (
 ): Promise<void> => {
   await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`appointments:${organisationId}:${doctorId}`}, 0))`;
 };
+
+/**
+ * Holds one visit's bill for the rest of the transaction (D-033).
+ *
+ * A correction reads the bill as it stands, to record it as the "before" of the history, and
+ * then replaces it. Two corrections arriving together would both read the same bill, and the
+ * second's "before" would not be what it replaced. Holding this makes the second wait and read
+ * what the first wrote. Same rules and the same reason for raw SQL as `lockDoctorTimeline`.
+ */
+export const lockVisitCharges = async (
+  db: TenantDb,
+  organisationId: string,
+  appointmentId: string,
+): Promise<void> => {
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`visit_charges:${organisationId}:${appointmentId}`}, 0))`;
+};

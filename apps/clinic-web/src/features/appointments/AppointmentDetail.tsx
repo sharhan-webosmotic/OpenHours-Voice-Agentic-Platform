@@ -402,7 +402,9 @@ export const AppointmentDetail = ({
           )}
 
           {/* The bill (D-031): only for a closed visit, and only for a role that may read it. */}
-          {completed && canReadCharges && <VisitBill appointment={appointment} />}
+          {completed && canReadCharges && (
+            <VisitBill appointment={appointment} timeZone={timeZone} />
+          )}
         </aside>
       </div>
 

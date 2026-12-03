@@ -312,6 +312,11 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
     },
     {
       method: 'get',
+      registered: `${appointments}/:appointmentId/charges/history`,
+      path: () => `${appointments}/${appointmentId()}/charges/history`,
+    },
+    {
+      method: 'get',
       registered: '/api/v1/prescriptions/:prescriptionId/file-url',
       path: () => `/api/v1/prescriptions/${appointmentId()}/file-url`,
     },

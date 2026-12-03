@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { Receipt } from 'lucide-react';
+import { History, PencilLine, Receipt } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
+import { VISIT_CHARGE_REASON_MAX } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { TextAreaField } from '../../components/ui/Input';
 import { Overlay } from '../../components/ui/Overlay';
 import { formatMoney } from '../../lib/clinicTime';
 import { errorMessage } from '../../lib/problem';
 import { useCan } from '../../lib/useCan';
 import { useClinic } from '../clinic/api';
 import { useAppointmentQuery, useUpdateVisitChargesMutation } from './api';
+import { ChargesHistory } from './ChargesHistory';
 import {
   ChargesEditor,
   chargesFromBilling,
@@ -33,6 +36,7 @@ const EditCharges = ({
   const services = useClinic().data?.services ?? [];
   const [save, saving] = useUpdateVisitChargesMutation();
   const [value, setValue] = useState<ChargesValue>(() => chargesFromBilling(appointment));
+  const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
 
   const submit = async (): Promise<void> => {
@@ -47,6 +51,8 @@ const EditCharges = ({
         input: {
           charges: [...chargesInput(value, services, appointment)],
           paymentMode: value.lines.length === 0 ? null : value.paymentMode,
+          // Blank is none: the API trims it and keeps no empty reason.
+          reason: reason.trim() === '' ? null : reason,
         },
       }).unwrap();
       onClose();
@@ -87,13 +93,31 @@ const EditCharges = ({
             setProblem(undefined);
           }}
         />
+        <TextAreaField
+          label="Reason (optional)"
+          hint={`Shown in this visit’s charges history. ${String(reason.length)}/${String(VISIT_CHARGE_REASON_MAX)}`}
+          placeholder="For example, the ECG was done at the visit"
+          rows={2}
+          maxLength={VISIT_CHARGE_REASON_MAX}
+          value={reason}
+          disabled={saving.isLoading}
+          onChange={(event) => {
+            setReason(event.target.value);
+          }}
+        />
         {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
       </div>
     </Overlay>
   );
 };
 
-export const VisitBill = ({ appointment: given }: { readonly appointment: AppointmentView }) => {
+export const VisitBill = ({
+  appointment: given,
+  timeZone,
+}: {
+  readonly appointment: AppointmentView;
+  readonly timeZone: string;
+}) => {
   /**
    * Read live, not from the row the drawer was opened with: a correction refreshes this
    * appointment, and the bill must show it at once, while the drawer is still open.
@@ -101,6 +125,7 @@ export const VisitBill = ({ appointment: given }: { readonly appointment: Appoin
   const appointment = useAppointmentQuery(given.id).data ?? given;
   const canEdit = useCan('visit_charges', 'write');
   const [editing, setEditing] = useState(false);
+  const [viewingHistory, setViewingHistory] = useState(false);
   const billing = appointment.billing;
 
   return (
@@ -146,17 +171,45 @@ export const VisitBill = ({ appointment: given }: { readonly appointment: Appoin
         </>
       )}
 
-      {canEdit && (
-        <Button
-          kind="secondary"
-          size="sm"
-          fullWidth
-          onClick={() => {
-            setEditing(true);
+      {(billing !== null || canEdit) && (
+        <div className="flex gap-2">
+          {billing !== null && (
+            <Button
+              kind="ghost"
+              size="sm"
+              fullWidth
+              onClick={() => {
+                setViewingHistory(true);
+              }}
+            >
+              <History size={14} aria-hidden="true" />
+              View history
+            </Button>
+          )}
+          {canEdit && (
+            <Button
+              kind="secondary"
+              size="sm"
+              fullWidth
+              onClick={() => {
+                setEditing(true);
+              }}
+            >
+              <PencilLine size={14} aria-hidden="true" />
+              {billing === null ? 'Add charges' : 'Edit charges'}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {viewingHistory && (
+        <ChargesHistory
+          appointmentId={appointment.id}
+          timeZone={timeZone}
+          onClose={() => {
+            setViewingHistory(false);
           }}
-        >
-          {billing === null ? 'Add charges' : 'Edit charges'}
-        </Button>
+        />
       )}
 
       {editing && (

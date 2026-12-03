@@ -308,6 +308,34 @@ export const createOrganisationGraph = async (
     },
   });
 
+  const visitChargeRevisionId = uuidV7();
+  await tx.visitChargeRevision.create({
+    data: {
+      id: visitChargeRevisionId,
+      organisationId,
+      appointmentId,
+      reason: 'Corrected the consultation',
+      beforePaymentMode: 'CASH',
+      afterPaymentMode: 'UPI',
+      beforeTotalMinor: 50_000,
+      afterTotalMinor: 50_000,
+    },
+  });
+
+  const visitChargeRevisionLineId = uuidV7();
+  await tx.visitChargeRevisionLine.create({
+    data: {
+      id: visitChargeRevisionLineId,
+      organisationId,
+      revisionId: visitChargeRevisionId,
+      side: 'AFTER',
+      position: 0,
+      serviceId,
+      name: 'Consultation',
+      amountMinor: 50_000,
+    },
+  });
+
   const callId = uuidV7();
   await tx.call.create({
     data: {
@@ -482,6 +510,8 @@ export const createOrganisationGraph = async (
       prescription_items: prescriptionItemId,
       patient_reports: patientReportId,
       visit_charges: visitChargeId,
+      visit_charge_revisions: visitChargeRevisionId,
+      visit_charge_revision_lines: visitChargeRevisionLineId,
       follow_ups: followUpId,
       outbound_calls: outboundCallId,
       forwarding_schedules: forwardingScheduleId,

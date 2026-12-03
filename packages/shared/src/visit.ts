@@ -73,11 +73,27 @@ const paymentModeMatchesCharges = (
   }
 };
 
-/** The charges and how they were paid, together: a bill with no payment mode is unfinished. */
+/** The longest reason a correction may give: a sentence, and the database holds the same bound. */
+export const VISIT_CHARGE_REASON_MAX = 500;
+
+/**
+ * Why a closed visit's charges were corrected (D-033). Optional, and blank is none. Free text the
+ * desk typed, so it may name a patient: the API never logs or audits it.
+ */
+const correctionReason = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+  z.string().trim().max(VISIT_CHARGE_REASON_MAX, 'is too long').nullable(),
+);
+
+/**
+ * Correcting a closed visit's bill: the charges and how they were paid, together (a bill with no
+ * payment mode is unfinished), and an optional reason for the history (D-033).
+ */
 export const visitChargesSchema = z
   .object({
     charges: z.array(visitChargeInputSchema).max(VISIT_CHARGES_MAX).default([]),
     paymentMode: z.enum(PAYMENT_MODES).nullable().default(null),
+    reason: correctionReason.default(null),
   })
   .superRefine(paymentModeMatchesCharges);
 
