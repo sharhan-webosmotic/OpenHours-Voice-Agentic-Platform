@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWith, stubClient, user } from '../../test-support/harness';
+import { renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import {
   agenda,
   appointment,
@@ -69,6 +69,33 @@ describe('services', () => {
       const sent = stub.calls.requests.find((request) => request.method === 'POST');
       expect(sent?.body).toMatchObject({ name: 'Dressing', priceMinor: 25000 });
     });
+    expect(await toasts().findByText('Service added')).toBeInTheDocument();
+  });
+
+  it('shows the server’s refusal of a new service in an error toast (2026-12-03)', async () => {
+    renderWith(
+      <ServicesPage />,
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/organisations/${ORGANISATION_ID}/services`]: {
+          status: 409,
+          body: {
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            detail: 'A service with that name already exists.',
+          },
+        },
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
+    await userEvent.type(screen.getByLabelText('Service name'), 'Dressing');
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    expect(
+      await toasts().findByText('A service with that name already exists.'),
+    ).toHaveTextContent(/^Error:/);
+    expect(screen.getByLabelText('Service name')).toHaveValue('Dressing');
   });
 
   it('sends an empty price as null, which is not the same as free', async () => {
@@ -225,7 +252,7 @@ describe('clinic settings', () => {
     await userEvent.type(screen.getByLabelText('Minimum notice, in minutes'), '120');
     await userEvent.click(screen.getByRole('button', { name: 'Save booking preferences' }));
 
-    expect(await screen.findByText('Booking preferences saved.')).toBeInTheDocument();
+    expect(await toasts().findByText('Booking preferences saved')).toHaveTextContent(/^Done:/);
 
     const sent = stub.calls.requests.filter((request) => request.method === 'PUT');
     // ONE request, for the section whose button was pressed. A single page-wide save would
@@ -291,7 +318,7 @@ describe('clinic settings', () => {
       { opensAtMinute: 540, closesAtMinute: 1020 },
     ]);
     expect(days.find((day) => day.weekday === 'SUNDAY')?.segments).toEqual([]);
-    expect(await screen.findByText('Weekly schedule saved.')).toBeInTheDocument();
+    expect(await toasts().findByText('Opening hours saved')).toBeInTheDocument();
   });
 
   it('takes as many sittings in a day as the clinic keeps, up to four (2026-12-01)', async () => {
@@ -409,6 +436,8 @@ describe('clinic settings', () => {
         ]);
         expect(days.find((day) => day.weekday === 'MONDAY')?.segments).toHaveLength(2);
       });
+      // Not the doctor's name: the toast says what was saved, not whose.
+      expect(await toasts().findByText('Doctor hours saved')).toBeInTheDocument();
     });
 
     it('lets a role that may not change it read it', async () => {
@@ -419,6 +448,33 @@ describe('clinic settings', () => {
         screen.queryByRole('button', { name: 'Save weekly schedule' }),
       ).not.toBeInTheDocument();
     });
+  });
+
+  it('shows the server’s refusal of a section in an error toast (2026-12-03)', async () => {
+    renderWith(
+      <SettingsPage />,
+      signedIn({
+        ...baseRoutes,
+        [`PUT /api/v1/organisations/${ORGANISATION_ID}/booking-policy`]: {
+          status: 422,
+          body: {
+            type: 'about:blank',
+            title: 'Unprocessable',
+            status: 422,
+            detail: 'The booking policy could not be applied.',
+          },
+        },
+      }),
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: /Booking preferences/ }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Save booking preferences' }),
+    );
+
+    expect(
+      await toasts().findByText('The booking policy could not be applied.'),
+    ).toHaveTextContent(/^Error:/);
   });
 
   it('opens on the section the address names', async () => {

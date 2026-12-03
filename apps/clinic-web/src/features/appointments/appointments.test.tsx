@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link } from 'react-router';
 import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
@@ -505,7 +505,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
     // A follow-up date is a booking to make: the sheet opens on that day.
     expect(await screen.findByText('FOLLOW-UP APPOINTMENT')).toBeInTheDocument();
     // Awaited: the sheet's fields appear once the clinic has loaded behind its heading.
-    expect(await screen.findByLabelText('Appointment date')).toHaveValue('2026-11-23');
+    expect(await screen.findByLabelText('Appointment date')).toHaveTextContent('23 Nov 2026');
   });
 
   it('books the follow-up by itself when the server found a time, and opens no sheet', async () => {
@@ -933,7 +933,7 @@ describe('the calendar views', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Book an appointment' }));
 
     // The sheet opens on the day that was being looked at, not on today.
-    expect(await screen.findByLabelText('Appointment date')).toHaveValue('2030-11-19');
+    expect(await screen.findByLabelText('Appointment date')).toHaveTextContent('19 Nov 2030');
   });
 
   it('does not offer a booking into a day that has passed', async () => {
@@ -988,7 +988,7 @@ describe('the calendar views', () => {
       await screen.findByRole('button', { name: 'Add an appointment on 2026-11-17' }),
     );
 
-    expect(await screen.findByLabelText('Appointment date')).toHaveValue('2026-11-17');
+    expect(await screen.findByLabelText('Appointment date')).toHaveTextContent('17 Nov 2026');
   });
 
   it('lays the day out hour by hour, with the appointment in its hour', async () => {
@@ -1046,7 +1046,7 @@ describe('booking from a free slot on the overview (2026-11-27)', () => {
     expect(await within(dialog).findByLabelText('Select service')).toHaveTextContent(
       'Consultation',
     );
-    expect(within(dialog).getByLabelText('Appointment date')).toHaveValue('2026-11-16');
+    expect(within(dialog).getByLabelText('Appointment date')).toHaveTextContent('16 Nov 2026');
     // The chosen time is already selected once the free times arrive.
     expect(await within(dialog).findByRole('button', { name: '9:00 am' })).toHaveAttribute(
       'aria-pressed',
@@ -1175,10 +1175,8 @@ describe('the desk books any time (D-026, 2026-11-30)', () => {
     const stub = await openWithPatient();
 
     await userEvent.click(screen.getByRole('button', { name: 'Other time' }));
-    // jsdom's date input takes no typing, so the value is set as a picker would set it.
-    fireEvent.change(screen.getByLabelText('Appointment date'), {
-      target: { value: '2026-11-02' },
-    });
+    // A past day: the desk may book one (D-026).
+    await pickDate(screen.getByLabelText('Appointment date'), '2026-11-02');
     await userEvent.click(screen.getByRole('button', { name: 'Time of the visit' }));
     await userEvent.click(screen.getByRole('button', { name: 'PM' }));
     await userEvent.click(screen.getByRole('button', { name: "1 o'clock" }));

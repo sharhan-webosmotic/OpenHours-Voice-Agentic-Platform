@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import type { AvailabilityReason } from '@clinicai/api-client';
 import { APPOINTMENT_NOTES_MAX, isClinicDay, zonedTimeToUtc } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { DatePicker } from '../../components/ui/DatePicker';
 import { Overlay } from '../../components/ui/Overlay';
 import { SelectField, TextAreaField } from '../../components/ui/Input';
 import { Spinner } from '../../components/ui/Spinner';
@@ -115,6 +116,7 @@ export const BookingForm = ({
   const [doctorId, setDoctorId] = useState(initialSlot?.doctorId ?? initialDoctorId ?? '');
   const [serviceId, setServiceId] = useState(initialSlot?.serviceId ?? '');
   const [date, setDate] = useState(initialDate ?? '');
+  const dateId = useId();
   const [startAt, setStartAt] = useState(initialSlot?.startAt ?? '');
   /**
    * HOW THE TIME IS CHOSEN (D-026, 2026-11-30). A free slot, as the AI receptionist books; or,
@@ -396,20 +398,31 @@ export const BookingForm = ({
                     />
                   )}
 
-                  <label className="flex flex-col gap-1.5">
-                    <span className="font-semibold text-default text-xs">Appointment date</span>
-                    <input
-                      type="date"
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      id={`${dateId}-label`}
+                      htmlFor={dateId}
+                      className="font-semibold text-default text-xs"
+                    >
+                      Appointment date
+                    </label>
+                    {/* No minimum: the desk may book a past day (D-026). */}
+                    <DatePicker
+                      id={dateId}
+                      label="Appointment date"
+                      labelId={`${dateId}-label`}
                       value={date}
+                      today={clinicToday(timeZone)}
+                      clearable={false}
                       // "Walk-in now" is today, whatever was picked before.
                       disabled={timeMode === 'now'}
-                      onChange={(event) => {
-                        setDate(event.target.value);
+                      onChange={(next) => {
+                        setDate(next);
                         resetTime();
                       }}
                       className="h-10 rounded-control border border-border bg-surface px-3.5 text-default text-sm"
                     />
-                  </label>
+                  </div>
                 </div>
               </Step>
 
