@@ -48,24 +48,20 @@ describe('the sidebar', () => {
 });
 
 describe('the sidebar toggle', () => {
-  it('starts open, with a control that says it collapses the sidebar', async () => {
+  it('starts as a rail, with a control that says it expands the sidebar', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
-    const toggle = await screen.findByRole('button', { name: 'Collapse sidebar' });
+    const toggle = await screen.findByRole('button', { name: 'Expand sidebar' });
 
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveAttribute('aria-controls', 'app-sidebar');
-    expect(screen.getByText('Workspace')).toBeVisible();
+    expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
   });
 
-  it('collapses to a rail whose links keep their names, and opens again', async () => {
+  it('is a rail whose links keep their names, that opens and collapses again', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Collapse sidebar' }));
-
-    const expand = screen.getByRole('button', { name: 'Expand sidebar' });
-    expect(expand).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
+    const expand = await screen.findByRole('button', { name: 'Expand sidebar' });
 
     const menu = screen.getByRole('navigation', { name: 'Main' });
     expect(within(menu).getByRole('link', { name: 'Appointments' })).toHaveAttribute(
@@ -76,23 +72,28 @@ describe('the sidebar toggle', () => {
 
     await userEvent.click(expand);
 
-    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+    const collapse = screen.getByRole('button', { name: 'Collapse sidebar' });
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Workspace')).toBeVisible();
+
+    await userEvent.click(collapse);
+
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
   });
 
-  it('stays collapsed while moving between pages', async () => {
+  it('stays open while moving between pages once opened', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Collapse sidebar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand sidebar' }));
     await userEvent.click(screen.getByRole('link', { name: 'Services' }));
 
-    expect(await screen.findByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
   });
 
   it('writes nothing to browser storage (D-002 keeps it empty)', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Collapse sidebar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand sidebar' }));
 
     expect(window.localStorage).toHaveLength(0);
     expect(window.sessionStorage).toHaveLength(0);
@@ -149,7 +150,7 @@ describe('the menu drawer on small screens', () => {
   it('shows the full menu with its labels even when the desktop sidebar is collapsed', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Collapse sidebar' }));
+    expect(await screen.findByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
     expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Open menu' }));

@@ -168,7 +168,12 @@ export const AppShell = ({
   const visible = visibleNavigation(items, role);
   // The sidebar is the design's six; `visible` still names every page, for the page title.
   const menu = visible.filter((item) => item.inMenu !== false);
-  const [collapsed, setCollapsed] = useState(false);
+  /**
+   * STARTS AS THE RAIL (2026-12-03), at the clinic's request: the page gets the width, and the
+   * icons keep their names as tooltips. It is not remembered between visits, because nothing
+   * is written to browser storage (D-002); the full menu is one click away.
+   */
+  const [collapsed, setCollapsed] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const rail = collapsed && !drawerOpen;
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -239,7 +244,7 @@ export const AppShell = ({
         >
           <aside
             id={SIDEBAR_ID}
-            className="sticky top-0 flex h-screen flex-col overflow-y-auto px-4 pb-4"
+            className="sticky top-0 flex h-screen flex-col overflow-x-hidden overflow-y-auto px-4 pb-4"
           >
             <div
               className={cn(
