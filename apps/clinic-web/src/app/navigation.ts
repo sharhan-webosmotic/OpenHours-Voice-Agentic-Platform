@@ -46,7 +46,7 @@ export type NavItem = {
 };
 
 /**
- * The clinic dashboard's nine items, in the prototype's order.
+ * The clinic dashboard's pages, in navigation order.
  *
  * The resource for each is the one the page would actually read, not the one whose name
  * sounds closest. "Doctors & Staff" and "Services" are both views onto
@@ -114,6 +114,13 @@ export const CLINIC_NAV = [
     action: 'read',
     icon: 'Settings',
   },
+  {
+    path: '/mobile-app',
+    label: 'Mobile App',
+    resource: 'clinic_settings',
+    action: 'read',
+    icon: 'Smartphone',
+  },
   /**
    * `as const satisfies` rather than a `readonly NavItem[]` annotation, so the paths keep
    * their literal types. That is what lets the route table be typed to cover every item:
@@ -148,8 +155,8 @@ export const visibleNavigation = (items: readonly NavItem[], role: Role): readon
  *
  * `undefined` when the role reaches nothing in this application, which the router turns
  * into the no-access page. That is a real state rather than a theoretical one: a platform
- * role that got past the audience check into the clinic dashboard reaches none of its nine
- * pages, and showing an explanation beats showing an empty shell.
+ * role that got past the audience check into the clinic dashboard reaches no pages, and gets
+ * an explanation rather than an empty shell.
  */
 export const landingPath = (items: readonly NavItem[], role: Role): string | undefined =>
   visibleNavigation(items, role)[0]?.path;

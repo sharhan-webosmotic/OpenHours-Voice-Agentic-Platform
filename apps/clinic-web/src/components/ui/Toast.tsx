@@ -186,7 +186,7 @@ export const ToastProvider = ({ children }: { readonly children: ReactNode }) =>
       {children}
       <section
         aria-label="Notifications"
-        className="pointer-events-none fixed inset-x-3 bottom-3 z-70 flex flex-col gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96"
+        className="pointer-events-none fixed inset-x-3 top-3 z-70 flex flex-col gap-2 sm:inset-x-auto sm:top-6 sm:right-6 sm:w-96"
       >
         <Region kind="error" toasts={toasts} onDismiss={dismiss} />
         <Region kind="success" toasts={toasts} onDismiss={dismiss} />

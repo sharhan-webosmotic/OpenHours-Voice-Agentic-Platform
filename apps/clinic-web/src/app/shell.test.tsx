@@ -17,7 +17,7 @@ const signedIn = () =>
   stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes: baseRoutes });
 
 describe('the sidebar', () => {
-  it('has the seven items, the day’s work first and the clinic’s setup after', async () => {
+  it('lists the day’s work first and the clinic’s setup after', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
     const menu = await screen.findByRole('navigation', { name: 'Main' });
@@ -33,6 +33,7 @@ describe('the sidebar', () => {
       'Reports',
       'Services',
       'Clinic Settings',
+      'Mobile App',
     ]);
   });
 
@@ -44,6 +45,17 @@ describe('the sidebar', () => {
      * would delete the only screen a doctor is managed on.
      */
     expect(await screen.findByRole('heading', { name: 'Doctors & Staff' })).toBeInTheDocument();
+  });
+
+  it('opens the Android app setup page from the clinic menu', async () => {
+    renderWith(<AppRoutes />, signedIn(), ['/patients']);
+
+    await userEvent.click(await screen.findByRole('link', { name: 'Mobile App' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'ClinicAI for Android' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Install and set up' })).toBeInTheDocument();
   });
 });
 
@@ -68,7 +80,7 @@ describe('the sidebar toggle', () => {
       'title',
       'Appointments',
     );
-    expect(within(menu).getAllByRole('link')).toHaveLength(7);
+    expect(within(menu).getAllByRole('link')).toHaveLength(8);
 
     await userEvent.click(expand);
 
@@ -185,13 +197,32 @@ describe('the header', () => {
     expect(screen.getByLabelText('Search patients')).toBeInTheDocument();
   });
 
-  it('keeps Logout in the account card behind the name', async () => {
+  it('offers Logout in the account card and lets an outside click reach the page', async () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
     expect(screen.queryByRole('button', { name: 'Logout' })).not.toBeInTheDocument();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
 
-    expect(await screen.findByRole('button', { name: 'Logout' })).toBeInTheDocument();
+    const account = await screen.findByRole('dialog', { name: 'Account' });
+    expect(within(account).queryByText('View profile')).not.toBeInTheDocument();
+    expect(within(account).getByRole('button', { name: 'Logout' })).toBeInTheDocument();
+
+    const search = screen.getByLabelText('Search patients');
+    await userEvent.click(search);
+    expect(screen.queryByRole('dialog', { name: 'Account' })).not.toBeInTheDocument();
+    expect(search).toHaveFocus();
+  });
+
+  it('dismisses the account card with Escape and returns focus to its trigger', async () => {
+    renderWith(<AppRoutes />, signedIn(), ['/patients']);
+    const trigger = await screen.findByRole('button', { name: 'Account menu' });
+
+    await userEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'Account' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
   });
 });

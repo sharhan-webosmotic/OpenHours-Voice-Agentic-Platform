@@ -111,6 +111,9 @@ const RemindersPage = page(async () => ({ default: (await placeholders()).Remind
 const ReportsPage = page(async () => ({
   default: (await import('../features/reports/ReportsPage')).ReportsPage,
 }));
+const AndroidAppPage = page(async () => ({
+  default: (await import('../features/mobile-app/AndroidAppPage')).AndroidAppPage,
+}));
 
 /**
  * The element for each navigation path.
@@ -130,6 +133,7 @@ const ELEMENTS: Record<(typeof CLINIC_NAV)[number]['path'], ReactElement> = {
   '/reminders': <RemindersPage />,
   '/reports': <ReportsPage />,
   '/settings': <SettingsPage />,
+  '/mobile-app': <AndroidAppPage />,
 };
 
 /**

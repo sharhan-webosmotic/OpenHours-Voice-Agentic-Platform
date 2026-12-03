@@ -20,6 +20,8 @@ const schema = z.object({
     .string()
     .url()
     .transform((value) => value.replace(/\/+$/, '')),
+  /** Public HTTPS URL of the signed ClinicAI Android APK. */
+  VITE_ANDROID_APK_URL: z.url({ protocol: /^https$/ }).optional(),
 });
 
 const parsed = schema.safeParse(import.meta.env);
