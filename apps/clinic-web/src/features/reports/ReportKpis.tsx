@@ -26,15 +26,20 @@ const KpiCard = ({ card }: { readonly card: ReportKpiCard }) => {
   return (
     <section
       aria-labelledby={headingId}
-      className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border-chrome/70 bg-surface-muted/60 p-4"
+      className="@container flex min-w-0 flex-col gap-2 rounded-2xl border border-border-chrome/70 bg-surface-muted/60 px-4 py-3"
     >
       <h3 id={headingId} className="m-0 font-semibold text-muted text-xs uppercase tracking-wide">
         {card.heading}
       </h3>
-      <dl className="m-0 flex flex-col gap-3">
+      {/*
+       * Side by side once the card is wide enough, as the Overview's "today" card sits its ring
+       * beside its breakdown: the figures stay above the fold and the table starts sooner. A
+       * narrow card (a phone, or three across on a tablet) stacks them instead.
+       */}
+      <dl className="m-0 flex flex-col gap-2 @[18rem]:flex-row @[18rem]:items-center @[18rem]:gap-4">
         {card.headline !== undefined && (
           // The number sits above its label on screen; the label still comes first to a reader.
-          <div className="flex flex-col-reverse gap-0.5">
+          <div className="flex shrink-0 flex-col-reverse gap-0.5">
             <dt className="text-muted text-xs">{card.headline.label}</dt>
             <dd className="m-0 font-bold text-2xl text-default tabular-nums tracking-[-0.6px]">
               {card.headline.value}
@@ -42,11 +47,11 @@ const KpiCard = ({ card }: { readonly card: ReportKpiCard }) => {
           </div>
         )}
         {card.items.length > 0 && (
-          <div className="flex flex-col border-border-chrome/70 border-t pt-1">
+          <div className="flex min-w-0 flex-1 flex-col border-border-chrome/70 border-t pt-1 @[18rem]:border-t-0 @[18rem]:border-l @[18rem]:pt-0 @[18rem]:pl-4">
             {card.items.map((item) => (
               <div
                 key={item.label}
-                className="flex items-baseline justify-between gap-3 border-border-chrome/50 border-b py-1.5 last:border-b-0"
+                className="flex items-baseline justify-between gap-3 border-border-chrome/50 border-b py-1 last:border-b-0"
               >
                 <dt className="flex min-w-0 items-center gap-2 text-muted text-sm">
                   {item.tone !== undefined && (

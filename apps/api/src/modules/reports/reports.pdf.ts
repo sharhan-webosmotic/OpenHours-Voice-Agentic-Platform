@@ -51,12 +51,15 @@ const columnWidths = (document: ReportDocument, total: number): number[] => {
 const KPI_GAP = 10;
 const KPI_PAD = 10;
 const KPI_ROW = 13;
-/** The heading, the headline figure and its label, and the space before the rows. */
-const KPI_TOP = 52;
+/** The card's heading and the space under it. */
+const KPI_HEADING = 16;
+/** The headline figure and its label, which sit to the left of the rows. */
+const KPI_HEADLINE_HEIGHT = 32;
 
 /**
  * The summary as the preview's cards: one per group from the shared table, a third of the
- * page each (half when there are two), led by the headline figure with the rest under it.
+ * page each (half when there are two). The headline figure sits beside the figures that break
+ * it down, as on the screen, so the cards stay short and the table starts high on the page.
  */
 const drawKpis = (pdf: PDFKit.PDFDocument, document: ReportDocument): void => {
   const cards = groupReportSummary(document.type, document.summary);
@@ -66,8 +69,8 @@ const drawKpis = (pdf: PDFKit.PDFDocument, document: ReportDocument): void => {
 
   for (let start = 0; start < cards.length; start += perRow) {
     const row = cards.slice(start, start + perRow);
-    const height =
-      KPI_PAD * 2 + KPI_TOP + Math.max(...row.map((card) => card.items.length)) * KPI_ROW;
+    const body = Math.max(KPI_HEADLINE_HEIGHT, ...row.map((card) => card.items.length * KPI_ROW));
+    const height = KPI_PAD * 2 + KPI_HEADING + body;
     row.forEach((card, index) => {
       drawKpiCard(pdf, card, MARGIN + index * (width + KPI_GAP), top, width, height);
     });
@@ -88,6 +91,8 @@ const drawKpiCard = (
 ): void => {
   const inner = width - KPI_PAD * 2;
   const x = left + KPI_PAD;
+  const bodyTop = top + KPI_PAD + KPI_HEADING;
+  const bodyHeight = height - KPI_PAD * 2 - KPI_HEADING;
   pdf.roundedRect(left, top, width, height, 6).lineWidth(0.6).fillAndStroke(STRIPE, RULE);
 
   pdf
@@ -95,44 +100,70 @@ const drawKpiCard = (
     .fontSize(7.5)
     .fillColor(MUTED)
     .text(card.heading.toUpperCase(), x, top + KPI_PAD, { width: inner, lineBreak: false });
+
+  // The headline takes only the width it needs, as on the screen, leaving the rest to the rows.
+  const headlineWidth =
+    card.headline === undefined
+      ? 0
+      : Math.max(
+          pdf.font(BOLD).fontSize(16).widthOfString(card.headline.value),
+          pdf.font(FONT).fontSize(7.5).widthOfString(card.headline.label),
+        );
+  // Centred down the rows beside it.
+  const headlineTop = bodyTop + (bodyHeight - KPI_HEADLINE_HEIGHT) / 2;
   if (card.headline !== undefined) {
     pdf
       .font(BOLD)
       .fontSize(16)
       .fillColor(INK)
-      .text(card.headline.value, x, top + KPI_PAD + 12, { width: inner, lineBreak: false });
+      .text(card.headline.value, x, headlineTop, {
+        width: headlineWidth + 1,
+        lineBreak: false,
+      });
     pdf
       .font(FONT)
-      .fontSize(8)
+      .fontSize(7.5)
       .fillColor(MUTED)
-      .text(card.headline.label, x, top + KPI_PAD + 31, { width: inner, lineBreak: false });
+      .text(card.headline.label, x, headlineTop + 21, {
+        width: headlineWidth + 1,
+        lineBreak: false,
+      });
   }
 
-  let y = top + KPI_PAD + KPI_TOP;
-  if (card.items.length > 0) {
+  if (card.items.length === 0) {
+    return;
+  }
+  const rule = card.headline === undefined ? x - 10 : x + headlineWidth + 10;
+  const rowsX = rule + 10;
+  const rowsWidth = x + inner - rowsX;
+  if (card.headline !== undefined) {
     pdf
-      .moveTo(x, y - 4)
-      .lineTo(x + inner, y - 4)
+      .moveTo(rule, bodyTop)
+      .lineTo(rule, bodyTop + bodyHeight)
       .lineWidth(0.4)
       .strokeColor(RULE)
       .stroke();
   }
+
+  let y = bodyTop + (bodyHeight - card.items.length * KPI_ROW) / 2 + 2;
   for (const item of card.items) {
     // The dot sits beside its label, never in place of it, as on the screen.
-    const labelX = item.tone === undefined ? x : x + 8;
+    const labelX = item.tone === undefined ? rowsX : rowsX + 8;
     if (item.tone !== undefined) {
-      pdf.circle(x + 2.5, y + 3.5, 2.5).fill(TONE_COLOURS[item.tone]);
+      pdf.circle(rowsX + 2.5, y + 3.5, 2.5).fill(TONE_COLOURS[item.tone]);
     }
+    const valueWidth = pdf.font(BOLD).fontSize(8.5).widthOfString(item.value);
+    pdf
+      .fillColor(INK)
+      .text(item.value, rowsX, y, { width: rowsWidth, align: 'right', lineBreak: false });
     pdf
       .font(FONT)
       .fontSize(8.5)
       .fillColor(MUTED)
-      .text(item.label, labelX, y, { width: inner * 0.7, lineBreak: false });
-    pdf
-      .font(BOLD)
-      .fontSize(8.5)
-      .fillColor(INK)
-      .text(item.value, x, y, { width: inner, align: 'right', lineBreak: false });
+      .text(item.label, labelX, y, {
+        width: rowsX + rowsWidth - valueWidth - 6 - labelX,
+        lineBreak: false,
+      });
     y += KPI_ROW;
   }
 };
