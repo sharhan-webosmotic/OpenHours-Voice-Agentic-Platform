@@ -355,24 +355,24 @@ const TEMPLATE_GUIDE: Readonly<
   fullName: {
     width: 24,
     example: 'e.g. Asha Rao',
-    tip: 'The patient’s name. Must fill. Family members who share one phone can each have their own row.',
+    tip: 'The patient’s name. Must fill.',
   },
   phone: {
     width: 20,
     example: 'e.g. 9876543210',
-    tip: 'Like 98765 43210 or +91 98765 43210. Spaces are fine. Must fill. A patient with the same name and phone as one already added is skipped.',
+    tip: 'Like 98765 43210 or +91 98765 43210. Spaces are fine. Must fill.',
     numFmt: '0',
   },
   dateOfBirth: {
     width: 26,
     example: 'e.g. 14/05/1990 or 1990-05-14',
-    tip: 'Like 14/05/1990 (day/month/year) or 1990-05-14. An Excel date also works. Can be left empty.',
+    tip: 'Like 14/05/1990 (day/month/year) or 1990-05-14. Can be left empty.',
     numFmt: '@',
   },
   sex: {
     width: 16,
     example: 'Female / Male (or F / M)',
-    tip: 'Pick Female or Male from the list, or type F or M. Leave empty if not known.',
+    tip: 'Type Female or Male (F or M also work). Can be left empty.',
   },
   email: {
     width: 26,
@@ -527,20 +527,16 @@ export const buildTemplate = async (): Promise<Buffer> => {
     heading.fill = HEADING_FILL;
     heading.alignment = { vertical: 'middle', wrapText: true };
 
-    // The tip shows when a cell is clicked. Sex also gets its dropdown, which offers the two
-    // values without enforcing them: F and M are read too (`sexOf`), and Excel would refuse
-    // them if the list were enforced. Anything else is caught by the import's own check.
-    const tip = { showInputMessage: true, promptTitle: column.header, prompt: guide.tip };
-    const validation: ExcelJS.DataValidation =
-      column.field === 'sex'
-        ? {
-            ...tip,
-            type: 'list',
-            allowBlank: true,
-            formulae: ['"Female,Male"'],
-            showErrorMessage: false,
-          }
-        : { ...tip, type: 'custom', allowBlank: true, formulae: ['TRUE'] };
+    // The tip shows when a cell is clicked. Every column is typed into, Sex included: the clinic
+    // asked for no dropdown, and the import's own check catches a value it cannot read.
+    const validation: ExcelJS.DataValidation = {
+      showInputMessage: true,
+      promptTitle: column.header,
+      prompt: guide.tip,
+      type: 'custom',
+      allowBlank: true,
+      formulae: ['TRUE'],
+    };
     for (let row = firstDataRow; row <= lastDataRow; row += 1) {
       sheet.getCell(row, columnNumber).dataValidation = validation;
     }
