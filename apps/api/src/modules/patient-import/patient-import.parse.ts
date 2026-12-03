@@ -118,14 +118,60 @@ const sexOf = (text: string): string => {
   return text.trim();
 };
 
+const PHONE_PROBLEM =
+  'is not a real phone number. Check the digits: a mobile number has 10 digits and starts with 6, 7, 8 or 9.';
+
 /**
- * The form's messages, reworded for a spreadsheet where the form's own wording would mislead:
- * the form's date field always sends `yyyy-MM-dd`, but a person filling in Excel types a date
- * however they like, and the sex column takes words rather than the form's two buttons.
+ * What each column's problem is called, in plain words that say how to put it right. Each is
+ * read after the column's heading ("Contact number is not a real phone number…"), and none
+ * repeats what was in the cell (rule 4). The form's own messages are written for the form: its
+ * date field always sends `yyyy-MM-dd` and its sex field is two buttons, while a person filling
+ * in Excel types whatever they like.
+ *
+ * `empty` is for a required column left blank, `tooLong` for a length limit, and `wrong` for
+ * everything else the schema refuses.
  */
-const SPREADSHEET_MESSAGES: Readonly<Record<string, string>> = {
-  dateOfBirth: 'must be a real date in the past, such as 14/05/1990 or 1990-05-14',
-  sex: 'must be Female or Male (F or M), or left blank',
+const SPREADSHEET_MESSAGES: Readonly<
+  Record<
+    PatientImportField,
+    { readonly empty?: string; readonly tooLong?: string; readonly wrong: string }
+  >
+> = {
+  fullName: {
+    empty: 'is empty. Type the patient’s name.',
+    tooLong: 'is too long. Use at most 200 letters.',
+    wrong: 'is empty. Type the patient’s name.',
+  },
+  phone: { empty: 'is empty. Type the patient’s phone number.', wrong: PHONE_PROBLEM },
+  contactPhone: { wrong: `${PHONE_PROBLEM} Or leave it empty.` },
+  dateOfBirth: {
+    wrong:
+      'is not a date that can be read, or is in the future. Type it like 14/05/1990 or 1990-05-14.',
+  },
+  sex: { wrong: 'must be Female or Male, or left empty.' },
+  email: {
+    tooLong: 'is too long.',
+    wrong: 'is not an email address. Type it like asha@example.com, or leave it empty.',
+  },
+  notes: { tooLong: 'is too long. Use at most 2,000 letters.', wrong: 'could not be read.' },
+};
+
+const isImportField = (field: string): field is PatientImportField =>
+  PATIENT_IMPORT_COLUMNS.some((column) => column.field === field);
+
+/** The plain message for one schema problem on one column. */
+const messageFor = (field: string, code: string, cell: string): string => {
+  if (!isImportField(field)) {
+    return 'could not be read.';
+  }
+  const messages = SPREADSHEET_MESSAGES[field];
+  if (cell.trim() === '' && messages.empty !== undefined) {
+    return messages.empty;
+  }
+  if (code === 'too_big' && messages.tooLong !== undefined) {
+    return messages.tooLong;
+  }
+  return messages.wrong;
 };
 
 /** One row's cells, by field, through the same schema the Add Patient form uses. */
@@ -148,13 +194,20 @@ export const parseRow = (
     return { row, ok: true, input: parsed.data };
   }
 
+  // One problem per column: a cell the schema refuses twice is still one thing to fix.
+  const errors = new Map<string, string>();
+  for (const issue of parsed.error.issues) {
+    const field = String(issue.path[0] ?? 'row');
+    if (!errors.has(field)) {
+      const cell = isImportField(field) ? (cells[field] ?? '') : '';
+      errors.set(field, messageFor(field, issue.code, cell));
+    }
+  }
+
   return {
     row,
     ok: false,
-    errors: parsed.error.issues.map((issue) => {
-      const field = String(issue.path[0] ?? 'row');
-      return { field, message: SPREADSHEET_MESSAGES[field] ?? issue.message };
-    }),
+    errors: [...errors].map(([field, message]) => ({ field, message })),
   };
 };
 
@@ -210,12 +263,18 @@ export const parseWorkbook = async (bytes: Uint8Array): Promise<readonly ParsedR
     await workbook.xlsx.load(Buffer.from(bytes) as unknown as ExcelJS.Buffer);
   } catch {
     // The parser's own message can quote the file, so it is not passed on.
-    refuse('patient import is not a readable .xlsx', 'The file is not an Excel workbook (.xlsx).');
+    refuse(
+      'patient import is not a readable .xlsx',
+      'This file cannot be opened. Save it from Excel as an .xlsx file and try again.',
+    );
   }
 
   const sheet = workbook.worksheets[0];
   if (sheet === undefined) {
-    return refuse('patient import has no sheet', 'The workbook has no sheet to read.');
+    return refuse(
+      'patient import has no sheet',
+      'This file has no sheet in it. Download the template and fill that in.',
+    );
   }
 
   const headings = findHeadings(sheet);
@@ -225,7 +284,7 @@ export const parseWorkbook = async (bytes: Uint8Array): Promise<readonly ParsedR
   if (missing.length > 0) {
     refuse(
       `patient import is missing required columns: ${missing.join(', ')}`,
-      `The sheet needs a row of column headings with ${missing.map((name) => `"${name}"`).join(' and ')}. Download the template to see the layout.`,
+      `This file does not match the template: the ${missing.map((name) => `"${name}"`).join(' and ')} ${missing.length === 1 ? 'column was' : 'columns were'} not found. Download the template and copy your patients into it.`,
     );
   }
 
@@ -247,12 +306,15 @@ export const parseWorkbook = async (bytes: Uint8Array): Promise<readonly ParsedR
   });
 
   if (rows.length === 0) {
-    refuse('patient import has no rows', 'The sheet has headings but no patients under them.');
+    refuse(
+      'patient import has no rows',
+      'There are no patients in this file. Type them under the headings, one in each row.',
+    );
   }
   if (rows.length > PATIENT_IMPORT_MAX_ROWS) {
     refuse(
       `patient import of ${String(rows.length)} rows`,
-      `One import takes up to ${String(PATIENT_IMPORT_MAX_ROWS)} patients. Split the file and import it in parts.`,
+      `One file can hold up to ${PATIENT_IMPORT_MAX_ROWS.toLocaleString('en-IN')} patients. Split the file and import it in parts.`,
     );
   }
 

@@ -141,7 +141,7 @@ describe('reading the columns', () => {
     const bytes = await workbook(['Full name', 'Email'], [['Synthetic Patient', '']]);
 
     await expect(parseWorkbook(bytes)).rejects.toMatchObject({
-      detail: expect.stringMatching(/with "Phone"\./) as string,
+      detail: expect.stringMatching(/the "Phone" column was not found\./) as string,
     });
   });
 
@@ -209,18 +209,76 @@ describe('reading the cells', () => {
     expect(JSON.stringify(errors)).not.toContain('12345');
     expect(JSON.stringify(errors)).not.toContain('not-an-address');
   });
+
+  it('says in plain words what is wrong and how to put it right', async () => {
+    const bytes = await workbook(
+      ['Full name', 'Phone', 'Date of birth', 'Sex', 'Email'],
+      [['', '12345', '31/02/1990', 'unknown', 'not-an-address']],
+    );
+
+    const [row] = await parseWorkbook(bytes);
+    const errors = row !== undefined && !row.ok ? row.errors : [];
+    expect(Object.fromEntries(errors.map((error) => [error.field, error.message]))).toEqual({
+      fullName: 'is empty. Type the patient’s name.',
+      phone:
+        'is not a real phone number. Check the digits: a mobile number has 10 digits and starts with 6, 7, 8 or 9.',
+      dateOfBirth:
+        'is not a date that can be read, or is in the future. Type it like 14/05/1990 or 1990-05-14.',
+      sex: 'must be Female or Male, or left empty.',
+      email: 'is not an email address. Type it like asha@example.com, or leave it empty.',
+    });
+  });
+
+  it('refuses a contact number no phone could have, saying why, and an empty phone as empty', async () => {
+    // A ten-digit number starting with 4 is neither an Indian mobile nor a landline.
+    const bytes = await workbook(
+      ['Full name', 'Phone', 'Contact number'],
+      [
+        ['Synthetic Patient', '9583435454', '4758366934'],
+        ['Second Synthetic', '', ''],
+      ],
+    );
+
+    const rows = await parseWorkbook(bytes);
+    expect(rows.map((row) => (row.ok ? [] : row.errors))).toEqual([
+      [
+        {
+          field: 'contactPhone',
+          message:
+            'is not a real phone number. Check the digits: a mobile number has 10 digits and starts with 6, 7, 8 or 9. Or leave it empty.',
+        },
+      ],
+      [{ field: 'phone', message: 'is empty. Type the patient’s phone number.' }],
+    ]);
+  });
+
+  it('reads a ten-digit phone with or without a space or +91 as the same number', async () => {
+    const bytes = await workbook(
+      ['Full name', 'Phone'],
+      [
+        ['First Synthetic', '9583435454'],
+        ['Second Synthetic', '95834 35454'],
+        ['Third Synthetic', '+91 9583435454'],
+        ['Fourth Synthetic', 9583435454],
+      ],
+    );
+
+    expect((await okRows(bytes)).map((row) => row.phone)).toEqual(
+      Array.from({ length: 4 }, () => '+919583435454'),
+    );
+  });
 });
 
 describe('what it refuses whole', () => {
   it('refuses a file that is not a workbook', async () => {
     await expect(parseWorkbook(new TextEncoder().encode('name,phone\n'))).rejects.toMatchObject({
-      detail: 'The file is not an Excel workbook (.xlsx).',
+      detail: 'This file cannot be opened. Save it from Excel as an .xlsx file and try again.',
     });
   });
 
   it('refuses headings with nothing under them', async () => {
     await expect(parseWorkbook(await workbook(['Full name', 'Phone'], []))).rejects.toMatchObject({
-      detail: 'The sheet has headings but no patients under them.',
+      detail: 'There are no patients in this file. Type them under the headings, one in each row.',
     });
   });
 
@@ -345,7 +403,7 @@ describe('the template', () => {
 
   it('refuses the empty template as having no patients, never reading its guidance', async () => {
     await expect(parseWorkbook(new Uint8Array(await buildTemplate()))).rejects.toMatchObject({
-      detail: 'The sheet has headings but no patients under them.',
+      detail: 'There are no patients in this file. Type them under the headings, one in each row.',
     });
   });
 });
