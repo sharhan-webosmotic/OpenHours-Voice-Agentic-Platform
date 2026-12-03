@@ -244,6 +244,15 @@ describe('recording a correction', () => {
 
     expect(response.status).toBe(204);
     expect(await storedRevisions(id)).toHaveLength(0);
+
+    // Still audited, as every save is, and marked as having changed nothing.
+    const audited = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findFirst({
+        where: { action: 'visit.charges_updated', entityId: id },
+        select: { metadata: true },
+      }),
+    );
+    expect(audited?.metadata).toMatchObject({ changed: false, hasReason: true });
   }, 120_000);
 
   it('refuses a reason longer than 500 characters, and changes nothing', async () => {
@@ -271,6 +280,122 @@ describe('recording a correction', () => {
       chargeLines: 2,
       paymentMode: 'UPI',
       hasReason: true,
+      changed: true,
+    });
+    expect(JSON.stringify(audited?.metadata)).not.toContain(reason);
+    expect(JSON.stringify(audited?.metadata)).not.toContain('80000');
+  }, 120_000);
+});
+
+type Snapshot = {
+  readonly paymentMode: string | null;
+  readonly totalMinor: number;
+  readonly lines: readonly { readonly name: string; readonly amountMinor: number }[];
+};
+
+type History = {
+  readonly revisions: readonly {
+    readonly changedAt: string;
+    readonly changedBy: { readonly id: string; readonly name: string } | null;
+    readonly reason: string | null;
+    readonly before: Snapshot;
+    readonly after: Snapshot;
+  }[];
+};
+
+const history = async (label: string, appointmentId: string) =>
+  request(app)
+    .get(`/api/v1/appointments/${appointmentId}/charges/history`)
+    .set('Authorization', `Bearer ${await tokenFor(label)}`);
+
+describe('reading the history', () => {
+  it('lists each correction newest first, with who, when, why, and both sides', async () => {
+    const id = await closedVisit();
+    await correct('staff', id, { ...ecgByUpi(), reason: 'ECG was done at the visit' });
+    await correct('owner', id, {
+      charges: [{ serviceId: services.medicine, amountMinor: 12_345 }],
+      paymentMode: 'CARD',
+    });
+
+    const response = await history('staff', id);
+    expect(response.status).toBe(200);
+    const { revisions } = jsonBody<History>(response);
+
+    expect(revisions).toHaveLength(2);
+    expect(revisions[0]).toMatchObject({
+      changedBy: { id: userIds.get('owner'), name: 'History owner' },
+      reason: null,
+      before: { paymentMode: 'UPI', totalMinor: 80_000 },
+      after: {
+        paymentMode: 'CARD',
+        totalMinor: 12_345,
+        lines: [{ name: 'Medicine', amountMinor: 12_345 }],
+      },
+    });
+    expect(revisions[1]).toMatchObject({
+      changedBy: { id: userIds.get('staff'), name: 'History staff' },
+      reason: 'ECG was done at the visit',
+      before: {
+        paymentMode: 'CASH',
+        totalMinor: 50_000,
+        lines: [{ name: 'Consultation', amountMinor: 50_000 }],
+      },
+      after: {
+        paymentMode: 'UPI',
+        totalMinor: 80_000,
+        lines: [
+          { name: 'Consultation', amountMinor: 50_000 },
+          { name: 'ECG', amountMinor: 30_000 },
+        ],
+      },
+    });
+    // UTC ISO-8601, for the dashboard to show in the clinic's time zone.
+    expect(revisions[0]?.changedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  }, 120_000);
+
+  it('answers an empty list for a bill never corrected', async () => {
+    const id = await closedVisit();
+
+    const response = await history('owner', id);
+
+    expect(response.status).toBe(200);
+    expect(jsonBody<History>(response).revisions).toEqual([]);
+  }, 120_000);
+
+  it('shows a doctor their own patient’s history, and no other doctor’s', async () => {
+    const id = await closedVisit();
+    await correct('staff', id, ecgByUpi());
+
+    const own = await history('doctor', id);
+    expect(own.status).toBe(200);
+    expect(jsonBody<History>(own).revisions).toHaveLength(1);
+
+    expect((await history('other-doctor', id)).status).toBe(404);
+  }, 120_000);
+
+  it('answers another clinic as if the visit did not exist', async () => {
+    const id = await closedVisit();
+    await correct('staff', id, ecgByUpi());
+
+    expect((await history('other-owner', id)).status).toBe(404);
+  }, 120_000);
+
+  it('audits a read with the count only, never a reason or an amount', async () => {
+    const id = await closedVisit();
+    const reason = 'Wrong service picked at the desk';
+    await correct('staff', id, { ...ecgByUpi(), reason });
+
+    expect((await history('owner', id)).status).toBe(200);
+
+    const audited = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findFirst({
+        where: { action: 'visit.charges_history_read', entityId: id },
+        select: { metadata: true, actorUserId: true },
+      }),
+    );
+    expect(audited).toMatchObject({
+      actorUserId: userIds.get('owner'),
+      metadata: { revisions: 1 },
     });
     expect(JSON.stringify(audited?.metadata)).not.toContain(reason);
     expect(JSON.stringify(audited?.metadata)).not.toContain('80000');
