@@ -43,8 +43,10 @@ export const Table = ({
             <th
               key={heading}
               scope="col"
-              // The reference's header: uppercase, lightly tracked, on a sunken band.
-              className="border-border-chrome border-b bg-surface px-5 py-3.5 text-left font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
+              // The reference's header: uppercase, lightly tracked, on a sunken band. Never
+              // wrapped: a narrow column at tablet width broke "Time & date" one word per line,
+              // and the card scrolls sideways when the headings do not fit.
+              className="whitespace-nowrap border-border-chrome border-b bg-surface px-5 py-3.5 text-left font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
             >
               {heading}
             </th>
