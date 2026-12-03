@@ -634,6 +634,12 @@ which is a change in one function.
 
 ## D-023 The estimated revenue figure is hidden for the pilot
 
+**Amended 2026-12-03.** The dashboard shows AI Revenue from current bill lines on completed
+appointments booked by the voice agent. It uses the appointment date in the clinic's timezone,
+counts a rescheduled appointment only if that visit was completed and billed, and uses no amount
+for appointments without a bill. Today is the default. Week starts on Monday, Month starts on
+the first, and Total covers all recorded billed AI visits. The estimate below remains retired.
+
 Decided 2026-11-03, at the Feature 3 review. The Overview's "Estimated Revenue Impact" card is
 removed, and the overview endpoint no longer returns a revenue figure at all, rather than
 returning one that no screen shows.

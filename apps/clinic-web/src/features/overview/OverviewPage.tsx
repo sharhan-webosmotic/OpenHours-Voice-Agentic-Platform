@@ -11,6 +11,7 @@ import { Badge } from '../../components/ui/Table';
 import { useAuth } from '../../app/AuthProvider';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
+import { useCan } from '../../lib/useCan';
 import { useClinic } from '../clinic/api';
 import { useAgendaQuery } from '../appointments/api';
 import { useCallsQuery } from '../calls/api';
@@ -26,7 +27,7 @@ import {
 import { useOverviewQuery } from './api';
 import { CalendarCard } from './CalendarCard';
 import { FreeSlotsCard } from './FreeSlotsCard';
-import { HeroCard, KpiRow, Panel, type TodayCounts } from './cards';
+import { AiRevenueCard, HeroCard, KpiRow, Panel, type TodayCounts } from './cards';
 
 /**
  * The Overview, as the dashboard design lays it out and as the clinic's reference crops show.
@@ -84,6 +85,7 @@ const todayCounts = (
 const firstName = (fullName: string): string => fullName.trim().split(/\s+/)[0] ?? fullName;
 
 export const OverviewPage = () => {
+  const canReadRevenue = useCan('visit_charges', 'read');
   const { user } = useAuth();
   const { data: clinic, isLoading: clinicLoading } = useClinic();
   const now = new Date();
@@ -118,7 +120,7 @@ export const OverviewPage = () => {
        * far narrower than the window breakpoint implied, and viewport rules squeezed the
        * activity card into one word per line.
        */}
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_460px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_460px]">
         <div className="@container flex min-w-0 flex-col gap-5">
           <div>
             <HeroCard
@@ -127,6 +129,7 @@ export const OverviewPage = () => {
               voiceAgent={clinic?.voiceAgent}
               today={counts}
               now={now}
+              revenue={canReadRevenue ? <AiRevenueCard totals={overview.data?.aiRevenue} /> : null}
             />
           </div>
 

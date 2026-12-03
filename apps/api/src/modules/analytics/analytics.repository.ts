@@ -17,6 +17,30 @@ import type { TenantDb } from '../../db/tenant-client.js';
  */
 const ROW_CAP = 20_000;
 
+/** Sum current bill lines in the database so even the all-time figure is complete. */
+export const sumAiVisitCharges = async (
+  db: TenantDb,
+  organisationId: string,
+  doctorId: string | undefined,
+  visitDates?: { readonly gte: Date; readonly lt: Date },
+): Promise<number> => {
+  const result = await db.visitCharge.aggregate({
+    where: {
+      organisationId,
+      appointment: {
+        organisationId,
+        source: 'VOICE_AGENT',
+        status: 'COMPLETED',
+        paymentMode: { not: null },
+        ...(doctorId === undefined ? {} : { doctorId }),
+        ...(visitDates === undefined ? {} : { startAt: visitDates }),
+      },
+    },
+    _sum: { amountMinor: true },
+  });
+  return result._sum.amountMinor ?? 0;
+};
+
 export type AppointmentFact = {
   readonly createdAt: Date;
   readonly source: string;

@@ -249,6 +249,7 @@ export const availability = (
  * fall (attention 1 against 2).
  */
 export const overviewWeek: OverviewResult = {
+  aiRevenue: { today: 50_000, week: 120_000, month: 300_000, total: 928_050 },
   range: '7d',
   from: '2026-10-27T18:30:00.000Z',
   to: '2026-11-03T18:30:00.000Z',

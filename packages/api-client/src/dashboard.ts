@@ -549,6 +549,8 @@ export type OverviewRange = (typeof OVERVIEW_RANGES)[number];
 
 export type OverviewMetric = { readonly value: number; readonly previous: number };
 
+export type AiRevenue = Readonly<Record<'today' | 'week' | 'month' | 'total', number>>;
+
 /**
  * The overview's cards and charts: counts and sums, nothing that names a person.
  *
@@ -561,6 +563,7 @@ export type OverviewResult = {
   readonly to: string;
   readonly timeZone: string;
   readonly currency: string;
+  readonly aiRevenue?: AiRevenue;
   readonly kpis: {
     readonly callsAnswered: OverviewMetric;
     readonly aiBookings: OverviewMetric;

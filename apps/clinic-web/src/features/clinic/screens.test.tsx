@@ -610,12 +610,22 @@ describe('the overview', () => {
     expect(within(bookings as HTMLElement).getByText('New')).toBeInTheDocument();
   });
 
-  it('shows no revenue figure while its formula is not agreed (D-023)', async () => {
-    const { container } = renderWith(<OverviewPage />, signedIn());
-    await screen.findByText('+50%');
+  it('defaults AI Revenue to today and changes the billed total for each period', async () => {
+    renderWith(<OverviewPage />, signedIn());
 
-    expect(screen.queryByText(/Revenue/)).not.toBeInTheDocument();
-    expect(container.textContent).not.toContain('₹');
+    const revenue = within(await screen.findByRole('region', { name: 'AI Revenue' }));
+    expect(revenue.getByRole('button', { name: 'Today', pressed: true })).toBeInTheDocument();
+    expect(await revenue.findByText('₹500')).toBeInTheDocument();
+
+    for (const [period, amount] of [
+      ['Week', '₹1,200'],
+      ['Month', '₹3,000'],
+      ['Total', '₹9,280.50'],
+    ] as const) {
+      await userEvent.click(revenue.getByRole('button', { name: period }));
+      expect(revenue.getByRole('button', { name: period, pressed: true })).toBeInTheDocument();
+      expect(revenue.getByText(amount)).toBeInTheDocument();
+    }
   });
 
   const withAgent = (voiceAgent: { state: string; missing: string[] }) =>
@@ -655,7 +665,7 @@ describe('the overview', () => {
     expect(screen.queryByText('Live')).not.toBeInTheDocument();
   });
 
-  it('reports today only, with nothing to choose and no duplicate buttons (2026-11-27)', async () => {
+  it('keeps the other dashboard figures on today when changing the revenue period', async () => {
     const stub = signedIn();
     renderWith(<OverviewPage />, stub);
 
@@ -666,6 +676,11 @@ describe('the overview', () => {
         ),
       ).toBe(true);
     });
+    await userEvent.click(
+      within(screen.getByRole('region', { name: 'AI Revenue' })).getByRole('button', {
+        name: 'Week',
+      }),
+    );
     expect(
       stub.calls.requests.some((request) =>
         /analytics\/overview.*range=(?!today)/.test(request.path),

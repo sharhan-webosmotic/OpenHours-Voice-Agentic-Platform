@@ -1,9 +1,12 @@
 import {
+  WEEKDAYS,
   addDays,
   clinicDayOf,
   daysBetween,
   endOfClinicDay,
+  permissionScope,
   startOfClinicDay,
+  weekdayOf,
   type ClinicDay,
 } from '@clinicai/shared';
 import {
@@ -14,9 +17,10 @@ import {
 } from '../../common/permissions.js';
 import { organisationInScope } from '../../common/organisation-scope.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
+import type { TenantDb } from '../../db/tenant-client.js';
 import { organisationTimeZone } from '../appointments/appointments.repository.js';
 import * as repository from './analytics.repository.js';
-import type { OverviewRange } from './analytics.schemas.js';
+import type { AiRevenue, OverviewRange } from './analytics.schemas.js';
 
 /**
  * The overview's figures, every one of them derived from rows the platform holds.
@@ -30,7 +34,7 @@ import type { OverviewRange } from './analytics.schemas.js';
  *   Needs Attention     calls that ended unanswered: missed, abandoned or failed. Each is a
  *                       patient somebody should ring back
  *
- * No revenue figure: it is hidden for the pilot until its formula is agreed (D-023).
+ *   AI Revenue          bills recorded on completed AI bookings, by the visit day
  *
  * Each has the same measure over the equal period immediately before it, so the design's
  * "+12.4% vs last week" is a comparison of two real numbers rather than a decoration.
@@ -118,6 +122,7 @@ export type Overview = {
   readonly to: string;
   readonly timeZone: string;
   readonly currency: string;
+  readonly aiRevenue?: AiRevenue;
   readonly kpis: {
     readonly callsAnswered: { readonly value: number; readonly previous: number };
     readonly aiBookings: { readonly value: number; readonly previous: number };
@@ -148,6 +153,30 @@ export type Overview = {
  */
 const CURRENCY = 'INR';
 
+const aiRevenueFor = async (
+  db: TenantDb,
+  organisationId: string,
+  doctorId: string | undefined,
+  today: ClinicDay,
+  timeZone: string,
+): Promise<AiRevenue> => {
+  const weekStart = addDays(today, -WEEKDAYS.indexOf(weekdayOf(today)));
+  const lt = endOfClinicDay(today, timeZone);
+  const since = (day: ClinicDay) =>
+    repository.sumAiVisitCharges(db, organisationId, doctorId, {
+      gte: startOfClinicDay(day, timeZone),
+      lt,
+    });
+
+  const [dayTotal, week, month, total] = await Promise.all([
+    since(today),
+    since(weekStart),
+    since(monthStart(today)),
+    repository.sumAiVisitCharges(db, organisationId, doctorId),
+  ]);
+  return { today: dayTotal, week, month, total };
+};
+
 export const overview = async (
   principal: Principal,
   requestedOrganisationId: string | undefined,
@@ -160,6 +189,7 @@ export const overview = async (
   return withOrganisationScope(principal, organisationId, 'analytics.overview', async (db) => {
     const timeZone = await organisationTimeZone(db, organisationId);
     const window = windowFor(range, now, timeZone);
+    const today = clinicDayOf(now, timeZone);
 
     /**
      * A DOCTOR reads `own`: their appointments and the calls attached to them. A doctor
@@ -172,7 +202,7 @@ export const overview = async (
           MATCHES_NO_DOCTOR)
         : undefined;
 
-    const [appointments, previousAppointments, calls, previousCalls, pending, agent] =
+    const [appointments, previousAppointments, calls, previousCalls, pending, agent, aiRevenue] =
       await Promise.all([
         repository.appointmentsCreated(db, organisationId, window.from, window.to, doctorId),
         repository.appointmentsCreated(
@@ -192,11 +222,13 @@ export const overview = async (
         ),
         repository.pendingRequests(db, organisationId, now, doctorId),
         repository.agentSnapshot(db, organisationId),
+        permissionScope(principal.role, 'visit_charges', 'read') === false
+          ? undefined
+          : aiRevenueFor(db, organisationId, doctorId, today, timeZone),
       ]);
 
     const aiBookings = appointments.filter(isAiBooking);
     const previousAiBookings = previousAppointments.filter(isAiBooking);
-    const today = clinicDayOf(now, timeZone);
 
     const daily = window.days.map((day) => ({
       day,
@@ -230,6 +262,7 @@ export const overview = async (
       to: window.to.toISOString(),
       timeZone,
       currency: CURRENCY,
+      ...(aiRevenue === undefined ? {} : { aiRevenue }),
       kpis: {
         callsAnswered: {
           value: calls.filter(isAnswered).length,

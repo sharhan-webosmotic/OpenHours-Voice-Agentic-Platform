@@ -29,6 +29,15 @@ const metric = z.object({
   previous: z.number().int().nonnegative(),
 });
 
+const aiRevenueSchema = z.object({
+  today: z.number().int().nonnegative(),
+  week: z.number().int().nonnegative(),
+  month: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+
+export type AiRevenue = Readonly<z.infer<typeof aiRevenueSchema>>;
+
 export const overviewResponseSchema = z.object({
   range: z.enum(OVERVIEW_RANGES),
   from: z.string(),
@@ -36,6 +45,8 @@ export const overviewResponseSchema = z.object({
   timeZone: z.string(),
   /** ISO 4217. Every price on the platform is integer minor units in this currency. */
   currency: z.string(),
+  /** Current bill totals in minor units, available to principals who can read visit charges. */
+  aiRevenue: aiRevenueSchema.optional(),
   kpis: z.object({
     callsAnswered: metric,
     aiBookings: metric,
