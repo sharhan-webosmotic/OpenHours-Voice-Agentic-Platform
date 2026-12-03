@@ -734,12 +734,10 @@ describe('the booking sheet', () => {
   it('offers only active services', async () => {
     await openSheet();
 
-    const select = await screen.findByLabelText('Select service');
+    await userEvent.click(await screen.findByLabelText('Select service'));
 
-    expect(within(select).getByRole('option', { name: /Consultation/ })).toBeInTheDocument();
-    expect(
-      within(select).queryByRole('option', { name: /Retired Service/ }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Consultation/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Retired Service/ })).not.toBeInTheDocument();
   });
 
   it('says WHY a day has no times rather than just showing none', async () => {
@@ -1038,7 +1036,9 @@ describe('booking from a free slot on the overview (2026-11-27)', () => {
     const dialog = await screen.findByRole('dialog');
 
     // The sheet opens at once and fills in when the clinic arrives, so the field is awaited.
-    expect(await within(dialog).findByLabelText('Select service')).toHaveValue(SERVICE_ID);
+    expect(await within(dialog).findByLabelText('Select service')).toHaveTextContent(
+      'Consultation',
+    );
     expect(within(dialog).getByLabelText('Appointment date')).toHaveValue('2026-11-16');
     // The chosen time is already selected once the free times arrive.
     expect(await within(dialog).findByRole('button', { name: '9:00 am' })).toHaveAttribute(

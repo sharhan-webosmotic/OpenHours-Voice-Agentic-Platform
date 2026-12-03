@@ -672,13 +672,10 @@ export const SettingsPage = () => {
                   label: tone.charAt(0) + tone.slice(1).toLowerCase(),
                 })),
               ]}
-              onChange={(event) => {
+              onChange={(next) => {
                 setAgent({
                   ...agent,
-                  tone:
-                    event.target.value === ''
-                      ? null
-                      : (event.target.value as AgentProfileInput['tone']),
+                  tone: next === '' ? null : (next as AgentProfileInput['tone']),
                 });
               }}
             />

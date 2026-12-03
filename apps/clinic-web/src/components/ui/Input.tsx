@@ -1,10 +1,6 @@
-import {
-  useId,
-  type ReactNode,
-  type SelectHTMLAttributes,
-  type TextareaHTMLAttributes,
-} from 'react';
+import { useId, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { cn } from './cn';
+import { Select, type SelectOption } from './Select';
 
 /**
  * The select and textarea counterparts to `Field`, plus the wrapper all three share.
@@ -73,16 +69,16 @@ const Labelled = ({
   );
 };
 
-export type SelectOption = { readonly value: string; readonly label: string };
+export type { SelectOption } from './Select';
 
-export type SelectFieldProps = Omit<
-  SelectHTMLAttributes<HTMLSelectElement>,
-  'id' | 'className' | 'children'
-> & {
+export type SelectFieldProps = {
   readonly label: string;
   readonly hint?: string | undefined;
   readonly error?: string | undefined;
   readonly options: readonly SelectOption[];
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly disabled?: boolean | undefined;
   /** The label for the empty choice. Omitted means the select has no empty choice. */
   readonly placeholder?: string | undefined;
 };
@@ -93,32 +89,32 @@ export const SelectField = ({
   error,
   options,
   placeholder,
-  ...select
+  value,
+  onChange,
+  disabled,
 }: SelectFieldProps) => (
   <Labelled
     label={label}
     hint={hint}
     error={error}
     render={(wiring) => (
-      <select
-        {...select}
+      <Select
         id={wiring.id}
-        aria-invalid={wiring.invalid}
-        aria-describedby={wiring.describedBy}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        invalid={wiring.invalid}
+        describedBy={wiring.describedBy}
         className={cn(wiring.className, 'h-10')}
-      >
-        {/*
+        /*
           An explicit empty option, because a clinic field that has not been collected is a
           real state. A select with no empty choice silently reports its first option as the
           answer, which is how a clinic ends up recorded as "FORMAL" because nobody asked.
-        */}
-        {placeholder !== undefined && <option value="">{placeholder}</option>}
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+        */
+        options={
+          placeholder === undefined ? options : [{ value: '', label: placeholder }, ...options]
+        }
+      />
     )}
   />
 );

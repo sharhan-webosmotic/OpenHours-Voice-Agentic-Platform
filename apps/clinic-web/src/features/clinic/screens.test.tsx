@@ -394,7 +394,7 @@ describe('clinic settings', () => {
       expect(await screen.findByLabelText('From')).toHaveValue('10:00');
       expect(screen.getByLabelText('To')).toHaveValue('12:30');
       expect(screen.getByLabelText('From (2)')).toHaveValue('13:30');
-      expect(screen.getByLabelText('Doctor')).toHaveValue(DOCTOR_ID);
+      expect(screen.getByLabelText('Doctor')).toHaveTextContent('Dr Test Doctor');
 
       await userEvent.click(screen.getByRole('switch', { name: 'Tuesday open' }));
       await userEvent.click(screen.getByRole('button', { name: 'Save weekly schedule' }));
@@ -491,7 +491,9 @@ describe('the overview', () => {
 
     // The booking sheet opens over the overview (2026-11-30), on that doctor, service and time.
     const dialog = await screen.findByRole('dialog', { name: /Book/ });
-    expect(await within(dialog).findByLabelText('Select service')).toHaveValue(SERVICE_ID);
+    expect(await within(dialog).findByLabelText('Select service')).toHaveTextContent(
+      'Consultation',
+    );
     expect(await within(dialog).findByRole('button', { name: '9:00 am' })).toHaveAttribute(
       'aria-pressed',
       'true',
