@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import {
   PATIENT_IMPORT_COLUMNS,
+  PATIENT_IMPORT_MAX_BYTES,
   PATIENT_IMPORT_MAX_ROWS,
   isClinicDay,
   patientSchema,
@@ -255,53 +256,176 @@ export const parseWorkbook = async (bytes: Uint8Array): Promise<readonly ParsedR
   return rows;
 };
 
-/** The template: the headings in row 1, and a second sheet saying how to fill them in. */
+/** The template's heading row. Rows above it are guidance, and patients go below it. */
+export const TEMPLATE_HEADING_ROW = 6;
+
+/**
+ * What the template says about each column, from the rules a row is actually held to:
+ * `patientSchema`, `phoneSchema`, and `dayOf` and `sexOf` above. `text` columns are formatted
+ * as text, so Excel keeps a phone's leading + and never shows 9.88E+09, and a typed date
+ * stays as typed and is read day first, whatever the computer's own date setting is.
+ */
+const TEMPLATE_GUIDE: Readonly<
+  Record<
+    PatientImportField,
+    {
+      readonly width: number;
+      readonly rule: string;
+      readonly example: string;
+      readonly text: boolean;
+    }
+  >
+> = {
+  fullName: {
+    width: 26,
+    rule: 'As the patient writes it. Up to 200 characters.',
+    example: 'e.g. Asha Rao',
+    text: false,
+  },
+  phone: {
+    width: 26,
+    rule: 'A 10-digit Indian mobile (98765 43210), or the number with its country code (+91 98765 43210).',
+    example: 'e.g. 98765 43210',
+    text: true,
+  },
+  dateOfBirth: {
+    width: 22,
+    rule: 'Day first: 14/05/1990, or 1990-05-14. Must be in the past.',
+    example: 'e.g. 14/05/1990',
+    text: true,
+  },
+  sex: {
+    width: 16,
+    rule: 'Female or Male, from the list. Blank means not recorded.',
+    example: 'e.g. Female',
+    text: false,
+  },
+  email: {
+    width: 28,
+    rule: 'A valid email address.',
+    example: 'e.g. asha@example.com',
+    text: false,
+  },
+  contactPhone: {
+    width: 26,
+    rule: 'A second number to reach the patient on, written like Phone.',
+    example: 'e.g. +91 98765 43211',
+    text: true,
+  },
+  notes: {
+    width: 40,
+    rule: 'Anything the desk should know. Up to 2,000 characters.',
+    example: 'e.g. Prefers morning visits',
+    text: false,
+  },
+};
+
+const GUIDANCE_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFF3F4F6' },
+};
+const HEADING_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FF1F2937' },
+};
+const MUTED = { argb: 'FF6B7280' };
+
+/**
+ * The template: one sheet, with how to fill it in above the headings, so a receptionist never
+ * has to find a second sheet. Rows 1 to 5 are guidance and an example, row 6 is the headings
+ * (frozen, so they stay in view), and patients go from row 7 down. The parser finds the heading
+ * row and reads only below it, so nothing above it is ever imported.
+ */
 export const buildTemplate = async (): Promise<Buffer> => {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'ClinicAI';
 
-  const sheet = workbook.addWorksheet('Patients');
-  sheet.columns = PATIENT_IMPORT_COLUMNS.map((column) => ({
-    header: column.header,
-    key: column.field,
-    width: column.field === 'notes' ? 40 : 22,
-  }));
-  sheet.getRow(1).font = { bold: true };
-  sheet.views = [{ state: 'frozen', ySplit: 1 }];
-  // Phone columns as text, so Excel keeps a leading + and never shows 9.88E+09.
-  for (const key of ['phone', 'contactPhone']) {
-    sheet.getColumn(key).numFmt = '@';
+  const lastColumn = PATIENT_IMPORT_COLUMNS.length;
+  const firstDataRow = TEMPLATE_HEADING_ROW + 1;
+  const firstDataCell = `A${String(firstDataRow)}`;
+  const sheet = workbook.addWorksheet('Patients', {
+    views: [
+      {
+        state: 'frozen',
+        ySplit: TEMPLATE_HEADING_ROW,
+        topLeftCell: firstDataCell,
+        activeCell: firstDataCell,
+      },
+    ],
+  });
+
+  PATIENT_IMPORT_COLUMNS.forEach((column, index) => {
+    const guide = TEMPLATE_GUIDE[column.field];
+    const sheetColumn = sheet.getColumn(index + 1);
+    sheetColumn.width = guide.width;
+    if (guide.text) {
+      sheetColumn.numFmt = '@';
+    }
+  });
+
+  sheet.mergeCells(1, 1, 1, lastColumn);
+  sheet.getCell(1, 1).value = 'Patient import template';
+  sheet.getCell(1, 1).font = { bold: true, size: 14 };
+  sheet.getRow(1).height = 24;
+
+  sheet.mergeCells(2, 1, 2, lastColumn);
+  sheet.getCell(2, 1).value =
+    `Fill in one patient per row, from row ${String(firstDataRow)} down. Rows 1 to ${String(TEMPLATE_HEADING_ROW)} ` +
+    'are guidance and headings and are never imported, so leave them in place. Columns marked * are required. ' +
+    'A row with the same name and phone as a patient already registered, or as an earlier row, is skipped. ' +
+    'People who share a phone but have different names are each added. ' +
+    `Up to ${PATIENT_IMPORT_MAX_ROWS.toLocaleString('en-IN')} patients and ${String(PATIENT_IMPORT_MAX_BYTES / (1024 * 1024))} MB in one file.`;
+  sheet.getCell(2, 1).alignment = { wrapText: true, vertical: 'top' };
+  sheet.getRow(2).height = 48;
+
+  PATIENT_IMPORT_COLUMNS.forEach((column, index) => {
+    const guide = TEMPLATE_GUIDE[column.field];
+    const columnNumber = index + 1;
+
+    const need = sheet.getCell(3, columnNumber);
+    need.value = column.required ? 'Required' : 'Optional';
+    need.font = column.required ? { bold: true, color: { argb: 'FF9B1C1C' } } : { color: MUTED };
+
+    const rule = sheet.getCell(4, columnNumber);
+    rule.value = guide.rule;
+    rule.alignment = { wrapText: true, vertical: 'top' };
+    rule.font = { size: 10 };
+
+    const example = sheet.getCell(5, columnNumber);
+    example.value = guide.example;
+    example.font = { italic: true, color: MUTED };
+
+    const heading = sheet.getCell(TEMPLATE_HEADING_ROW, columnNumber);
+    heading.value = column.required ? `${column.header} *` : column.header;
+    heading.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    heading.fill = HEADING_FILL;
+    heading.border = { bottom: { style: 'medium', color: { argb: 'FF000000' } } };
+    heading.alignment = { vertical: 'middle' };
+  });
+  sheet.getRow(4).height = 64;
+  sheet.getRow(TEMPLATE_HEADING_ROW).height = 20;
+
+  for (let row = 1; row < TEMPLATE_HEADING_ROW; row += 1) {
+    for (let columnNumber = 1; columnNumber <= lastColumn; columnNumber += 1) {
+      sheet.getCell(row, columnNumber).fill = GUIDANCE_FILL;
+    }
   }
 
-  const help = workbook.addWorksheet('How to fill this in');
-  help.columns = [
-    { header: 'Column', key: 'column', width: 18 },
-    { header: 'What to enter', key: 'what', width: 90 },
-  ];
-  help.getRow(1).font = { bold: true };
-  help.addRows([
-    { column: 'Full name', what: 'Required.' },
-    {
-      column: 'Phone',
-      what: 'Required. A ten-digit Indian mobile, or a number with its country code (+91 98765 43210).',
-    },
-    { column: 'Date of birth', what: 'Optional. 14/05/1990 or 1990-05-14, or an Excel date.' },
-    {
-      column: 'Sex',
-      what: 'Optional. Female or Male (F or M also work). Blank means not recorded.',
-    },
-    { column: 'Email', what: 'Optional.' },
-    { column: 'Contact number', what: 'Optional. A second number to reach the patient on.' },
-    { column: 'Notes', what: 'Optional. Up to 2,000 characters.' },
-    {
-      column: 'Duplicates',
-      what: 'A row with the same name and phone as a patient already registered, or as an earlier row, is skipped. People who share a phone but have different names are each added.',
-    },
-    {
-      column: 'Limits',
-      what: 'Up to 1,000 patients in one file, and the file up to 2 MB. Only the first sheet is read.',
-    },
-  ]);
+  // A dropdown where the column has fixed values. Blank stays allowed: sex is optional.
+  const sexColumn = PATIENT_IMPORT_COLUMNS.findIndex((column) => column.field === 'sex') + 1;
+  for (let row = firstDataRow; row < firstDataRow + PATIENT_IMPORT_MAX_ROWS; row += 1) {
+    sheet.getCell(row, sexColumn).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['"Female,Male"'],
+      showErrorMessage: true,
+      errorStyle: 'stop',
+      errorTitle: 'Sex',
+      error: 'Choose Female or Male from the list, or leave it blank.',
+    };
+  }
 
   return Buffer.from(await workbook.xlsx.writeBuffer());
 };

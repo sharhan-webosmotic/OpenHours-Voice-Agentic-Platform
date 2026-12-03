@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
-import { PATIENT_IMPORT_MAX_ROWS } from '@clinicai/shared';
+import { PATIENT_IMPORT_COLUMNS, PATIENT_IMPORT_MAX_ROWS } from '@clinicai/shared';
 import { ValidationError } from '../../common/errors.js';
-import { HEADING_SEARCH_ROWS, buildTemplate, parseWorkbook } from './patient-import.parse.js';
+import {
+  HEADING_SEARCH_ROWS,
+  TEMPLATE_HEADING_ROW,
+  buildTemplate,
+  parseWorkbook,
+} from './patient-import.parse.js';
 
 /**
  * Reading a patient spreadsheet (D-030), from real .xlsx bytes made here. The duplicates and
@@ -28,20 +33,48 @@ const okRows = async (bytes: Uint8Array) => {
 };
 
 describe('reading the columns', () => {
-  it('reads the template’s own headings', async () => {
+  it('imports a filled-in template from the first row under its headings', async () => {
     const book = new ExcelJS.Workbook();
     await book.xlsx.load((await buildTemplate()) as unknown as ExcelJS.Buffer);
-    const sheet = book.worksheets[0];
-    sheet?.addRow(['Synthetic Patient', '9876543210', '', 'F', '', '', '']);
+    const [sheet] = book.worksheets;
+    if (sheet === undefined) {
+      throw new Error('the template has no sheet');
+    }
+    sheet.getRow(TEMPLATE_HEADING_ROW + 1).values = [
+      'Synthetic Patient',
+      '9876543210',
+      '14/05/1990',
+      'Female',
+      '',
+      '',
+      '',
+    ];
+    const bytes = new Uint8Array(await book.xlsx.writeBuffer());
+
+    expect(await parseWorkbook(bytes)).toHaveLength(1);
+    expect(await okRows(bytes)).toEqual([
+      expect.objectContaining({
+        row: 7,
+        fullName: 'Synthetic Patient',
+        phone: '+919876543210',
+        dateOfBirth: '1990-05-14',
+        sex: 'FEMALE',
+      }),
+    ]);
+  });
+
+  it('still imports a file made from the old two-sheet template', async () => {
+    const book = new ExcelJS.Workbook();
+    const patients = book.addWorksheet('Patients');
+    patients.addRow(['Full name', 'Phone', 'Date of birth', 'Sex']);
+    patients.addRow(['Synthetic Patient', '9876543210', '', 'M']);
+    const help = book.addWorksheet('How to fill this in');
+    help.addRow(['Column', 'What to enter']);
+    help.addRow(['Full name', 'Required.']);
     const bytes = new Uint8Array(await book.xlsx.writeBuffer());
 
     expect(await okRows(bytes)).toEqual([
-      expect.objectContaining({
-        row: 2,
-        fullName: 'Synthetic Patient',
-        phone: '+919876543210',
-        sex: 'FEMALE',
-      }),
+      expect.objectContaining({ row: 2, fullName: 'Synthetic Patient', sex: 'MALE' }),
     ]);
   });
 
@@ -188,5 +221,64 @@ describe('what it refuses whole', () => {
         detail: expect.stringContaining('Split the file') as string,
       },
     );
+  });
+});
+
+describe('the template', () => {
+  const template = async (): Promise<ExcelJS.Worksheet> => {
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load((await buildTemplate()) as unknown as ExcelJS.Buffer);
+    expect(book.worksheets.map((sheet) => sheet.name)).toEqual(['Patients']);
+    const [sheet] = book.worksheets;
+    if (sheet === undefined) {
+      throw new Error('the template has no sheet');
+    }
+    return sheet;
+  };
+
+  it('is one sheet, with every column headed and the required ones marked', async () => {
+    const sheet = await template();
+
+    expect(sheet.getRow(TEMPLATE_HEADING_ROW).values).toEqual([
+      undefined,
+      ...PATIENT_IMPORT_COLUMNS.map((column) =>
+        column.required ? `${column.header} *` : column.header,
+      ),
+    ]);
+    expect(sheet.getCell(3, 1).value).toBe('Required');
+    expect(sheet.getCell(3, 3).value).toBe('Optional');
+  });
+
+  it('keeps the headings in view and starts the cursor on the first patient row', async () => {
+    const sheet = await template();
+
+    expect(sheet.views[0]).toMatchObject({
+      state: 'frozen',
+      ySplit: TEMPLATE_HEADING_ROW,
+      topLeftCell: 'A7',
+    });
+  });
+
+  it('formats the phone and date columns as text and gives Sex a dropdown', async () => {
+    const sheet = await template();
+    const columnOf = (field: string): number =>
+      PATIENT_IMPORT_COLUMNS.findIndex((column) => column.field === field) + 1;
+
+    for (const field of ['phone', 'contactPhone', 'dateOfBirth']) {
+      expect(sheet.getColumn(columnOf(field)).numFmt).toBe('@');
+    }
+    for (const row of [TEMPLATE_HEADING_ROW + 1, TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS]) {
+      expect(sheet.getCell(row, columnOf('sex')).dataValidation).toMatchObject({
+        type: 'list',
+        allowBlank: true,
+        formulae: ['"Female,Male"'],
+      });
+    }
+  });
+
+  it('refuses the empty template as having no patients, never reading its guidance', async () => {
+    await expect(parseWorkbook(new Uint8Array(await buildTemplate()))).rejects.toMatchObject({
+      detail: 'The sheet has headings but no patients under them.',
+    });
   });
 });
