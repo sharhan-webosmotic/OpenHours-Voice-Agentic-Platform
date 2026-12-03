@@ -1,10 +1,11 @@
 import PDFDocument from 'pdfkit';
+import { groupReportSummary, type ReportKpiCard, type ReportKpiTone } from '@clinicai/shared';
 import { FIRST_VISIT, FOLLOW_UP, KNOWN_CALLER, NEW_CALLER } from './reports.documents.js';
 import type { ReportDocument } from './reports.schemas.js';
 
 /**
  * A report as a PDF (D-029): A4 landscape, the clinic, the report, the period and when it was
- * made at the top, the summary under it, then the table, with its header repeated on every
+ * made at the top, the summary cards under it, then the table, with its header repeated on every
  * page and "Page n of m" at the foot.
  *
  * Drawn from the SAME document the preview shows, so the two cannot disagree. Built whole in
@@ -31,6 +32,13 @@ const FIRST_VISIT_COLOUR = '#047857';
 const FOLLOW_UP_COLOUR = '#1d4ed8';
 const NEW_CALLER_COLOUR = '#b45309';
 
+/** The summary dots, in the colours the dashboard gives each status. */
+const TONE_COLOURS: Readonly<Record<ReportKpiTone, string>> = {
+  success: '#047857',
+  warning: '#b45309',
+  danger: '#b91c1c',
+};
+
 /** The columns whose value is a tag, printed bold in its colour. */
 const TAGGED = new Set(['visitType', 'caller']);
 
@@ -38,6 +46,95 @@ const TAGGED = new Set(['visitType', 'caller']);
 const columnWidths = (document: ReportDocument, total: number): number[] => {
   const weight = document.columns.reduce((sum, column) => sum + column.width, 0);
   return document.columns.map((column) => (column.width / weight) * total);
+};
+
+const KPI_GAP = 10;
+const KPI_PAD = 10;
+const KPI_ROW = 13;
+/** The heading, the headline figure and its label, and the space before the rows. */
+const KPI_TOP = 52;
+
+/**
+ * The summary as the preview's cards: one per group from the shared table, a third of the
+ * page each (half when there are two), led by the headline figure with the rest under it.
+ */
+const drawKpis = (pdf: PDFKit.PDFDocument, document: ReportDocument): void => {
+  const cards = groupReportSummary(document.type, document.summary);
+  const perRow = cards.length === 2 ? 2 : 3;
+  const width = (pdf.page.width - MARGIN * 2 - KPI_GAP * (perRow - 1)) / perRow;
+  let top = pdf.y;
+
+  for (let start = 0; start < cards.length; start += perRow) {
+    const row = cards.slice(start, start + perRow);
+    const height =
+      KPI_PAD * 2 + KPI_TOP + Math.max(...row.map((card) => card.items.length)) * KPI_ROW;
+    row.forEach((card, index) => {
+      drawKpiCard(pdf, card, MARGIN + index * (width + KPI_GAP), top, width, height);
+    });
+    top += height + KPI_GAP;
+  }
+
+  pdf.x = MARGIN;
+  pdf.y = top + 6;
+};
+
+const drawKpiCard = (
+  pdf: PDFKit.PDFDocument,
+  card: ReportKpiCard,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): void => {
+  const inner = width - KPI_PAD * 2;
+  const x = left + KPI_PAD;
+  pdf.roundedRect(left, top, width, height, 6).lineWidth(0.6).fillAndStroke(STRIPE, RULE);
+
+  pdf
+    .font(BOLD)
+    .fontSize(7.5)
+    .fillColor(MUTED)
+    .text(card.heading.toUpperCase(), x, top + KPI_PAD, { width: inner, lineBreak: false });
+  if (card.headline !== undefined) {
+    pdf
+      .font(BOLD)
+      .fontSize(16)
+      .fillColor(INK)
+      .text(card.headline.value, x, top + KPI_PAD + 12, { width: inner, lineBreak: false });
+    pdf
+      .font(FONT)
+      .fontSize(8)
+      .fillColor(MUTED)
+      .text(card.headline.label, x, top + KPI_PAD + 31, { width: inner, lineBreak: false });
+  }
+
+  let y = top + KPI_PAD + KPI_TOP;
+  if (card.items.length > 0) {
+    pdf
+      .moveTo(x, y - 4)
+      .lineTo(x + inner, y - 4)
+      .lineWidth(0.4)
+      .strokeColor(RULE)
+      .stroke();
+  }
+  for (const item of card.items) {
+    // The dot sits beside its label, never in place of it, as on the screen.
+    const labelX = item.tone === undefined ? x : x + 8;
+    if (item.tone !== undefined) {
+      pdf.circle(x + 2.5, y + 3.5, 2.5).fill(TONE_COLOURS[item.tone]);
+    }
+    pdf
+      .font(FONT)
+      .fontSize(8.5)
+      .fillColor(MUTED)
+      .text(item.label, labelX, y, { width: inner * 0.7, lineBreak: false });
+    pdf
+      .font(BOLD)
+      .fontSize(8.5)
+      .fillColor(INK)
+      .text(item.value, x, y, { width: inner, align: 'right', lineBreak: false });
+    y += KPI_ROW;
+  }
 };
 
 const drawHeading = (pdf: PDFKit.PDFDocument, document: ReportDocument): void => {
@@ -71,32 +168,7 @@ const drawHeading = (pdf: PDFKit.PDFDocument, document: ReportDocument): void =>
 
   pdf.moveDown(0.6);
 
-  // The summary, as a row of label and value pairs that wraps onto a second line if needed.
-  const pairs = document.summary.filter((item) => item.value !== '');
-  let x = MARGIN;
-  let y = pdf.y;
-  for (const item of pairs) {
-    const label = `${item.label}: `;
-    pdf.font(FONT).fontSize(9);
-    const labelWidth = pdf.widthOfString(label);
-    pdf.font(BOLD);
-    const valueWidth = pdf.widthOfString(item.value);
-    const pairWidth = labelWidth + valueWidth + 18;
-
-    if (x + pairWidth > pdf.page.width - MARGIN) {
-      x = MARGIN;
-      y += 14;
-    }
-    pdf.font(FONT).fillColor(MUTED).text(label, x, y, { lineBreak: false });
-    pdf
-      .font(BOLD)
-      .fillColor(INK)
-      .text(item.value, x + labelWidth, y, { lineBreak: false });
-    x += pairWidth;
-  }
-
-  pdf.x = MARGIN;
-  pdf.y = y + 22;
+  drawKpis(pdf, document);
 };
 
 const drawTableHeader = (

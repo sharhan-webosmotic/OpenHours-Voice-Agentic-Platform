@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reportRangeSchema } from '@clinicai/shared';
+import { REPORT_KPI_CARDS, reportRangeSchema, type ReportType } from '@clinicai/shared';
 import {
   FIRST_VISIT,
   FOLLOW_UP,
@@ -30,6 +30,21 @@ type CallRow = Awaited<ReturnType<typeof callsInWindow>>[number];
 
 const ZONE = 'Asia/Kolkata';
 const at = (iso: string): Date => new Date(iso);
+
+/**
+ * The preview and the PDF group the summary into cards by its labels. A figure no card names
+ * would land in a catch-all card, so a renamed or new figure has to be given its card here.
+ */
+const expectEveryFigureInACard = (
+  type: ReportType,
+  summary: readonly { readonly label: string }[],
+): void => {
+  const carded = REPORT_KPI_CARDS[type].flatMap((card) => [
+    card.headline,
+    ...card.items.map((item) => item.label),
+  ]);
+  expect(summary.map((item) => item.label).filter((label) => !carded.includes(label))).toEqual([]);
+};
 
 describe('report formatting', () => {
   it('writes days and times in the clinic zone, not UTC', () => {
@@ -220,6 +235,7 @@ describe('building the reports', () => {
     expect(built.summary).toContainEqual({ label: 'Paid by UPI', value: 'Rs 620.50' });
     expect(built.summary).toContainEqual({ label: 'Paid by cash', value: 'Rs 700' });
     expect(built.summary).toContainEqual({ label: 'Not visited', value: '1' });
+    expectEveryFigureInACard('appointments', built.summary);
   });
 
   it('counts a patient with no visits as not yet seen', () => {
@@ -248,6 +264,7 @@ describe('building the reports', () => {
       firstVisit: '',
     });
     expect(built.summary).toContainEqual({ label: 'Not yet seen', value: '1' });
+    expectEveryFigureInACard('patients', built.summary);
   });
 
   const call = (overrides: Partial<CallRow> = {}): CallRow => ({
@@ -280,6 +297,7 @@ describe('building the reports', () => {
       recording: 'Yes',
     });
     expect(built.summary).toContainEqual({ label: 'Average answered call', value: '4:05' });
+    expectEveryFigureInACard('calls', built.summary);
   });
 
   it('names the caller as Call History does: the patient, else the name given on the call', () => {
@@ -372,6 +390,19 @@ describe('the PDF', () => {
     // About 25 rows a page: 200 rows is eight or nine pages, never three times that.
     expect(pages).toBeGreaterThan(5);
     expect(pages).toBeLessThan(12);
+  });
+
+  it('draws the full summary as cards and still fits a short report on one page', async () => {
+    const full: ReportDocument = {
+      ...document(3),
+      summary: REPORT_KPI_CARDS.appointments.flatMap((card) => [
+        { label: card.headline, value: 'Rs 58,680' },
+        ...card.items.map((item) => ({ label: item.label, value: '12' })),
+      ]),
+    };
+    const pdf = await renderReportPdf(full);
+    expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(pageCount(pdf)).toBe(1);
   });
 
   it('still renders a report with no rows', async () => {
