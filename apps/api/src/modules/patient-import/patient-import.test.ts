@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import { PATIENT_IMPORT_MAX_ROWS } from '@clinicai/shared';
 import { ValidationError } from '../../common/errors.js';
-import { buildTemplate, parseWorkbook } from './patient-import.parse.js';
+import { HEADING_SEARCH_ROWS, buildTemplate, parseWorkbook } from './patient-import.parse.js';
 
 /**
  * Reading a patient spreadsheet (D-030), from real .xlsx bytes made here. The duplicates and
@@ -58,6 +58,44 @@ describe('reading the columns', () => {
         sex: 'MALE',
       }),
     ]);
+  });
+
+  it('finds headings below guidance rows and never reads those rows as patients', async () => {
+    const bytes = await workbook(
+      ['Guidance that is not a heading'],
+      [
+        ['Required', 'Required', 'Optional'],
+        ['e.g. Example Name', 'e.g. 98765 43210', 'e.g. Female'],
+        ['Full name *', 'Phone *', 'Sex'],
+        ['Synthetic Patient', '9876543210', 'F'],
+      ],
+    );
+
+    const rows = await parseWorkbook(bytes);
+    expect(rows).toHaveLength(1);
+    expect(await okRows(bytes)).toEqual([
+      expect.objectContaining({ row: 5, fullName: 'Synthetic Patient', sex: 'FEMALE' }),
+    ]);
+  });
+
+  it(`refuses headings further down than row ${String(HEADING_SEARCH_ROWS)}`, async () => {
+    const filler = Array.from({ length: HEADING_SEARCH_ROWS }, () => ['Guidance']);
+    const bytes = await workbook(
+      ['Guidance'],
+      [...filler, ['Full name', 'Phone'], ['Synthetic Patient', '9876543210']],
+    );
+
+    await expect(parseWorkbook(bytes)).rejects.toMatchObject({
+      detail: expect.stringContaining('"Full name" and "Phone"') as string,
+    });
+  });
+
+  it('names only the heading still missing when a row has the other one', async () => {
+    const bytes = await workbook(['Full name', 'Email'], [['Synthetic Patient', '']]);
+
+    await expect(parseWorkbook(bytes)).rejects.toMatchObject({
+      detail: expect.stringMatching(/with "Phone"\./) as string,
+    });
   });
 
   it('refuses a sheet without the name and phone headings, naming the missing ones', async () => {

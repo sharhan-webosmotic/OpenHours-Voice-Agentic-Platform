@@ -25,7 +25,19 @@ export type ParsedRow =
       readonly errors: readonly { readonly field: string; readonly message: string }[];
     };
 
-const normaliseHeader = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, ' ');
+/** A trailing `*` is the template's mark for a required column, not part of the heading. */
+const normaliseHeader = (value: string): string =>
+  value
+    .trim()
+    .replace(/\s*\*+$/, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+/**
+ * How far down the heading row is looked for. The template puts its guidance above the
+ * headings, and a file in the older layout has them in row 1; both are well inside this.
+ */
+export const HEADING_SEARCH_ROWS = 20;
 
 /** Which patient field a heading names, matched without regard to case or spacing. */
 const fieldForHeader = (heading: string): PatientImportField | undefined => {
@@ -146,7 +158,48 @@ const refuse = (internal: string, detail: string): never => {
   throw new ValidationError(internal, detail, [{ field: 'body', message: detail }]);
 };
 
-/** The first sheet's rows, from row 2 down, with the headings in row 1 deciding the columns. */
+/** Which column holds which field, by the headings in one row. The first of a repeat wins. */
+const columnsOfRow = (row: ExcelJS.Row): Map<number, PatientImportField> => {
+  const columns = new Map<number, PatientImportField>();
+  row.eachCell((cell, columnNumber) => {
+    const field = fieldForHeader(cellText(cell.value));
+    if (field !== undefined && ![...columns.values()].includes(field)) {
+      columns.set(columnNumber, field);
+    }
+  });
+  return columns;
+};
+
+const missingRequired = (columns: ReadonlyMap<number, PatientImportField>): string[] =>
+  PATIENT_IMPORT_COLUMNS.filter(
+    (column) => column.required && ![...columns.values()].includes(column.field),
+  ).map((column) => column.header);
+
+/**
+ * The heading row: the first of the top rows that names every required column. Rows above it
+ * are the template's guidance and example, and are never read as patients. When no row
+ * qualifies, the one closest to qualifying is returned, so the refusal names what is missing.
+ */
+const findHeadings = (
+  sheet: ExcelJS.Worksheet,
+): { readonly rowNumber: number; readonly columns: Map<number, PatientImportField> } => {
+  let best = { rowNumber: 1, columns: columnsOfRow(sheet.getRow(1)) };
+  for (let rowNumber = 1; rowNumber <= HEADING_SEARCH_ROWS; rowNumber += 1) {
+    const columns = columnsOfRow(sheet.getRow(rowNumber));
+    if (missingRequired(columns).length === 0) {
+      return { rowNumber, columns };
+    }
+    if (missingRequired(columns).length < missingRequired(best.columns).length) {
+      best = { rowNumber, columns };
+    }
+  }
+  return best;
+};
+
+/**
+ * The first sheet's patients: every row below the heading row, with the headings deciding the
+ * columns. Row numbers are the sheet's own, so a problem points at the row a person sees.
+ */
 export const parseWorkbook = async (bytes: Uint8Array): Promise<readonly ParsedRow[]> => {
   const workbook = new ExcelJS.Workbook();
   try {
@@ -161,27 +214,20 @@ export const parseWorkbook = async (bytes: Uint8Array): Promise<readonly ParsedR
     return refuse('patient import has no sheet', 'The workbook has no sheet to read.');
   }
 
-  const columns = new Map<number, PatientImportField>();
-  sheet.getRow(1).eachCell((cell, columnNumber) => {
-    const field = fieldForHeader(cellText(cell.value));
-    if (field !== undefined && ![...columns.values()].includes(field)) {
-      columns.set(columnNumber, field);
-    }
-  });
+  const headings = findHeadings(sheet);
+  const { columns } = headings;
 
-  const missing = PATIENT_IMPORT_COLUMNS.filter(
-    (column) => column.required && ![...columns.values()].includes(column.field),
-  ).map((column) => column.header);
+  const missing = missingRequired(columns);
   if (missing.length > 0) {
     refuse(
       `patient import is missing required columns: ${missing.join(', ')}`,
-      `The first row must have the column headings ${missing.map((name) => `"${name}"`).join(' and ')}. Download the template to see the layout.`,
+      `The sheet needs a row of column headings with ${missing.map((name) => `"${name}"`).join(' and ')}. Download the template to see the layout.`,
     );
   }
 
   const rows: ParsedRow[] = [];
   sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber === 1) {
+    if (rowNumber <= headings.rowNumber) {
       return;
     }
     const cells: Partial<Record<PatientImportField, string>> = {};
