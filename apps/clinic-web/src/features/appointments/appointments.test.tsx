@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link } from 'react-router';
-import { renderWith, stubClient, user } from '../../test-support/harness';
+import { chooseOption, renderWith, stubClient, user } from '../../test-support/harness';
 import {
   APPOINTMENT_ID,
   agenda,
@@ -1217,8 +1217,8 @@ describe('the appointments list page (2026-11-30)', () => {
     renderWith(<AppointmentsPage />, stub);
     await screen.findByRole('row', { name: /Test Patient One/ });
 
-    await userEvent.selectOptions(screen.getByLabelText('Sort by'), 'start_asc');
-    await userEvent.selectOptions(screen.getByLabelText('Booked by'), 'VOICE_AGENT');
+    await chooseOption(screen.getByLabelText('Sort by'), 'Visit date, earliest first');
+    await chooseOption(screen.getByLabelText('Booked by'), 'AI receptionist');
 
     await waitFor(() => {
       const last = stub.calls.requests

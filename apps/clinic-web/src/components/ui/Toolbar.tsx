@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { cn } from './cn';
+import { Select } from './Select';
 
 /**
  * The filter row that sits above every list in the prototype.
@@ -98,20 +99,13 @@ export const FilterSelect = ({
       >
         {label}
       </label>
-      <select
+      <Select
         id={id}
         value={value}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-        className="h-10 rounded-full border border-border-chrome bg-surface pr-8 pl-4 text-sm text-default shadow-control"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+        onChange={onChange}
+        options={options}
+        className="h-10 rounded-full border border-border-chrome bg-surface pr-3.5 pl-4 text-sm text-default shadow-control"
+      />
     </div>
   );
 };
