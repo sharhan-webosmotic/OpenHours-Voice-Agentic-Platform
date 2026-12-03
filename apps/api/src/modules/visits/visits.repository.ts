@@ -148,3 +148,96 @@ export const setPaymentMode = async (
     data: { paymentMode },
   });
 };
+
+/** One line of a bill as the history keeps it: the service, its name then, and its amount. */
+export type BillLine = {
+  readonly serviceId: string;
+  readonly name: string;
+  readonly amountMinor: number;
+};
+
+export type Bill = {
+  readonly paymentMode: PaymentMode | null;
+  readonly lines: readonly BillLine[];
+};
+
+/** A visit's bill as it stands, its lines in the order they were added (v7 ids sort by time). */
+export const currentBill = async (
+  db: TenantDb,
+  organisationId: string,
+  appointmentId: string,
+): Promise<Bill> => {
+  const [appointment, lines] = await Promise.all([
+    db.appointment.findFirst({
+      where: { id: appointmentId, organisationId },
+      select: { paymentMode: true },
+    }),
+    db.visitCharge.findMany({
+      where: { organisationId, appointmentId },
+      select: { serviceId: true, name: true, amountMinor: true },
+      orderBy: { id: 'asc' },
+    }),
+  ]);
+
+  return { paymentMode: appointment?.paymentMode ?? null, lines };
+};
+
+const totalOf = (lines: readonly BillLine[]): number =>
+  lines.reduce((sum, line) => sum + line.amountMinor, 0);
+
+const revisionLines = (
+  organisationId: string,
+  revisionId: string,
+  side: 'BEFORE' | 'AFTER',
+  lines: readonly BillLine[],
+) =>
+  lines.map((line, position) => ({
+    id: uuidV7(),
+    organisationId,
+    revisionId,
+    side,
+    position,
+    ...line,
+  }));
+
+/**
+ * One correction, with the bill on each side of it (D-033). Only ever inserted: nothing in the
+ * application updates or deletes a revision, so the history stays as it happened.
+ */
+export const createChargeRevision = async (
+  db: TenantDb,
+  input: {
+    readonly organisationId: string;
+    readonly appointmentId: string;
+    readonly changedByUserId: string;
+    readonly reason: string | null;
+    readonly before: Bill;
+    readonly after: Bill;
+  },
+): Promise<void> => {
+  const id = uuidV7();
+  const { organisationId, before, after } = input;
+
+  await db.visitChargeRevision.create({
+    data: {
+      id,
+      organisationId,
+      appointmentId: input.appointmentId,
+      changedByUserId: input.changedByUserId,
+      reason: input.reason,
+      beforePaymentMode: before.paymentMode,
+      afterPaymentMode: after.paymentMode,
+      beforeTotalMinor: totalOf(before.lines),
+      afterTotalMinor: totalOf(after.lines),
+    },
+  });
+
+  const lines = [
+    ...revisionLines(organisationId, id, 'BEFORE', before.lines),
+    ...revisionLines(organisationId, id, 'AFTER', after.lines),
+  ];
+
+  if (lines.length > 0) {
+    await db.visitChargeRevisionLine.createMany({ data: lines });
+  }
+};
