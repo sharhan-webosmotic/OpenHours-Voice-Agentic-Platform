@@ -1401,6 +1401,10 @@ describe('the visit bill (D-031)', () => {
     // A line is named once the clinic's services have loaded, which can trail the dialog.
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Remove Medicine' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Card' }));
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Reason (optional)' }),
+      'Paid by card, not UPI',
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save charges' }));
 
     await waitFor(() => {
@@ -1408,7 +1412,7 @@ describe('the visit bill (D-031)', () => {
       expect(sent?.body).toEqual({
         charges: [{ serviceId: SERVICE_ID, amountMinor: null }],
         paymentMode: 'CARD',
-        reason: null,
+        reason: 'Paid by card, not UPI',
       });
     });
   });

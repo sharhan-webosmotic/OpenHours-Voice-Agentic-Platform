@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Receipt } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
+import { VISIT_CHARGE_REASON_MAX } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { TextAreaField } from '../../components/ui/Input';
 import { Overlay } from '../../components/ui/Overlay';
 import { formatMoney } from '../../lib/clinicTime';
 import { errorMessage } from '../../lib/problem';
@@ -33,6 +35,7 @@ const EditCharges = ({
   const services = useClinic().data?.services ?? [];
   const [save, saving] = useUpdateVisitChargesMutation();
   const [value, setValue] = useState<ChargesValue>(() => chargesFromBilling(appointment));
+  const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
 
   const submit = async (): Promise<void> => {
@@ -47,7 +50,8 @@ const EditCharges = ({
         input: {
           charges: [...chargesInput(value, services, appointment)],
           paymentMode: value.lines.length === 0 ? null : value.paymentMode,
-          reason: null,
+          // Blank is none: the API trims it and keeps no empty reason.
+          reason: reason.trim() === '' ? null : reason,
         },
       }).unwrap();
       onClose();
@@ -86,6 +90,18 @@ const EditCharges = ({
           onChange={(next) => {
             setValue(next);
             setProblem(undefined);
+          }}
+        />
+        <TextAreaField
+          label="Reason (optional)"
+          hint={`Shown in this visit’s charges history. ${String(reason.length)}/${String(VISIT_CHARGE_REASON_MAX)}`}
+          placeholder="For example, the ECG was done at the visit"
+          rows={2}
+          maxLength={VISIT_CHARGE_REASON_MAX}
+          value={reason}
+          disabled={saving.isLoading}
+          onChange={(event) => {
+            setReason(event.target.value);
           }}
         />
         {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
