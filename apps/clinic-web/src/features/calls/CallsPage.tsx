@@ -139,7 +139,17 @@ const CallerTag = ({ known }: { readonly known: boolean | null }) => {
       )}
     >
       <Icon size={11} strokeWidth={2.5} aria-hidden="true" />
-      {known ? 'Patient' : 'New caller'}
+      {/*
+        "New" on screen, at the clinic's request (2026-12-03), to keep the tag short. The word
+        "caller" stays for a screen reader, which would otherwise announce a bare "New".
+      */}
+      {known ? (
+        'Patient'
+      ) : (
+        <>
+          New<span className="sr-only"> caller</span>
+        </>
+      )}
     </span>
   );
 };

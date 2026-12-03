@@ -530,8 +530,11 @@ describe('the call table row (2026-12-01)', () => {
     );
 
     expect(await screen.findByText('Patient')).toBeInTheDocument();
-    expect(screen.getByText('New caller')).toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: /new caller|patient/i })).toBeNull();
+    // "New" on screen, still "New caller" to a screen reader.
+    const tag = screen.getByText('New');
+    expect(tag).toHaveTextContent('New caller');
+    expect(within(tag).getByText('caller')).toHaveClass('sr-only');
+    expect(screen.queryByRole('columnheader', { name: /new|patient/i })).toBeNull();
   });
 
   it('says nothing about the caller when the server does not say', async () => {
@@ -539,7 +542,7 @@ describe('the call table row (2026-12-01)', () => {
 
     await screen.findByText('Test Patient One');
     expect(screen.queryByText('Patient')).not.toBeInTheDocument();
-    expect(screen.queryByText('New caller')).not.toBeInTheDocument();
+    expect(screen.queryByText('New')).not.toBeInTheDocument();
   });
 
   it('plays a recorded call from its row, opening the call already playing', async () => {
