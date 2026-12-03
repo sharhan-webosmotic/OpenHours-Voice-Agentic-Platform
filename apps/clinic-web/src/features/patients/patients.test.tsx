@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
@@ -318,10 +318,9 @@ describe('the patient profile', () => {
     const month = screen.getByRole('region', { name: 'November 2026' });
     expect(within(month).getByText('16 Nov')).toBeInTheDocument();
     expect(within(month).getByText('Mon · 9:00 am')).toBeInTheDocument();
-    // The marker replaced the status chip, so it names the status in words (2026-11-30).
-    expect(
-      within(month).getByRole('img', { name: /^(Pending|AI Booking|Confirmed)$/ }),
-    ).toBeInTheDocument();
+    // The card names the status in words (2026-12-03), and the month says how many it holds.
+    expect(within(month).getByText(/^(Pending|AI Booking|Confirmed)$/)).toBeInTheDocument();
+    expect(within(month).getByText('· 1 appointment')).toBeInTheDocument();
   });
 
   it('leads with the next appointment, naming its doctor', async () => {
@@ -339,6 +338,106 @@ describe('the patient profile', () => {
     // The appointments screen's own drawer, loaded by id, with its actions.
     const dialog = await screen.findByRole('dialog', { name: 'Test Patient One' });
     expect(within(dialog).getByRole('button', { name: 'Edit or reschedule' })).toBeInTheDocument();
+  });
+
+  it('keeps the timeline newest first, month by month, with a way into every visit', async () => {
+    const [visit] = patientDetail.appointments;
+    if (visit === undefined) {
+      throw new Error('The fixture patient has no appointment.');
+    }
+    // Three visits over two months: the alternating layout must not reorder them.
+    const appointments = [
+      { ...visit, id: 'a-dec', startAt: '2026-12-02T05:00:00.000Z', serviceName: 'Review' },
+      { ...visit, id: 'a-nov-2', startAt: '2026-11-20T05:00:00.000Z', serviceName: 'Dressing' },
+      { ...visit, id: 'a-nov-1', startAt: '2026-11-03T05:00:00.000Z', serviceName: 'Consultation' },
+    ];
+    renderProfile({
+      ...baseRoutes,
+      [`GET /api/v1/patients/${PATIENT_ID}`]: { body: { ...patientDetail, appointments } },
+    });
+
+    const december = await screen.findByRole('region', { name: 'December 2026' });
+    const november = screen.getByRole('region', { name: 'November 2026' });
+    expect(december.compareDocumentPosition(november)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    expect(within(december).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(december).getByText('Review')).toBeInTheDocument();
+    const novemberVisits = within(november).getAllByRole('listitem');
+    expect(novemberVisits.map((row) => within(row).getByRole('strong').textContent)).toEqual([
+      'Dressing',
+      'Consultation',
+    ]);
+
+    // Each visit, on either side of the line, still opens its own appointment.
+    for (const row of [...within(december).getAllByRole('listitem'), ...novemberVisits]) {
+      expect(within(row).getByRole('button', { name: 'View appointment' })).toBeInTheDocument();
+    }
+  });
+
+  describe('on a fixed day', () => {
+    // Only the clock is fixed: timers stay real, so the queries and the clicks still run.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-25T06:00:00.000Z'));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const visit = (id: string, startAt: string, serviceName: string) => {
+      const [first] = patientDetail.appointments;
+      if (first === undefined) {
+        throw new Error('The fixture patient has no appointment.');
+      }
+      return { ...first, id, startAt, serviceName };
+    };
+
+    const withAppointments = (appointments: readonly ReturnType<typeof visit>[]) => ({
+      ...baseRoutes,
+      [`GET /api/v1/patients/${PATIENT_ID}`]: { body: { ...patientDetail, appointments } },
+    });
+
+    it('marks today between what is still to come and what has happened', async () => {
+      renderProfile(
+        withAppointments([
+          visit('a-1', '2026-11-30T05:00:00.000Z', 'Review'),
+          visit('a-2', '2026-11-20T05:00:00.000Z', 'Dressing'),
+        ]),
+      );
+
+      const today = await screen.findByRole('separator', { name: 'Today · Wed 25 Nov' });
+      const after = screen.getByText('Review').closest('li');
+      const before = screen.getByText('Dressing').closest('li');
+      expect(after?.compareDocumentPosition(today)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(today.compareDocumentPosition(before as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      // A separator, not an appointment: the month still counts two.
+      const month = screen.getByRole('region', { name: 'November 2026' });
+      expect(within(month).getAllByRole('listitem')).toHaveLength(2);
+    });
+
+    it('folds the months after the first three behind one button', async () => {
+      renderProfile(
+        withAppointments([
+          visit('a-nov', '2026-11-10T05:00:00.000Z', 'Review'),
+          visit('a-oct', '2026-10-10T05:00:00.000Z', 'Review'),
+          visit('a-sep', '2026-09-10T05:00:00.000Z', 'Review'),
+          visit('a-aug', '2026-08-10T05:00:00.000Z', 'Dressing'),
+          visit('a-jul', '2026-07-10T05:00:00.000Z', 'Dressing'),
+        ]),
+      );
+
+      await screen.findByRole('region', { name: 'September 2026' });
+      expect(screen.queryByRole('region', { name: 'August 2026' })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Show 2 earlier appointments' }));
+
+      expect(screen.getByRole('region', { name: 'August 2026' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'July 2026' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show fewer' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+    });
   });
 
   it('offers no upload or follow-up control that has nothing behind it', async () => {
