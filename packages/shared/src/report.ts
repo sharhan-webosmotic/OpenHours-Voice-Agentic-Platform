@@ -35,3 +35,125 @@ export const reportRangeSchema = z
   });
 
 export type ReportRange = z.infer<typeof reportRangeSchema>;
+
+/**
+ * A summary figure's status, drawn as a coloured dot beside its label. The label is always
+ * shown with it, so the colour is never the only signal.
+ */
+export type ReportKpiTone = 'success' | 'warning' | 'danger';
+
+type ReportKpiCardSpec = {
+  readonly heading: string;
+  /** The label of the figure shown large: the card's one number to read first. */
+  readonly headline: string;
+  readonly items: readonly { readonly label: string; readonly tone?: ReportKpiTone }[];
+};
+
+/**
+ * How a report's summary is grouped into cards, by the labels the API writes. One table for
+ * the preview and the PDF, so the two show the same cards in the same order (D-029).
+ */
+export const REPORT_KPI_CARDS: Readonly<Record<ReportType, readonly ReportKpiCardSpec[]>> = {
+  patients: [
+    {
+      heading: 'Patients',
+      headline: 'Patients registered',
+      items: [{ label: 'Have attended a visit' }, { label: 'Not yet seen' }],
+    },
+  ],
+  appointments: [
+    {
+      heading: 'Appointments',
+      headline: 'Appointments',
+      items: [
+        { label: 'First visits' },
+        { label: 'Follow-ups' },
+        { label: 'Booked by the AI receptionist' },
+      ],
+    },
+    {
+      heading: 'Outcomes',
+      headline: 'Visited',
+      items: [
+        { label: 'Cancelled', tone: 'danger' },
+        { label: 'Not visited', tone: 'warning' },
+      ],
+    },
+    {
+      heading: 'Payments',
+      headline: 'Amount charged',
+      items: [{ label: 'Paid by cash' }, { label: 'Paid by UPI' }, { label: 'Paid by card' }],
+    },
+  ],
+  calls: [
+    {
+      heading: 'Calls',
+      headline: 'Calls',
+      items: [{ label: 'Incoming / outgoing' }, { label: 'Patients / new callers' }],
+    },
+    {
+      heading: 'Answered',
+      headline: 'Answered',
+      items: [
+        { label: 'Missed', tone: 'danger' },
+        { label: 'Led to a booking', tone: 'success' },
+        { label: 'Average answered call' },
+      ],
+    },
+  ],
+};
+
+export type ReportKpiFigure = {
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: ReportKpiTone;
+};
+
+export type ReportKpiCard = {
+  readonly heading: string;
+  readonly headline: ReportKpiFigure | undefined;
+  readonly items: readonly ReportKpiFigure[];
+};
+
+/** Holds any figure no card names, so a new one shows up rather than vanishing. */
+export const REPORT_KPI_OTHER_HEADING = 'Other figures';
+
+/**
+ * A report's summary as its cards. A figure with no value is left out, as the flat summary
+ * always did, and a card left with nothing to show is dropped.
+ */
+export const groupReportSummary = (
+  type: ReportType,
+  summary: readonly { readonly label: string; readonly value: string }[],
+): ReportKpiCard[] => {
+  const values = new Map(
+    summary.filter((item) => item.value !== '').map((item) => [item.label, item.value]),
+  );
+  const used = new Set<string>();
+
+  const figure = (label: string, tone?: ReportKpiTone): ReportKpiFigure | undefined => {
+    const value = values.get(label);
+    if (value === undefined) {
+      return undefined;
+    }
+    used.add(label);
+    return tone === undefined ? { label, value } : { label, value, tone };
+  };
+
+  const cards: ReportKpiCard[] = REPORT_KPI_CARDS[type].map((spec) => ({
+    heading: spec.heading,
+    headline: figure(spec.headline),
+    items: spec.items
+      .map((item) => figure(item.label, item.tone))
+      .filter((item): item is ReportKpiFigure => item !== undefined),
+  }));
+
+  const others = [...values]
+    .filter(([label]) => !used.has(label))
+    .map(([label, value]) => ({ label, value }));
+  if (others.length > 0) {
+    cards.push({ heading: REPORT_KPI_OTHER_HEADING, headline: undefined, items: others });
+  }
+
+  return cards.filter((card) => card.headline !== undefined || card.items.length > 0);
+};

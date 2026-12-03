@@ -86,10 +86,16 @@ export {
 } from './patient-report.js';
 
 export {
+  groupReportSummary,
+  REPORT_KPI_CARDS,
+  REPORT_KPI_OTHER_HEADING,
   REPORT_MAX_RANGE_DAYS,
   REPORT_MAX_ROWS,
   REPORT_TYPES,
   reportRangeSchema,
+  type ReportKpiCard,
+  type ReportKpiFigure,
+  type ReportKpiTone,
   type ReportRange,
   type ReportType,
 } from './report.js';
