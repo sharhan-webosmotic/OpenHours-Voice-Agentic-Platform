@@ -189,6 +189,16 @@ describe('the reports', () => {
     expect(Buffer.from(body.contentBase64, 'base64').subarray(0, 5).toString('latin1')).toBe(
       '%PDF-',
     );
+    // Each appointment row links to that appointment in the dashboard, by its id alone.
+    const links = [
+      ...Buffer.from(body.contentBase64, 'base64')
+        .toString('latin1')
+        .matchAll(/\/URI \(([^)]*)\)/g),
+    ].map((match) => match[1] ?? '');
+    expect(links.length).toBeGreaterThanOrEqual(3);
+    for (const link of links) {
+      expect(link).toMatch(/^https?:\/\/[^/]+\/appointments\?open=[0-9a-f-]{36}$/);
+    }
 
     const audited = await asPlatform(ownerClient(), (tx) =>
       tx.auditLog.findFirst({
