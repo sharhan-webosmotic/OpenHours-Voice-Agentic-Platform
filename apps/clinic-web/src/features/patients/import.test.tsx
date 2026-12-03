@@ -128,6 +128,13 @@ describe('importing patients', () => {
     expect(await within(dialog).findByRole('button', { name: 'Nothing to import' })).toBeDisabled();
   });
 
+  it('says the template explains its columns on the sheet itself', async () => {
+    renderWith(<PatientsPage />, signedIn());
+    const dialog = await openDialog();
+
+    expect(within(dialog).getByText(/top of the sheet explains each column/)).toBeInTheDocument();
+  });
+
   it('downloads the template', async () => {
     vi.stubGlobal(
       'URL',

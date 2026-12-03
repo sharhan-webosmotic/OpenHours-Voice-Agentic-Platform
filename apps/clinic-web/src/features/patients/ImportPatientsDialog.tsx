@@ -202,8 +202,8 @@ export const ImportPatientsDialog = ({ onClose }: { readonly onClose: () => void
           <>
             <ol className="m-0 flex list-decimal flex-col gap-1 pl-5 text-muted text-sm">
               <li>
-                Download the template and fill in one patient per row. Full name and Phone are
-                required; the other columns are optional.
+                Download the template and fill in one patient per row, below the headings. The top
+                of the sheet explains each column. Only Full name and Phone are required.
               </li>
               <li>Choose the file and check it. Nothing is saved yet.</li>
               <li>Import the patients the check found. Duplicates are skipped.</li>
