@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
-import { renderWith, stubClient, user } from '../../test-support/harness';
+import { renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import { baseRoutes, PATIENT_ID, patientDetail, patientList } from '../../test-support/fixtures';
 import { PatientsPage } from './PatientsPage';
 import { PatientProfilePage } from './PatientProfilePage';
@@ -198,6 +198,37 @@ describe('adding a patient', () => {
       // +91 applied by the shared schema's own transform, not by anything in the screen.
       expect(sent?.body).toMatchObject({ phone: '+919876543210', fullName: 'Test Patient Two' });
     });
+    // The toast never names the patient: a waiting patient can read a reception screen.
+    const toast = await toasts().findByText('Patient added');
+    expect(toast).not.toHaveTextContent('Test Patient Two');
+  });
+
+  it('shows the server’s refusal in an error toast and keeps the form open (2026-12-03)', async () => {
+    renderWith(
+      <PatientsPage />,
+      signedIn({
+        ...baseRoutes,
+        'POST /api/v1/patients': {
+          status: 409,
+          body: {
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            detail: 'A patient with that phone number already exists.',
+          },
+        },
+      }),
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: /Add Patient/ }));
+    await userEvent.type(screen.getByLabelText('Full name'), 'Test Patient Two');
+    await userEvent.type(screen.getByLabelText('Phone number'), '98765 43210');
+    await userEvent.click(screen.getByRole('button', { name: 'Save patient' }));
+
+    expect(
+      await toasts().findByText('A patient with that phone number already exists.'),
+    ).toHaveTextContent(/^Error:/);
+    expect(screen.getByLabelText('Full name')).toHaveValue('Test Patient Two');
   });
 
   it('sends the sex and email chosen, and a blank email as not recorded', async () => {

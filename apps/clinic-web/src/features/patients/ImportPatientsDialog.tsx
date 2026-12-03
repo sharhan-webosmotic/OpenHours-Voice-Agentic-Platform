@@ -12,6 +12,7 @@ import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { saveBase64File } from '../../lib/saveFile';
 import { useImportPatientsMutation, usePatientImportTemplateMutation } from './api';
 
@@ -105,6 +106,7 @@ export const ImportPatientsDialog = ({ onClose }: { readonly onClose: () => void
   const [done, setDone] = useState<PatientImportSummary | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [sendImport, sending] = useImportPatientsMutation();
+  const toast = useToast();
   const [fetchTemplate, fetchingTemplate] = usePatientImportTemplateMutation();
 
   /** The file with the workbook type set, since a browser may leave a file's type blank. */
@@ -144,9 +146,11 @@ export const ImportPatientsDialog = ({ onClose }: { readonly onClose: () => void
         setChecked(summary);
       } else {
         setDone(summary);
+        // A count, never a name: the toast outlives the dialog on a shared reception screen.
+        toast.success(`${plural(summary.created, 'patient')} imported`);
       }
     } catch (error) {
-      setProblem(errorMessage(error, 'The file could not be read. Check it and try again.'));
+      toast.error(errorMessage(error, 'The file could not be read. Check it and try again.'));
     }
   };
 
@@ -155,8 +159,9 @@ export const ImportPatientsDialog = ({ onClose }: { readonly onClose: () => void
     try {
       const template = await fetchTemplate().unwrap();
       saveBase64File(template.fileName, template.contentBase64, PATIENT_IMPORT_CONTENT_TYPE);
+      toast.success('Template downloaded');
     } catch (error) {
-      setProblem(errorMessage(error, 'The template could not be downloaded. Try again.'));
+      toast.error(errorMessage(error, 'The template could not be downloaded. Try again.'));
     }
   };
 

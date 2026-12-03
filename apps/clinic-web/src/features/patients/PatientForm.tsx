@@ -11,6 +11,7 @@ import { Overlay } from '../../components/ui/Overlay';
 import { cn } from '../../components/ui/cn';
 import { zodResolver } from '../../lib/zodResolver';
 import { applyServerErrors } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { useCan } from '../../lib/useCan';
 import { useCreatePatientMutation, useUpdatePatientMutation } from './api';
 import { ReportFilesPicker } from './ReportFilesPicker';
@@ -73,7 +74,7 @@ export const PatientForm = ({
 }) => {
   const [createPatient, creating] = useCreatePatientMutation();
   const [updatePatient, updating] = useUpdatePatientMutation();
-  const [formError, setFormError] = useState<string | undefined>(undefined);
+  const toast = useToast();
   const isNew = patient === undefined;
   const mayUploadReports = useCan('prescriptions', 'write');
   const canAttachReports = isNew && mayUploadReports;
@@ -104,12 +105,12 @@ export const PatientForm = ({
   });
 
   const finish = (patientId: string): void => {
+    toast.success(patient === undefined ? 'Patient added' : 'Patient updated');
     onSaved?.(patientId);
     onClose();
   };
 
   const submit = handleSubmit(async (values) => {
-    setFormError(undefined);
     setUploadProblem(undefined);
 
     let patientId: string;
@@ -123,7 +124,12 @@ export const PatientForm = ({
       patientId = savedPatientId ?? (await createPatient(values).unwrap()).patientId;
       setSavedPatientId(patientId);
     } catch (error) {
-      setFormError(applyServerErrors(error, setError, 'The patient was not saved.'));
+      // Field errors land on their fields. What is left, the detail or an error for no field,
+      // is the toast.
+      const unmapped = applyServerErrors(error, setError, 'The patient was not saved.');
+      if (unmapped !== undefined) {
+        toast.error(unmapped);
+      }
       return;
     }
 
@@ -132,6 +138,7 @@ export const PatientForm = ({
 
       if (outcome.failed.length > 0) {
         setReportFiles(outcome.failed);
+        toast.error('The patient was saved, but some reports were not uploaded.');
         setUploadProblem(
           `The patient was saved, but ${String(outcome.failed.length)} of ${String(reportFiles.length)} reports could not be uploaded. ${outcome.problem ?? ''} Retry, or close and add them from the patient’s profile.`,
         );
@@ -188,7 +195,6 @@ export const PatientForm = ({
           void submit();
         }}
       >
-        {formError !== undefined && <Alert kind="danger">{formError}</Alert>}
         {uploadProblem !== undefined && <Alert kind="warning">{uploadProblem}</Alert>}
 
         {/*

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PatientImportSummary } from '@clinicai/api-client';
 import { PATIENT_IMPORT_CONTENT_TYPE } from '@clinicai/shared';
-import { renderWith, stubClient, user, type StubRoutes } from '../../test-support/harness';
+import { renderWith, stubClient, toasts, user, type StubRoutes } from '../../test-support/harness';
 import { baseRoutes } from '../../test-support/fixtures';
 import { PatientsPage } from './PatientsPage';
 
@@ -111,6 +111,7 @@ describe('importing patients', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Import 2 patients' }));
 
     expect(await within(dialog).findByText('2 patients imported')).toBeInTheDocument();
+    expect(await toasts().findByText('2 patients imported')).toHaveTextContent(/^Done:/);
     expect(imports(stub).map((request) => request.path)).toEqual([
       `${IMPORT_PATH}?dryRun=true`,
       `${IMPORT_PATH}?dryRun=false`,
@@ -202,6 +203,7 @@ describe('importing patients', () => {
     await waitFor(() => {
       expect(click).toHaveBeenCalled();
     });
+    expect(await toasts().findByText('Template downloaded')).toBeInTheDocument();
   });
 
   it('is not offered to a role that may not add patients', async () => {
