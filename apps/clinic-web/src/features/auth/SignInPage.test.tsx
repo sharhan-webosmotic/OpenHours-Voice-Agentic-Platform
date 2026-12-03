@@ -8,7 +8,11 @@ import {
   FORBIDDEN_TYPE,
 } from '@clinicai/api-client';
 import { problem, renderWith, stubClient, user } from '../../test-support/harness';
+import { Route, Routes, useLocation } from 'react-router';
 import { AppRoutes } from '../../app/routes';
+import { RequireSession } from '../../app/RequireSession';
+import { SignInPage } from './SignInPage';
+import { APPOINTMENT_ID, baseRoutes } from '../../test-support/fixtures';
 
 /**
  * The sign-in screen.
@@ -124,6 +128,43 @@ describe('where it goes next', () => {
     await signIn('owner@clinic.example', 'password');
 
     expect(await screen.findByRole('heading', { name: 'Patients' })).toBeInTheDocument();
+  });
+
+  it('keeps the query of the page they asked for', async () => {
+    const Probe = () => {
+      const location = useLocation();
+      return <p>{`At ${location.pathname}${location.search}`}</p>;
+    };
+    const stub = stubClient({ user: user('CLINIC_OWNER') });
+    renderWith(
+      <Routes>
+        <Route path="/sign-in" element={<SignInPage audienceNote="Test" />} />
+        <Route element={<RequireSession />}>
+          <Route path="/somewhere" element={<Probe />} />
+        </Route>
+      </Routes>,
+      stub,
+      ['/somewhere?open=0199ff00-0000-7000-8000-000000010555'],
+    );
+
+    await screen.findByRole('button', { name: 'Sign in' });
+    await signIn('owner@clinic.example', 'password');
+
+    expect(
+      await screen.findByText('At /somewhere?open=0199ff00-0000-7000-8000-000000010555'),
+    ).toBeInTheDocument();
+  });
+
+  it('opens the appointment a report PDF linked to once they sign in', async () => {
+    const stub = stubClient({ user: user('CLINIC_OWNER'), routes: baseRoutes });
+    // A report PDF links an appointment as /appointments?open=<id>. Signed out, the query
+    // must survive the trip through sign-in, or they land on the list instead.
+    renderWith(<AppRoutes />, stub, [`/appointments?open=${APPOINTMENT_ID}`]);
+
+    await screen.findByRole('button', { name: 'Sign in' });
+    await signIn('owner@clinic.example', 'password');
+
+    expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
   });
 
   it('sends a user with a temporary password to the change screen, not to the dashboard', async () => {
