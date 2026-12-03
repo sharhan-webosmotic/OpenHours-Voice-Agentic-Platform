@@ -35,11 +35,15 @@ const KpiCard = ({ card }: { readonly card: ReportKpiCard }) => {
        * Side by side once the card is wide enough, as the Overview's "today" card sits its ring
        * beside its breakdown: the figures stay above the fold and the table starts sooner. A
        * narrow card (a phone, or three across on a tablet) stacks them instead.
+       *
+       * The body fills the card, and cards in a row share one height, so centring the number
+       * in it puts every card's number on one line, and starting the rows at the top lines up
+       * each card's first row, however many rows each has.
        */}
-      <dl className="m-0 flex flex-col gap-2 @[18rem]:flex-row @[18rem]:items-center @[18rem]:gap-4">
+      <dl className="m-0 flex flex-1 flex-col gap-2 @[18rem]:flex-row @[18rem]:gap-4">
         {card.headline !== undefined && (
           // The number sits above its label on screen; the label still comes first to a reader.
-          <div className="flex shrink-0 flex-col-reverse gap-0.5">
+          <div className="flex shrink-0 flex-col-reverse gap-0.5 @[18rem]:self-center">
             <dt className="text-muted text-xs">{card.headline.label}</dt>
             <dd className="m-0 font-bold text-2xl text-default tabular-nums tracking-[-0.6px]">
               {card.headline.value}

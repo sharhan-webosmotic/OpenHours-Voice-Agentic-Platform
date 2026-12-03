@@ -1,9 +1,11 @@
+import { useRef, useState } from 'react';
 import type { ReportDocument } from '@clinicai/api-client';
 import { groupReportSummary } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Badge, type BadgeKind } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 import { ReportKpis } from './ReportKpis';
+import { REPORT_PAGE_SIZES, ReportPager, type ReportPageSize } from './ReportPager';
 
 /**
  * A report as the PDF will print it: the same header, the same summary cards, the same columns
@@ -14,6 +16,10 @@ import { ReportKpis } from './ReportKpis';
  * A denser table than the directory screens use, because a report has up to twelve columns and
  * is read as a document rather than worked from row by row. It scrolls sideways on a narrow
  * screen rather than squeezing every column to a word.
+ *
+ * The rows are shown a page at a time, because a report can hold thousands. The page is the
+ * screen's alone: the PDF prints every row, and a new report starts again at page one, as the
+ * page that shows it is keyed on the report.
  */
 
 /**
@@ -31,6 +37,18 @@ const Cell = ({ column, value }: { readonly column: string; readonly value: stri
 };
 
 export const ReportPreview = ({ report }: { readonly report: ReportDocument }) => {
+  const [pageSize, setPageSize] = useState<ReportPageSize>(REPORT_PAGE_SIZES[0]);
+  const [page, setPage] = useState(1);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const rows = report.rows.slice((page - 1) * pageSize, page * pageSize);
+  const paged = report.rows.length > REPORT_PAGE_SIZES[0];
+
+  /** A new page starts at its first row, not wherever the last page's Next button was. */
+  const goTo = (next: number): void => {
+    setPage(next);
+    tableRef.current?.scrollIntoView({ block: 'start' });
+  };
+
   return (
     <article
       aria-label={`${report.title} preview`}
@@ -59,7 +77,10 @@ export const ReportPreview = ({ report }: { readonly report: ReportDocument }) =
           Nothing in this period. Try a wider date range.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border-chrome/70">
+        <div
+          ref={tableRef}
+          className="scroll-mt-24 overflow-x-auto rounded-2xl border border-border-chrome/70"
+        >
           <table className="w-full border-collapse text-xs max-md:block md:min-w-[960px]">
             <caption className="sr-only">
               {report.title}, {report.rangeLabel}
@@ -78,10 +99,10 @@ export const ReportPreview = ({ report }: { readonly report: ReportDocument }) =
               </tr>
             </thead>
             <tbody className="max-md:block">
-              {report.rows.map((row, index) => (
+              {rows.map((row, index) => (
                 <tr
                   // Rows have no id of their own in a report; the order is the report's.
-                  key={index}
+                  key={(page - 1) * pageSize + index}
                   className={cn(
                     'border-border-chrome/70 border-b last:border-b-0 max-md:block max-md:px-4 max-md:py-3',
                     index % 2 === 1 && 'bg-surface-muted/60',
@@ -101,6 +122,19 @@ export const ReportPreview = ({ report }: { readonly report: ReportDocument }) =
             </tbody>
           </table>
         </div>
+      )}
+
+      {paged && (
+        <ReportPager
+          page={page}
+          pageSize={pageSize}
+          total={report.rows.length}
+          onPage={goTo}
+          onPageSize={(size) => {
+            setPageSize(size);
+            goTo(1);
+          }}
+        />
       )}
     </article>
   );

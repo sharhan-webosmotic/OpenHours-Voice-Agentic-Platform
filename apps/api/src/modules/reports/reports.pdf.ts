@@ -109,7 +109,7 @@ const drawKpiCard = (
           pdf.font(BOLD).fontSize(16).widthOfString(card.headline.value),
           pdf.font(FONT).fontSize(7.5).widthOfString(card.headline.label),
         );
-  // Centred down the rows beside it.
+  // Centred in the body, which every card in the row shares, so the numbers line up.
   const headlineTop = bodyTop + (bodyHeight - KPI_HEADLINE_HEIGHT) / 2;
   if (card.headline !== undefined) {
     pdf
@@ -145,7 +145,8 @@ const drawKpiCard = (
       .stroke();
   }
 
-  let y = bodyTop + (bodyHeight - card.items.length * KPI_ROW) / 2 + 2;
+  // From the top, so each card's first row lines up with its neighbours' however many it has.
+  let y = bodyTop + 2;
   for (const item of card.items) {
     // The dot sits beside its label, never in place of it, as on the screen.
     const labelX = item.tone === undefined ? rowsX : rowsX + 8;

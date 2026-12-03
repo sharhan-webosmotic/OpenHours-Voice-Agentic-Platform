@@ -139,7 +139,6 @@ describe('building the reports', () => {
           patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
           doctor: { fullName: 'Dr Synthetic' },
           service: { name: 'Consultation' },
-          prescriptions: [{ id: 'rx1' }],
           paymentMode: 'UPI',
           visitCharges: [{ amountMinor: 50_000 }, { amountMinor: 12_050 }],
         },
@@ -156,7 +155,6 @@ describe('building the reports', () => {
           patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
           doctor: { fullName: 'Dr Synthetic' },
           service: null,
-          prescriptions: [],
           paymentMode: null,
           visitCharges: [],
         },
@@ -171,7 +169,7 @@ describe('building the reports', () => {
       status: 'Visited',
       visitType: FIRST_VISIT,
       bookedBy: 'AI receptionist',
-      prescription: 'Yes',
+      bookedOn: '29 Nov 2026, 11:30 am',
       phone: '+91 98765 43210',
     });
     expect(built.rows[1]).toMatchObject({
@@ -181,6 +179,26 @@ describe('building the reports', () => {
     });
     expect(built.summary).toContainEqual({ label: 'First visits', value: '1' });
     expect(built.summary).toContainEqual({ label: 'Follow-ups', value: '1' });
+  });
+
+  it('puts the appointment’s date and time and when it was booked first, with no prescription column', () => {
+    const built = buildAppointments([], new Map(), ZONE);
+
+    expect(built.columns.map((column) => column.label)).toEqual([
+      'Date',
+      'Time',
+      'Booked on',
+      'Patient',
+      'Phone',
+      'Doctor',
+      'Service',
+      'Status',
+      'Visit type',
+      'Booked by',
+      'Amount',
+      'Paid by',
+      'Rescheduled / cancelled',
+    ]);
   });
 
   it('writes each visit’s bill and the period’s totals, and leaves an unbilled visit blank (D-031)', () => {
@@ -194,7 +212,6 @@ describe('building the reports', () => {
       patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
       doctor: { fullName: 'Dr Synthetic' },
       service: { name: 'Consultation' },
-      prescriptions: [],
     };
     const built = buildAppointments(
       [

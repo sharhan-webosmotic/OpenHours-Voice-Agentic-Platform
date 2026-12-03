@@ -64,6 +64,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** A report long enough to page through: 60 synthetic appointments. */
+const long: ReportDocument = {
+  ...document_,
+  rows: Array.from({ length: 60 }, (_, index) => ({
+    date: '02 Nov 2026',
+    patient: `Test Patient ${String(index + 1)}`,
+    visitType: 'Follow-up',
+  })),
+  rowCount: 60,
+};
+
+const bodyRows = (preview: HTMLElement): HTMLElement[] =>
+  within(preview).getAllByRole('row').slice(1);
+
 describe('the reports page', () => {
   it('asks for the chosen report and period, and shows it with its summary', async () => {
     const stub = signedIn();
@@ -143,6 +157,76 @@ describe('the reports page', () => {
     const outcomes = within(preview).getByRole('region', { name: 'Outcomes' });
     expect(within(outcomes).getByText('Cancelled')).toBeInTheDocument();
     expect(within(outcomes).getByText('Not visited')).toBeInTheDocument();
+  });
+
+  it('shows a long report 25 rows at a time, and 50 when asked', async () => {
+    // jsdom does not scroll; turning the page moves the table into view in a real browser.
+    Element.prototype.scrollIntoView = vi.fn();
+    renderWith(<ReportsPage />, signedIn({ 'GET /api/v1/reports/appointments': { body: long } }), [
+      '/reports?type=appointments&from=2026-11-01&to=2026-11-30',
+    ]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    const pages = within(preview).getByRole('navigation', { name: 'Report pages' });
+    expect(bodyRows(preview)).toHaveLength(25);
+    expect(within(pages).getByText('Rows 1 to 25 of 60')).toBeInTheDocument();
+    expect(within(pages).getByRole('button', { name: 'Previous' })).toBeDisabled();
+
+    await userEvent.click(within(pages).getByRole('button', { name: 'Next' }));
+    expect(within(preview).getByText('Test Patient 26')).toBeInTheDocument();
+    expect(within(preview).queryByText('Test Patient 25')).not.toBeInTheDocument();
+
+    await userEvent.click(within(pages).getByRole('button', { name: 'Next' }));
+    expect(bodyRows(preview)).toHaveLength(10);
+    expect(within(pages).getByText('Rows 51 to 60 of 60')).toBeInTheDocument();
+    expect(within(pages).getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    await userEvent.click(within(pages).getByRole('button', { name: '50' }));
+    expect(within(pages).getByRole('button', { name: '50' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(bodyRows(preview)).toHaveLength(50);
+    expect(within(pages).getByText('Page 1 of 2')).toBeInTheDocument();
+  });
+
+  it('shows no pages for a report that fits on one', async () => {
+    renderWith(<ReportsPage />, signedIn(), [
+      '/reports?type=appointments&from=2026-11-01&to=2026-11-30',
+    ]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    expect(
+      within(preview).queryByRole('navigation', { name: 'Report pages' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('downloads the whole report whatever page is on screen', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    vi.stubGlobal(
+      'URL',
+      Object.assign(Object.create(URL) as typeof URL, {
+        createObjectURL: vi.fn(() => 'blob:report'),
+        revokeObjectURL: vi.fn(),
+      }),
+    );
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    const stub = signedIn({ 'GET /api/v1/reports/appointments': { body: long } });
+    renderWith(<ReportsPage />, stub, ['/reports?type=appointments&from=2026-11-01&to=2026-11-30']);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(within(preview).getByRole('button', { name: 'Next' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+
+    await waitFor(() => {
+      expect(click).toHaveBeenCalled();
+    });
+    // The same request as from page one: the period alone, no page, so the PDF holds every row.
+    expect(
+      stub.calls.requests.filter((request) => request.path.includes('/pdf')).map((r) => r.path),
+    ).toEqual(['/api/v1/reports/appointments/pdf?from=2026-11-01&to=2026-11-30']);
   });
 
   it('refuses a period that ends before it starts, without asking the server', async () => {
