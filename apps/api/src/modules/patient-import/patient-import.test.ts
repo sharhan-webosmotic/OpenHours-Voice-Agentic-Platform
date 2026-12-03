@@ -276,6 +276,41 @@ describe('the template', () => {
     }
   });
 
+  it('colours a row missing a required value red, and a repeated name and phone amber', async () => {
+    const sheet = await template();
+    const lastRow = String(TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS);
+
+    // exceljs reads the rules back but leaves this property out of its typings.
+    const { conditionalFormattings } = sheet as unknown as { conditionalFormattings: unknown };
+    expect(conditionalFormattings).toEqual([
+      expect.objectContaining({
+        ref: `A7:G${lastRow}`,
+        rules: [
+          expect.objectContaining({
+            type: 'expression',
+            formulae: [
+              'AND(SUMPRODUCT(LEN(TRIM($A7:$G7)))>0,OR(LEN(TRIM($A7))=0,LEN(TRIM($B7))=0))',
+            ],
+          }),
+          expect.objectContaining({
+            type: 'expression',
+            formulae: [
+              'AND(LEN(TRIM($A7))>0,LEN(TRIM($B7))>0,COUNTIFS($A$7:$A7,$A7,$B$7:$B7,$B7)>1)',
+            ],
+          }),
+        ],
+      }),
+    ]);
+  });
+
+  it('explains the colours in words on the sheet, not by colour alone', async () => {
+    const sheet = await template();
+
+    expect(sheet.getCell(2, 1).text).toContain(
+      'a row turns red if Full name or Phone is missing, and amber if its name and phone repeat an earlier row',
+    );
+  });
+
   it('refuses the empty template as having no patients, never reading its guidance', async () => {
     await expect(parseWorkbook(new Uint8Array(await buildTemplate()))).rejects.toMatchObject({
       detail: 'The sheet has headings but no patients under them.',

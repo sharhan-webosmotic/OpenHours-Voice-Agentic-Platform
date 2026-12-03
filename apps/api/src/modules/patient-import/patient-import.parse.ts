@@ -332,6 +332,68 @@ const HEADING_FILL: ExcelJS.Fill = {
 };
 const MUTED = { argb: 'FF6B7280' };
 
+const MISSING_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  bgColor: { argb: 'FFFDE2E2' },
+};
+const REPEAT_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  bgColor: { argb: 'FFFEF3C7' },
+};
+
+/**
+ * Highlights, while the sheet is filled in, the two mistakes the import would refuse or skip.
+ *
+ * Red: a row with something in it but a required column blank, which the import refuses. This
+ * is the import's own rule exactly. Amber: a row whose name and phone repeat an earlier row,
+ * which the import skips. That one is a hint, not the rule: Excel compares the text as typed
+ * (ignoring case), while the import also ignores spacing and reads 98765 43210 and
+ * +91 98765 43210 as one number, so the import can skip a row Excel did not colour.
+ * Red has the higher priority, so a row that matches both shows red.
+ */
+const addRowChecks = (sheet: ExcelJS.Worksheet, firstRow: number, lastRow: number): void => {
+  const letterOf = (field: PatientImportField): string =>
+    sheet.getColumn(PATIENT_IMPORT_COLUMNS.findIndex((column) => column.field === field) + 1)
+      .letter;
+  const first = sheet.getColumn(1).letter;
+  const last = sheet.getColumn(PATIENT_IMPORT_COLUMNS.length).letter;
+  const name = letterOf('fullName');
+  const phone = letterOf('phone');
+  const row = String(firstRow);
+
+  const cell = (letter: string): string => `$${letter}${row}`;
+  const blank = (letter: string): string => `LEN(TRIM(${cell(letter)}))=0`;
+  const filled = (letter: string): string => `LEN(TRIM(${cell(letter)}))>0`;
+  const required = PATIENT_IMPORT_COLUMNS.filter((column) => column.required).map((column) =>
+    blank(letterOf(column.field)),
+  );
+  const upToHere = (letter: string): string => `$${letter}$${row}:${cell(letter)}`;
+
+  sheet.addConditionalFormatting({
+    ref: `${first}${row}:${last}${String(lastRow)}`,
+    rules: [
+      {
+        type: 'expression',
+        priority: 1,
+        formulae: [
+          `AND(SUMPRODUCT(LEN(TRIM(${cell(first)}:${cell(last)})))>0,OR(${required.join(',')}))`,
+        ],
+        style: { fill: MISSING_FILL },
+      },
+      {
+        type: 'expression',
+        priority: 2,
+        formulae: [
+          `AND(${filled(name)},${filled(phone)},COUNTIFS(${upToHere(name)},${cell(name)},${upToHere(phone)},${cell(phone)})>1)`,
+        ],
+        style: { fill: REPEAT_FILL },
+      },
+    ],
+  });
+};
+
 /**
  * The template: one sheet, with how to fill it in above the headings, so a receptionist never
  * has to find a second sheet. Rows 1 to 5 are guidance and an example, row 6 is the headings
@@ -376,9 +438,10 @@ export const buildTemplate = async (): Promise<Buffer> => {
     'are guidance and headings and are never imported, so leave them in place. Columns marked * are required. ' +
     'A row with the same name and phone as a patient already registered, or as an earlier row, is skipped. ' +
     'People who share a phone but have different names are each added. ' +
+    'While you type, a row turns red if Full name or Phone is missing, and amber if its name and phone repeat an earlier row. ' +
     `Up to ${PATIENT_IMPORT_MAX_ROWS.toLocaleString('en-IN')} patients and ${String(PATIENT_IMPORT_MAX_BYTES / (1024 * 1024))} MB in one file.`;
   sheet.getCell(2, 1).alignment = { wrapText: true, vertical: 'top' };
-  sheet.getRow(2).height = 48;
+  sheet.getRow(2).height = 64;
 
   PATIENT_IMPORT_COLUMNS.forEach((column, index) => {
     const guide = TEMPLATE_GUIDE[column.field];
@@ -426,6 +489,8 @@ export const buildTemplate = async (): Promise<Buffer> => {
       error: 'Choose Female or Male from the list, or leave it blank.',
     };
   }
+
+  addRowChecks(sheet, firstDataRow, firstDataRow + PATIENT_IMPORT_MAX_ROWS - 1);
 
   return Buffer.from(await workbook.xlsx.writeBuffer());
 };
