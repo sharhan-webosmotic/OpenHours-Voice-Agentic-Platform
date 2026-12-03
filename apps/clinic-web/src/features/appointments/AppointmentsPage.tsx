@@ -487,7 +487,13 @@ export const AppointmentsPage = () => {
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <SlidersHorizontal size={14} aria-hidden="true" className="text-muted" />
-              <DateInput label="Date" hideLabel value={day} onChange={setDay} />
+              <DateInput
+                label="Date"
+                hideLabel
+                value={day}
+                today={clinicToday(timeZone)}
+                onChange={setDay}
+              />
               <PillSelect
                 label="Status"
                 value={status}

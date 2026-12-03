@@ -21,7 +21,7 @@ import { Badge, Cell, Row, Table } from '../../components/ui/Table';
 import { DateInput, Pager, SearchInput } from '../../components/ui/Toolbar';
 import { errorMessage } from '../../lib/problem';
 import { isClinicDay } from '@clinicai/shared';
-import { formatDate, formatTime } from '../../lib/clinicTime';
+import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCan } from '../../lib/useCan';
 import { VOICE_AGENT_BADGE, voiceAgentSentence } from '../../lib/voiceAgentState';
@@ -263,6 +263,7 @@ export const CallsPage = () => {
             label="Date"
             hideLabel
             value={day}
+            today={clinicToday(timeZone)}
             onChange={(value) => {
               setDay(value);
               setCursors([undefined]);

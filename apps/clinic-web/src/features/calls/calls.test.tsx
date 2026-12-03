@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { chooseOption, renderWith, stubClient, user } from '../../test-support/harness';
+import { pickDate } from '../../test-support/datePicker';
 import {
   baseRoutes,
   call,
@@ -106,7 +107,7 @@ describe('the call list', () => {
     renderWith(<CallsPage />, stub);
     await screen.findByRole('row', { name: /Test Patient One/ });
 
-    await userEvent.type(screen.getByLabelText('Date'), '2026-11-02');
+    await pickDate(screen.getByLabelText('Date'), '2026-11-02');
 
     await waitFor(() => {
       const asked = stub.calls.requests.find((request) => request.path.includes('from=2026-11-02'));

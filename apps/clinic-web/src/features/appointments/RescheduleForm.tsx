@@ -141,7 +141,9 @@ export const RescheduleForm = ({
             <DateInput
               label="New date"
               value={date}
+              today={clinicToday(timeZone)}
               min={clinicToday(timeZone)}
+              clearable={false}
               onChange={setDate}
             />
 

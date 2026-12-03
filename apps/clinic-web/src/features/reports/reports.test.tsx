@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReportDocument } from '@clinicai/api-client';
 import { renderWith, stubClient, user, type StubRoutes } from '../../test-support/harness';
 import { APPOINTMENT_ID, baseRoutes } from '../../test-support/fixtures';
+import { formatShortDay } from '../../lib/clinicTime';
+import { pickDate } from '../../test-support/datePicker';
 import { ReportsPage } from './ReportsPage';
 
 /**
@@ -54,9 +56,10 @@ const routes = (extra: StubRoutes = {}): StubRoutes => ({
 const signedIn = (extra: StubRoutes = {}) =>
   stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes: routes(extra) });
 
-const setRange = (from: string, to: string) => {
-  fireEvent.change(screen.getByLabelText('From'), { target: { value: from } });
-  fireEvent.change(screen.getByLabelText('To'), { target: { value: to } });
+/** The start first, because the end's calendar offers no day before the start. */
+const setRange = async (from: string, to: string): Promise<void> => {
+  await pickDate(screen.getByLabelText('From'), from);
+  await pickDate(screen.getByLabelText('To'), to);
 };
 
 afterEach(() => {
@@ -84,7 +87,7 @@ describe('the reports page', () => {
     renderWith(<ReportsPage />, stub, ['/reports']);
 
     await userEvent.click(await screen.findByRole('radio', { name: 'Appointments' }));
-    setRange('2026-11-01', '2026-11-30');
+    await setRange('2026-11-01', '2026-11-30');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
@@ -234,7 +237,8 @@ describe('the reports page', () => {
     renderWith(<ReportsPage />, stub, ['/reports']);
 
     await screen.findByRole('radio', { name: 'Patients' });
-    setRange('2026-11-30', '2026-11-01');
+    // The end's calendar refuses a day before the start, so the start is moved past the end.
+    await pickDate(screen.getByLabelText('From'), '2036-01-15');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(
@@ -316,7 +320,7 @@ describe('the reports page', () => {
     ]);
 
     await screen.findByRole('article', { name: 'Appointments report preview' });
-    setRange('2026-11-01', '2026-11-15');
+    await setRange('2026-11-01', '2026-11-15');
 
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
     expect(screen.getByText(/Preview again before downloading/)).toBeInTheDocument();
@@ -336,13 +340,14 @@ describe('the reports page', () => {
       'aria-pressed',
       'false',
     );
-    const from = screen.getByLabelText<HTMLInputElement>('From').value;
-    const to = screen.getByLabelText<HTMLInputElement>('To').value;
-    expect(
-      stub.calls.requests.some(
-        (request) => request.path === `/api/v1/reports/appointments?from=${from}&to=${to}`,
-      ),
-    ).toBe(true);
+    const asked = stub.calls.requests
+      .map((request) =>
+        /^\/api\/v1\/reports\/appointments\?from=([\d-]+)&to=([\d-]+)$/.exec(request.path),
+      )
+      .find((match) => match !== null);
+    expect(asked).toBeDefined();
+    expect(screen.getByLabelText('From')).toHaveTextContent(formatShortDay(asked?.[1] ?? ''));
+    expect(screen.getByLabelText('To')).toHaveTextContent(formatShortDay(asked?.[2] ?? ''));
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
   });
 
@@ -351,7 +356,7 @@ describe('the reports page', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Today' }));
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
-    setRange('2020-01-01', '2020-01-31');
+    await setRange('2020-01-01', '2020-01-31');
 
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'false');
   });

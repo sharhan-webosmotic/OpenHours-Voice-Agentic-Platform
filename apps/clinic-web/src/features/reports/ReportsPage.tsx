@@ -155,8 +155,8 @@ export const ReportsPage = () => {
         </div>
 
         <div className="flex flex-wrap items-end gap-3 xl:col-span-2 xl:row-start-2">
-          <DateInput label="From" value={from} onChange={setFrom} />
-          <DateInput label="To" value={to} min={from} onChange={setTo} />
+          <DateInput label="From" value={from} today={today} onChange={setFrom} />
+          <DateInput label="To" value={to} today={today} min={from} onChange={setTo} />
           <div className="flex flex-wrap gap-1.5" aria-label="Quick periods" role="group">
             {presets(today).map((preset) => {
               const chosen = preset.range.from === from && preset.range.to === to;

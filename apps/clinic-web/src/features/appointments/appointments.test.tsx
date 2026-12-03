@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link } from 'react-router';
 import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
+import { pickDate } from '../../test-support/datePicker';
 import {
   APPOINTMENT_ID,
   agenda,
@@ -86,7 +87,7 @@ describe('the appointment list', () => {
     renderWith(<AppointmentsPage />, stub);
     await screen.findByText('No appointments yet');
 
-    await userEvent.type(screen.getByLabelText('Date'), '2026-11-17');
+    await pickDate(screen.getByLabelText('Date'), '2026-11-17');
 
     // The two need different next actions: one offers a booking, the other offers to clear
     // the filter that is hiding everything.
@@ -99,7 +100,7 @@ describe('the appointment list', () => {
     renderWith(<AppointmentsPage />, stub);
     await screen.findByRole('row', { name: /Test Patient One/ });
 
-    await userEvent.type(screen.getByLabelText('Date'), '2026-11-16');
+    await pickDate(screen.getByLabelText('Date'), '2026-11-16');
 
     await waitFor(() => {
       const asked = stub.calls.requests.filter((request) => request.path.includes('from='));
