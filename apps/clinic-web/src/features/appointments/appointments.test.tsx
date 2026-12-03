@@ -1408,6 +1408,7 @@ describe('the visit bill (D-031)', () => {
       expect(sent?.body).toEqual({
         charges: [{ serviceId: SERVICE_ID, amountMinor: null }],
         paymentMode: 'CARD',
+        reason: null,
       });
     });
   });

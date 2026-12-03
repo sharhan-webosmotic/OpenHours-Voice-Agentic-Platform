@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completeVisitSchema } from './visit.js';
+import { VISIT_CHARGE_REASON_MAX, completeVisitSchema, visitChargesSchema } from './visit.js';
 
 const prescriptionId = '0192f0a1-0000-7000-8000-0000000000a1';
 
@@ -53,5 +53,34 @@ describe('completeVisitSchema', () => {
     expect(
       completeVisitSchema.safeParse({ prescriptionId, followUp: { dueOn: '2026-02-30' } }).success,
     ).toBe(false);
+  });
+});
+
+describe('visitChargesSchema', () => {
+  const serviceId = '0192f0a1-0000-7000-8000-0000000000b1';
+  const bill = { charges: [{ serviceId }], paymentMode: 'UPI' };
+
+  it('takes no reason as none, and a blank one as none (D-033)', () => {
+    expect(visitChargesSchema.parse(bill).reason).toBeNull();
+    expect(visitChargesSchema.parse({ ...bill, reason: '   ' }).reason).toBeNull();
+    expect(visitChargesSchema.parse({ ...bill, reason: null }).reason).toBeNull();
+  });
+
+  it('trims a reason, and refuses one longer than the bound', () => {
+    expect(visitChargesSchema.parse({ ...bill, reason: '  Added the X-ray  ' }).reason).toBe(
+      'Added the X-ray',
+    );
+    expect(
+      visitChargesSchema.safeParse({ ...bill, reason: 'a'.repeat(VISIT_CHARGE_REASON_MAX) })
+        .success,
+    ).toBe(true);
+    expect(
+      visitChargesSchema.safeParse({ ...bill, reason: 'a'.repeat(VISIT_CHARGE_REASON_MAX + 1) })
+        .success,
+    ).toBe(false);
+  });
+
+  it('refuses a reason that is not text', () => {
+    expect(visitChargesSchema.safeParse({ ...bill, reason: 42 }).success).toBe(false);
   });
 });

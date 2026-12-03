@@ -47,6 +47,7 @@ const EditCharges = ({
         input: {
           charges: [...chargesInput(value, services, appointment)],
           paymentMode: value.lines.length === 0 ? null : value.paymentMode,
+          reason: null,
         },
       }).unwrap();
       onClose();
