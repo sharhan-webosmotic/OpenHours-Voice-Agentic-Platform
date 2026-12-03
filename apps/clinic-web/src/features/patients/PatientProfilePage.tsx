@@ -229,7 +229,12 @@ export const PatientProfilePage = () => {
           </div>
         )}
         <div className="lg:col-span-3">
-          <PatientTimeline patient={patient} timeZone={timeZone} onOpen={setOpenAppointmentId} />
+          <PatientTimeline
+            patient={patient}
+            timeZone={timeZone}
+            now={Date.now()}
+            onOpen={setOpenAppointmentId}
+          />
         </div>
       </div>
 
