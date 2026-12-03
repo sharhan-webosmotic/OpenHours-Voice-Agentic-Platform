@@ -143,7 +143,7 @@ export const ReportsPage = () => {
                 className={cn(
                   'h-10 rounded-full border px-5 font-semibold text-sm transition-colors',
                   type === kind
-                    ? 'border-ink bg-ink text-inverse'
+                    ? 'border-accent bg-accent text-inverse shadow-accent'
                     : 'border-border-chrome bg-surface text-muted hover:border-border-strong hover:text-default',
                 )}
               >
