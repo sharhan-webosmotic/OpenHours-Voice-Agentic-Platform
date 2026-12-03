@@ -159,8 +159,9 @@ describe('importing patients', () => {
     ).toEqual([
       'Download the template. Fill one patient in each row. Only Full name and Phone must be filled.',
       'Choose the filled file and press Check file. Nothing is saved yet.',
-      'Press Import to add them. Patients already added are skipped.',
+      'Press Import to add them. A patient with the same name and phone as one already added is skipped. Family members who share a phone are each added.',
     ]);
+    expect(within(dialog).getByText(/Only the first sheet is read\./)).toBeInTheDocument();
   });
 
   it('does not offer importing the others when no row can be added', async () => {

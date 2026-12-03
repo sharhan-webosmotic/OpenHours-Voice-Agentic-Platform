@@ -216,7 +216,10 @@ export const ImportPatientsDialog = ({ onClose }: { readonly onClose: () => void
                 be filled.
               </li>
               <li>Choose the filled file and press Check file. Nothing is saved yet.</li>
-              <li>Press Import to add them. Patients already added are skipped.</li>
+              <li>
+                Press Import to add them. A patient with the same name and phone as one already
+                added is skipped. Family members who share a phone are each added.
+              </li>
             </ol>
 
             <div>
@@ -262,7 +265,7 @@ export const ImportPatientsDialog = ({ onClose }: { readonly onClose: () => void
                   </span>
                   <span className="text-muted text-xs">
                     .xlsx, up to 2 MB and {PATIENT_IMPORT_MAX_ROWS.toLocaleString('en-IN')}{' '}
-                    patients.
+                    patients. Only the first sheet is read.
                   </span>
                 </span>
                 <span className="shrink-0 font-semibold text-accent text-xs">
