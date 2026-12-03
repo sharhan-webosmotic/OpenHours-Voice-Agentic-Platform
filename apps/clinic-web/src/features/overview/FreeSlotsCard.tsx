@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ChevronDown, Clock, Moon, Sun, Sunrise } from 'lucide-react';
+import { Clock, Moon, Sun, Sunrise } from 'lucide-react';
 import type { AvailabilityReason, AvailabilitySlot } from '@clinicai/api-client';
 import { CardHeader, Chip } from '../../components/ui/Card';
+import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { cn } from '../../components/ui/cn';
 import { formatTime } from '../../lib/clinicTime';
@@ -66,27 +67,13 @@ const HeaderSelect = ({
   readonly options: readonly { readonly value: string; readonly label: string }[];
   readonly onChange: (next: string) => void;
 }) => (
-  <label className="relative block">
-    <span className="sr-only">{label}</span>
-    <select
-      value={value}
-      onChange={(event) => {
-        onChange(event.target.value);
-      }}
-      className="h-8 max-w-[220px] cursor-pointer appearance-none truncate rounded-full border border-border-chrome bg-surface pr-8 pl-3.5 font-semibold text-default text-xs hover:bg-surface-muted"
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
-    <ChevronDown
-      size={14}
-      aria-hidden="true"
-      className="-translate-y-1/2 pointer-events-none absolute top-1/2 right-3 text-muted"
-    />
-  </label>
+  <Select
+    ariaLabel={label}
+    value={value}
+    onChange={onChange}
+    options={options}
+    className="h-8 max-w-[220px] rounded-full border border-border-chrome bg-surface pr-3 pl-3.5 font-semibold text-default text-xs hover:bg-surface-muted max-md:h-10"
+  />
 );
 
 export const FreeSlotsCard = ({

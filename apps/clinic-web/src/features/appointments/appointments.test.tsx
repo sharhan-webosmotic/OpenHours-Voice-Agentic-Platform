@@ -1317,10 +1317,7 @@ describe('the visit bill (D-031)', () => {
     ).toBeInTheDocument();
     expect(within(bill).getAllByText('₹500').length).toBeGreaterThan(0);
 
-    await userEvent.selectOptions(
-      within(bill).getByLabelText('Add a service'),
-      MEDICINE_SERVICE_ID,
-    );
+    await chooseOption(within(bill).getByLabelText('Add a service'), /^Medicine/);
     await userEvent.type(within(bill).getByLabelText('Amount for Medicine in rupees'), '120');
     // The total adds the entered amount to the fixed price: ₹500 + ₹120.
     expect(within(bill).getByText('₹620')).toBeInTheDocument();
@@ -1348,10 +1345,7 @@ describe('the visit bill (D-031)', () => {
     await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
     expect(await within(visit).findByText(/Choose how the visit was paid/)).toBeInTheDocument();
 
-    await userEvent.selectOptions(
-      within(bill).getByLabelText('Add a service'),
-      MEDICINE_SERVICE_ID,
-    );
+    await chooseOption(within(bill).getByLabelText('Add a service'), /^Medicine/);
     await userEvent.click(within(bill).getByRole('button', { name: 'Cash' }));
     await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
     expect(await within(visit).findByText(/Enter the amount for Medicine/)).toBeInTheDocument();

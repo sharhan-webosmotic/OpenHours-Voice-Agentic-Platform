@@ -1,4 +1,3 @@
-import { useId } from 'react';
 import { Banknote, CreditCard, Plus, Smartphone, X, type LucideIcon } from 'lucide-react';
 import type { AppointmentView, ServiceView } from '@clinicai/api-client';
 import {
@@ -8,6 +7,7 @@ import {
   type PaymentMode,
   type VisitChargeInput,
 } from '@clinicai/shared';
+import { Select } from '../../components/ui/Select';
 import { cn } from '../../components/ui/cn';
 import { formatMoney } from '../../lib/clinicTime';
 
@@ -170,7 +170,6 @@ export const ChargesEditor = ({
   readonly disabled: boolean;
   readonly onChange: (next: ChargesValue) => void;
 }) => {
-  const addId = useId();
   const offered = chargeableServices(services, appointment);
   const total = value.lines.reduce(
     (sum, line) => sum + (lineAmount(line, services, appointment) ?? 0),
@@ -250,38 +249,25 @@ export const ChargesEditor = ({
       )}
 
       {value.lines.length < VISIT_CHARGES_MAX && (
-        <div className="relative w-fit">
-          <label htmlFor={addId} className="sr-only">
-            Add a service
-          </label>
-          <Plus
-            size={14}
-            aria-hidden="true"
-            className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-3 text-accent"
-          />
-          <select
-            id={addId}
+        <div className="w-fit max-w-full">
+          <Select
+            ariaLabel="Add a service"
             value=""
+            placeholder="Add a service"
             disabled={disabled}
-            onChange={(event) => {
-              const serviceId = event.target.value;
-              if (serviceId !== '') {
-                onChange({
-                  ...value,
-                  lines: [...value.lines, { key: nextKey, serviceId, rupees: '' }],
-                });
-              }
+            icon={<Plus size={14} aria-hidden="true" className="shrink-0" />}
+            onChange={(serviceId) => {
+              onChange({
+                ...value,
+                lines: [...value.lines, { key: nextKey, serviceId, rupees: '' }],
+              });
             }}
-            className="h-9 cursor-pointer appearance-none rounded-full border border-accent/30 border-dashed bg-accent-surface/40 pr-4 pl-8 font-semibold text-accent text-xs hover:bg-accent-surface"
-          >
-            <option value="">Add a service</option>
-            {offered.map((service) => (
-              <option key={service.id} value={service.id}>
-                {service.name}
-                {service.priceAtVisit ? ' (amount at the visit)' : ''}
-              </option>
-            ))}
-          </select>
+            options={offered.map((service) => ({
+              value: service.id,
+              label: service.priceAtVisit ? `${service.name} (amount at the visit)` : service.name,
+            }))}
+            className="h-9 max-w-full rounded-full border border-accent/30 border-dashed bg-accent-surface/40 pr-3 pl-3 font-semibold text-accent text-xs hover:bg-accent-surface max-md:h-10 [&>span]:text-accent"
+          />
         </div>
       )}
 
