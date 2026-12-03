@@ -357,8 +357,8 @@ export const BookingForm = ({
                       label="Doctor"
                       value={doctorId}
                       placeholder={doctors.length === 1 ? undefined : 'Choose a doctor'}
-                      onChange={(event) => {
-                        setDoctorId(event.target.value);
+                      onChange={(next) => {
+                        setDoctorId(next);
                         resetTime();
                       }}
                       options={doctors.map((candidate) => ({
@@ -382,8 +382,8 @@ export const BookingForm = ({
                       label="Select service"
                       value={serviceId}
                       placeholder={services.length === 1 ? undefined : 'Choose a service'}
-                      onChange={(event) => {
-                        setServiceId(event.target.value);
+                      onChange={(next) => {
+                        setServiceId(next);
                         resetTime();
                       }}
                       options={services.map((candidate) => ({

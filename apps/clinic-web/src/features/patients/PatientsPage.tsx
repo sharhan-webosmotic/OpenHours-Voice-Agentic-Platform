@@ -96,7 +96,9 @@ export const PatientsPage = () => {
                   }}
                 >
                   <FileSpreadsheet size={16} aria-hidden="true" />
-                  Import Patients
+                  <span>
+                    Import <span className="max-sm:sr-only">Patients</span>
+                  </span>
                 </Button>
                 <Button
                   onClick={() => {
@@ -104,7 +106,9 @@ export const PatientsPage = () => {
                   }}
                 >
                   <Plus size={16} aria-hidden="true" />
-                  Add Patient
+                  <span>
+                    Add <span className="max-sm:sr-only">Patient</span>
+                  </span>
                 </Button>
               </>
             )}
@@ -166,7 +170,7 @@ export const PatientsPage = () => {
 
       {data !== undefined && data.items.length > 0 && (
         <>
-          <Table caption="Patients at this clinic" head={DIRECTORY_COLUMNS}>
+          <Table caption="Patients at this clinic" head={DIRECTORY_COLUMNS} stacked>
             {data.items.map((patient) => (
               <PatientRow key={patient.id} patient={patient} timeZone={timeZone} today={today} />
             ))}

@@ -236,7 +236,7 @@ export const HeroCard = ({
   const state = voiceAgent?.state;
 
   return (
-    <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] px-6 py-5 text-inverse shadow-accent-strong">
+    <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] px-6 py-5 text-inverse max-sm:px-4 shadow-accent-strong">
       {/*
        * The faint dot grid over the brand surface, fading in towards the ocean side: texture
        * only, so the surface reads as a material rather than a flat fill.
@@ -285,7 +285,7 @@ export const HeroCard = ({
           aria-label="Today's appointments"
           className="flex w-full flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] backdrop-blur-md @2xl:w-[330px] @4xl:w-[360px]"
         >
-          <div className="flex items-center gap-5 px-5 pt-4 pb-3.5">
+          <div className="flex items-center gap-5 px-5 pt-4 pb-3.5 max-sm:gap-4 max-sm:px-4">
             <TodayRing counts={today} />
             <dl className="m-0 flex flex-1 flex-col gap-2">
               {(
@@ -306,7 +306,7 @@ export const HeroCard = ({
             </dl>
           </div>
 
-          <p className="m-0 flex items-center gap-2 border-inverse/10 border-t px-5 py-2.5 text-xs">
+          <p className="m-0 flex items-center gap-2 border-inverse/10 border-t px-5 py-2.5 text-xs max-sm:px-4">
             <Clock size={13} aria-hidden="true" className="shrink-0 text-inverse/60" />
             {today === undefined ? (
               <span className="text-inverse/70">…</span>
@@ -361,10 +361,15 @@ export const KpiCard = ({
     to={to}
     className="group block rounded-card focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
   >
-    <Panel className="flex h-full min-h-[150px] flex-col overflow-hidden p-5 transition-shadow group-hover:shadow-popover">
-      <div className="flex items-center justify-between gap-2">
+    <Panel className="flex h-full min-h-[150px] flex-col overflow-hidden p-5 transition-shadow max-sm:p-4 group-hover:shadow-popover">
+      <div className="flex items-center justify-between gap-2 max-sm:items-start">
         <h3 className="m-0 font-medium text-muted text-sm">{label}</h3>
-        <span className={cn('grid size-9 place-items-center rounded-xl', TONES[tone].tile)}>
+        <span
+          className={cn(
+            'grid size-9 shrink-0 place-items-center rounded-xl max-sm:size-8',
+            TONES[tone].tile,
+          )}
+        >
           <Icon size={17} aria-hidden="true" />
         </span>
       </div>
@@ -428,7 +433,7 @@ export const KpiRow = ({
   const daily = overview?.daily ?? [];
 
   return (
-    <div className="grid grid-cols-2 gap-4 @4xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-4 max-sm:gap-3 @4xl:grid-cols-4">
       <KpiCard
         label="Calls Answered"
         icon={PhoneIncoming}

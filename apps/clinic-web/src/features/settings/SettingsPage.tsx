@@ -272,7 +272,7 @@ export const SettingsPage = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="grid max-w-[1200px] grid-cols-1 items-start gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
       <Card padded={false} className="p-2 lg:sticky lg:top-[92px]">
         <nav aria-label="Settings sections" className="flex flex-col gap-1">
           {SECTIONS.map(({ id, label, hint, Icon }) => {
@@ -672,13 +672,10 @@ export const SettingsPage = () => {
                   label: tone.charAt(0) + tone.slice(1).toLowerCase(),
                 })),
               ]}
-              onChange={(event) => {
+              onChange={(next) => {
                 setAgent({
                   ...agent,
-                  tone:
-                    event.target.value === ''
-                      ? null
-                      : (event.target.value as AgentProfileInput['tone']),
+                  tone: next === '' ? null : (next as AgentProfileInput['tone']),
                 });
               }}
             />

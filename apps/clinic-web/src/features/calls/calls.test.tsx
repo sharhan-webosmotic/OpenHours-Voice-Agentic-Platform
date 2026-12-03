@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWith, stubClient, user } from '../../test-support/harness';
+import { chooseOption, renderWith, stubClient, user } from '../../test-support/harness';
 import {
   baseRoutes,
   call,
@@ -417,7 +417,7 @@ describe('the number of calls (2026-12-01)', () => {
       }),
     );
 
-    await userEvent.selectOptions(await screen.findByLabelText('Call type'), 'INBOUND');
+    await chooseOption(await screen.findByLabelText('Call type'), 'Incoming');
 
     expect(await screen.findByText('1 call matches')).toBeInTheDocument();
   });

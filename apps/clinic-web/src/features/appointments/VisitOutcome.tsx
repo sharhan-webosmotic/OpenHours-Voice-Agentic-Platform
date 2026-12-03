@@ -114,7 +114,7 @@ export const RowOutcome = ({
      * on the icon, joined as one control, so they never read as the coloured status pill beside
      * them. Each takes its colour on hover.
      */
-    <span className="inline-flex overflow-hidden rounded-lg border border-border-chrome bg-surface shadow-control">
+    <span className="inline-flex overflow-hidden rounded-lg border max-md:flex max-md:w-full border-border-chrome bg-surface shadow-control">
       {/*
        * CONFIRM, while a booking still waits for it (2026-11-30): an AI receptionist's booking,
        * or a desk booking made before D-027 confirmed those as they are made. One click, as it
@@ -129,7 +129,7 @@ export const RowOutcome = ({
             event.stopPropagation();
             void confirm();
           }}
-          className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap border-border-chrome border-r px-3 font-semibold text-default text-xs transition-colors hover:bg-accent-surface hover:text-accent disabled:opacity-50"
+          className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap max-md:h-10 max-md:flex-1 max-md:justify-center max-md:px-2 border-border-chrome border-r px-3 font-semibold text-default text-xs transition-colors hover:bg-accent-surface hover:text-accent disabled:opacity-50"
         >
           <CalendarCheck size={14} aria-hidden="true" className="text-accent" />
           {failedConfirm ? 'Not saved, retry' : 'Confirm'}
@@ -142,7 +142,7 @@ export const RowOutcome = ({
           event.stopPropagation();
           onVisited();
         }}
-        className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap px-3 font-semibold text-default text-xs transition-colors hover:bg-success-surface hover:text-success"
+        className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap max-md:h-10 max-md:flex-1 max-md:justify-center max-md:px-2 px-3 font-semibold text-default text-xs transition-colors hover:bg-success-surface hover:text-success"
       >
         <Check size={14} strokeWidth={2.5} aria-hidden="true" className="text-success" />
         Visited
@@ -164,7 +164,7 @@ export const RowOutcome = ({
           setConfirming(false);
         }}
         className={cn(
-          'inline-flex h-8 items-center gap-1.5 whitespace-nowrap border-border-chrome border-l px-3 font-semibold text-xs transition-colors disabled:cursor-not-allowed disabled:text-subtle disabled:hover:bg-surface',
+          'inline-flex h-8 items-center gap-1.5 whitespace-nowrap max-md:h-10 max-md:flex-1 max-md:justify-center max-md:px-2 border-border-chrome border-l px-3 font-semibold text-xs transition-colors disabled:cursor-not-allowed disabled:text-subtle disabled:hover:bg-surface',
           confirming
             ? 'bg-danger text-inverse'
             : 'text-default hover:bg-danger-surface hover:text-danger',

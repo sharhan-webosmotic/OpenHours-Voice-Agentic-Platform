@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link } from 'react-router';
-import { renderWith, stubClient, user } from '../../test-support/harness';
+import { chooseOption, renderWith, stubClient, user } from '../../test-support/harness';
 import {
   APPOINTMENT_ID,
   agenda,
@@ -734,12 +734,10 @@ describe('the booking sheet', () => {
   it('offers only active services', async () => {
     await openSheet();
 
-    const select = await screen.findByLabelText('Select service');
+    await userEvent.click(await screen.findByLabelText('Select service'));
 
-    expect(within(select).getByRole('option', { name: /Consultation/ })).toBeInTheDocument();
-    expect(
-      within(select).queryByRole('option', { name: /Retired Service/ }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Consultation/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Retired Service/ })).not.toBeInTheDocument();
   });
 
   it('says WHY a day has no times rather than just showing none', async () => {
@@ -1038,7 +1036,9 @@ describe('booking from a free slot on the overview (2026-11-27)', () => {
     const dialog = await screen.findByRole('dialog');
 
     // The sheet opens at once and fills in when the clinic arrives, so the field is awaited.
-    expect(await within(dialog).findByLabelText('Select service')).toHaveValue(SERVICE_ID);
+    expect(await within(dialog).findByLabelText('Select service')).toHaveTextContent(
+      'Consultation',
+    );
     expect(within(dialog).getByLabelText('Appointment date')).toHaveValue('2026-11-16');
     // The chosen time is already selected once the free times arrive.
     expect(await within(dialog).findByRole('button', { name: '9:00 am' })).toHaveAttribute(
@@ -1217,8 +1217,8 @@ describe('the appointments list page (2026-11-30)', () => {
     renderWith(<AppointmentsPage />, stub);
     await screen.findByRole('row', { name: /Test Patient One/ });
 
-    await userEvent.selectOptions(screen.getByLabelText('Sort by'), 'start_asc');
-    await userEvent.selectOptions(screen.getByLabelText('Booked by'), 'VOICE_AGENT');
+    await chooseOption(screen.getByLabelText('Sort by'), 'Visit date, earliest first');
+    await chooseOption(screen.getByLabelText('Booked by'), 'AI receptionist');
 
     await waitFor(() => {
       const last = stub.calls.requests
@@ -1317,10 +1317,7 @@ describe('the visit bill (D-031)', () => {
     ).toBeInTheDocument();
     expect(within(bill).getAllByText('₹500').length).toBeGreaterThan(0);
 
-    await userEvent.selectOptions(
-      within(bill).getByLabelText('Add a service'),
-      MEDICINE_SERVICE_ID,
-    );
+    await chooseOption(within(bill).getByLabelText('Add a service'), /^Medicine/);
     await userEvent.type(within(bill).getByLabelText('Amount for Medicine in rupees'), '120');
     // The total adds the entered amount to the fixed price: ₹500 + ₹120.
     expect(within(bill).getByText('₹620')).toBeInTheDocument();
@@ -1348,10 +1345,7 @@ describe('the visit bill (D-031)', () => {
     await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
     expect(await within(visit).findByText(/Choose how the visit was paid/)).toBeInTheDocument();
 
-    await userEvent.selectOptions(
-      within(bill).getByLabelText('Add a service'),
-      MEDICINE_SERVICE_ID,
-    );
+    await chooseOption(within(bill).getByLabelText('Add a service'), /^Medicine/);
     await userEvent.click(within(bill).getByRole('button', { name: 'Cash' }));
     await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
     expect(await within(visit).findByText(/Enter the amount for Medicine/)).toBeInTheDocument();
@@ -1404,7 +1398,8 @@ describe('the visit bill (D-031)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Edit charges' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit charges' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Medicine' }));
+    // A line is named once the clinic's services have loaded, which can trail the dialog.
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Remove Medicine' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Card' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save charges' }));
 

@@ -1,4 +1,5 @@
-import { render, type RenderResult } from '@testing-library/react';
+import { render, screen, type RenderResult } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import type { ReactNode } from 'react';
@@ -221,3 +222,13 @@ export const renderWith = (
       </MemoryRouter>
     </Provider>,
   );
+
+/**
+ * Picks an option from one of the dashboard's dropdowns, as a user does: open it, click the
+ * row. The list renders in a portal on the body, so the option is found on the whole screen
+ * even when the dropdown was found inside a dialog.
+ */
+export const chooseOption = async (combobox: HTMLElement, option: string | RegExp) => {
+  await userEvent.click(combobox);
+  await userEvent.click(screen.getByRole('option', { name: option }));
+};

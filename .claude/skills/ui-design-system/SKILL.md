@@ -27,7 +27,7 @@ Button (primary, secondary, ghost, destructive; loading state), Input/Select/Dat
 Show time with timezone-aware clinic time and make AM/PM unambiguous. Confirm cancellations and anything that notifies a patient. Mask sensitive values by default where reasonable (e.g. phone partially hidden in lists for roles without need). Never auto-play recordings. Make errors human: say what happened and what to do.
 
 ## Accessibility and responsiveness
-WCAG AA contrast, visible focus rings, 40px minimum touch targets, full keyboard support, reduced-motion respected. Desktop-first (reception PCs) but usable on tablet widths; tables scroll inside their container, never the page.
+WCAG AA contrast, visible focus rings, full keyboard support, reduced-motion respected. Desktop-first (reception PCs) but every page works from 320px to 1920px; the rules and breakpoints are in `docs/design-system.md` (Responsive layout). Controls are at least 40px tall below 768px. List tables use `Table stacked` to become cards below 768px; a table that cannot become a card scrolls inside its container, never the page. Form-heavy pages cap their width so fields stay readable on large monitors.
 
 ## Process
-Before building a new screen: list its states (loading, empty, error, success, no-permission), its roles, and reuse existing components. Review in the browser at 1280px and 768px before calling it done.
+Before building a new screen: list its states (loading, empty, error, success, no-permission), its roles, and reuse existing components. Review in the browser at 320px, 375px, 768px, 1280px and 1920px before calling it done.

@@ -4,6 +4,7 @@ import { CalendarClock, ChevronRight, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import { Avatar } from '../../components/ui/Avatar';
 import { Card } from '../../components/ui/Card';
+import { cn } from '../../components/ui/cn';
 import { SexIcon } from '../../components/ui/SexIcon';
 import { Badge, Cell } from '../../components/ui/Table';
 import { ageOn, formatDate, formatDateOfBirth, formatTime } from '../../lib/clinicTime';
@@ -78,7 +79,9 @@ export const DirectoryHeader = ({ tools }: { readonly tools: ReactNode }) => {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">{tools}</div>
+      <div className="flex flex-wrap items-center gap-3 max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&>:first-child]:col-span-2">
+        {tools}
+      </div>
     </Card>
   );
 };
@@ -149,23 +152,25 @@ export const PatientRow = ({
         }
       }}
     >
-      <Cell>
+      <Cell className="max-md:order-1">
         <span className="flex items-center gap-3">
           <Avatar name={patient.fullName} size="md" />
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex items-center gap-1.5">
-              <strong className="font-semibold text-default text-sm">
+              <strong className="whitespace-nowrap font-semibold text-default text-sm">
                 {/* Masked for a platform role, which is a state and not an error. */}
                 {patient.fullName ?? 'Name hidden'}
               </strong>
               <SexIcon sex={patient.sex} />
             </span>
-            <span className="text-muted text-xs">{identityLine(patient, today)}</span>
+            <span className="whitespace-nowrap text-muted text-xs">
+              {identityLine(patient, today)}
+            </span>
           </span>
         </span>
       </Cell>
 
-      <Cell>
+      <Cell className="max-md:order-3 max-md:col-span-2">
         {patient.phone === null ? (
           <Quiet>Hidden</Quiet>
         ) : (
@@ -185,7 +190,8 @@ export const PatientRow = ({
         )}
       </Cell>
 
-      <Cell>
+      <Cell className="max-md:order-6 max-md:col-span-2">
+        <span className="mb-0.5 block text-subtle text-xs md:hidden">Last visit</span>
         {patient.lastAppointmentAt === null ? (
           <Quiet>None yet</Quiet>
         ) : (
@@ -195,7 +201,8 @@ export const PatientRow = ({
         )}
       </Cell>
 
-      <Cell>
+      <Cell className="max-md:order-4">
+        <span className="mb-0.5 block text-subtle text-xs md:hidden">Next visit</span>
         {next === null ? (
           <Quiet>Not booked</Quiet>
         ) : (
@@ -208,7 +215,9 @@ export const PatientRow = ({
         )}
       </Cell>
 
-      <Cell>
+      <Cell
+        className={cn('max-md:order-5 max-md:justify-self-end', next === null && 'max-md:hidden')}
+      >
         {next === null ? (
           <Quiet>—</Quiet>
         ) : (
@@ -218,13 +227,13 @@ export const PatientRow = ({
         )}
       </Cell>
 
-      <Cell>
+      <Cell className="max-md:order-2 max-md:justify-self-end">
         <Link
           to={profile}
-          className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full bg-surface-muted pr-2.5 pl-3.5 font-semibold text-default text-xs transition-colors hover:bg-accent-surface hover:text-accent"
+          className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full bg-surface-muted pr-2.5 pl-3.5 font-semibold text-default text-xs transition-colors hover:bg-accent-surface hover:text-accent max-lg:size-10 max-lg:justify-center max-lg:p-0"
         >
-          View profile
-          <ChevronRight size={14} aria-hidden="true" />
+          <span className="max-lg:sr-only">View profile</span>
+          <ChevronRight size={14} aria-hidden="true" className="max-lg:size-4" />
         </Link>
       </Cell>
     </tr>

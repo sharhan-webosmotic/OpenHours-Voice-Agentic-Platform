@@ -390,7 +390,7 @@ export const WeekView = ({ anchor, today, timeZone, onOpen, onBook }: ViewProps)
               key={date}
               padded={false}
               className={cn(
-                'flex min-h-[420px] flex-col gap-2 p-2',
+                'flex flex-col gap-2 p-2 xl:min-h-[420px]',
                 isToday && 'ring-2 ring-accent/30',
               )}
             >
@@ -454,7 +454,7 @@ export const WeekView = ({ anchor, today, timeZone, onOpen, onBook }: ViewProps)
                     onBook(date);
                   }}
                   aria-label={`Add an appointment on ${date}`}
-                  className="flex h-9 items-center justify-center gap-1 rounded-xl border border-border-strong border-dashed font-medium text-muted text-xs hover:border-accent hover:text-accent"
+                  className="flex h-9 items-center justify-center gap-1 rounded-xl border border-border-strong border-dashed font-medium max-md:h-10 text-muted text-xs hover:border-accent hover:text-accent"
                 >
                   <Plus size={12} aria-hidden="true" />
                   Add

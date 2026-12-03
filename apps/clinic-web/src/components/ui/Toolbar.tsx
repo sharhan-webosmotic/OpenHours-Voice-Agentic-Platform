@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { cn } from './cn';
+import { Select } from './Select';
 
 /**
  * The filter row that sits above every list in the prototype.
@@ -45,7 +46,7 @@ export const SearchInput = ({
   const id = useId();
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5 max-sm:w-full">
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
@@ -63,7 +64,7 @@ export const SearchInput = ({
           onChange={(event) => {
             onChange(event.target.value);
           }}
-          className="h-10 w-72 max-w-full rounded-full border border-border-chrome bg-surface pr-4 pl-9 text-sm text-default shadow-control placeholder:text-subtle"
+          className="h-10 w-72 max-w-full rounded-full max-sm:w-full border border-border-chrome bg-surface pr-4 pl-9 text-sm text-default shadow-control placeholder:text-subtle"
         />
       </div>
     </div>
@@ -98,20 +99,13 @@ export const FilterSelect = ({
       >
         {label}
       </label>
-      <select
+      <Select
         id={id}
         value={value}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-        className="h-10 rounded-full border border-border-chrome bg-surface pr-8 pl-4 text-sm text-default shadow-control"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+        onChange={onChange}
+        options={options}
+        className="h-10 rounded-full border border-border-chrome bg-surface pr-3.5 pl-4 text-sm text-default shadow-control"
+      />
     </div>
   );
 };
@@ -183,7 +177,7 @@ export const Pager = ({
       type="button"
       disabled={page === 1 || busy}
       onClick={onPrevious}
-      className="h-9 rounded-full border border-border-chrome bg-surface px-4 font-semibold text-xs text-default shadow-control hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-50"
+      className="h-9 rounded-full border border-border-chrome bg-surface px-4 font-semibold text-xs text-default shadow-control hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-50 max-md:h-10"
     >
       Previous
     </button>
@@ -191,7 +185,7 @@ export const Pager = ({
       type="button"
       disabled={!hasNext || busy}
       onClick={onNext}
-      className="h-9 rounded-full border border-border-chrome bg-surface px-4 font-semibold text-xs text-default shadow-control hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-50"
+      className="h-9 rounded-full border border-border-chrome bg-surface px-4 font-semibold text-xs text-default shadow-control hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-50 max-md:h-10"
     >
       Next
     </button>

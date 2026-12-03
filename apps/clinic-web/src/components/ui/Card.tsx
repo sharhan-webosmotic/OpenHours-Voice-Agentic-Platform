@@ -60,7 +60,7 @@ export const CardHeader = ({
   readonly as?: 'h2' | 'h3' | undefined;
   readonly id?: string | undefined;
 }) => (
-  <div className="mb-4 flex items-start justify-between gap-3">
+  <div className="mb-4 flex items-start justify-between gap-3 max-sm:flex-wrap">
     <div className="flex min-w-0 flex-col gap-0.5">
       <Heading
         {...(id === undefined ? {} : { id })}

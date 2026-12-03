@@ -51,9 +51,7 @@ export const DoctorAvailability = ({
           <SelectField
             label="Doctor"
             value={doctorId}
-            onChange={(event) => {
-              setDoctorId(event.target.value);
-            }}
+            onChange={setDoctorId}
             options={active.map((candidate) => ({
               value: candidate.id,
               label:
