@@ -1538,7 +1538,9 @@ describe('the charges history (D-033)', () => {
     expect(latest.compareDocumentPosition(earlier) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     expect(within(dialog).getByText('by Asha Desk')).toBeInTheDocument();
-    expect(within(dialog).getByText('Total ₹500 → ₹620')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Total ₹500 → ₹620')).toBeInTheDocument();
+    expect(within(dialog).getByText('+₹120')).toBeInTheDocument();
+    expect(within(dialog).getByText('Latest')).toBeInTheDocument();
     expect(within(dialog).getByText('Added Medicine ₹120')).toBeInTheDocument();
     expect(within(dialog).getByText('Paid by Cash → UPI')).toBeInTheDocument();
     expect(within(dialog).getByText('No reason given')).toBeInTheDocument();

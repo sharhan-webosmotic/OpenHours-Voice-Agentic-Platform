@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { History, Receipt } from 'lucide-react';
+import { History, PencilLine, Receipt } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { VISIT_CHARGE_REASON_MAX } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -171,30 +171,35 @@ export const VisitBill = ({
         </>
       )}
 
-      {billing !== null && (
-        <button
-          type="button"
-          className="inline-flex w-fit items-center gap-1 font-semibold text-accent text-xs hover:underline"
-          onClick={() => {
-            setViewingHistory(true);
-          }}
-        >
-          <History size={13} aria-hidden="true" />
-          View history
-        </button>
-      )}
-
-      {canEdit && (
-        <Button
-          kind="secondary"
-          size="sm"
-          fullWidth
-          onClick={() => {
-            setEditing(true);
-          }}
-        >
-          {billing === null ? 'Add charges' : 'Edit charges'}
-        </Button>
+      {(billing !== null || canEdit) && (
+        <div className="flex gap-2">
+          {billing !== null && (
+            <Button
+              kind="ghost"
+              size="sm"
+              fullWidth
+              onClick={() => {
+                setViewingHistory(true);
+              }}
+            >
+              <History size={14} aria-hidden="true" />
+              View history
+            </Button>
+          )}
+          {canEdit && (
+            <Button
+              kind="secondary"
+              size="sm"
+              fullWidth
+              onClick={() => {
+                setEditing(true);
+              }}
+            >
+              <PencilLine size={14} aria-hidden="true" />
+              {billing === null ? 'Add charges' : 'Edit charges'}
+            </Button>
+          )}
+        </div>
       )}
 
       {viewingHistory && (
