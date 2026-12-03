@@ -1,11 +1,13 @@
 import type { ReportDocument } from '@clinicai/api-client';
+import { groupReportSummary } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Badge, type BadgeKind } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
+import { ReportKpis } from './ReportKpis';
 
 /**
- * A report as the PDF will print it: the same header, the same summary, the same columns and
- * the same words in every cell (D-029). The column widths are the browser's own here (the
+ * A report as the PDF will print it: the same header, the same summary cards, the same columns
+ * and the same words in every cell (D-029). The column widths are the browser's own here (the
  * project allows no inline styles); the PDF shares its page by each column's weight. The cells are shown as the
  * API wrote them, in the clinic's time zone, and never re-derived here.
  *
@@ -43,16 +45,7 @@ export const ReportPreview = ({ report }: { readonly report: ReportDocument }) =
         </p>
       </header>
 
-      <dl className="m-0 flex flex-wrap gap-x-6 gap-y-2">
-        {report.summary
-          .filter((item) => item.value !== '')
-          .map((item) => (
-            <div key={item.label} className="flex items-baseline gap-1.5">
-              <dt className="text-muted text-xs">{item.label}</dt>
-              <dd className="m-0 font-bold text-default text-sm">{item.value}</dd>
-            </div>
-          ))}
-      </dl>
+      <ReportKpis cards={groupReportSummary(report.type, report.summary)} />
 
       {report.truncated && (
         <Alert kind="warning">

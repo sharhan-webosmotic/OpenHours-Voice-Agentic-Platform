@@ -96,6 +96,55 @@ describe('the reports page', () => {
     expect(within(preview).getByText('Follow-up')).toBeInTheDocument();
   });
 
+  it('groups the summary into cards, each led by its headline figure', async () => {
+    const full: ReportDocument = {
+      ...document_,
+      summary: [
+        { label: 'Appointments', value: '90' },
+        { label: 'First visits', value: '0' },
+        { label: 'Follow-ups', value: '90' },
+        { label: 'Visited', value: '69' },
+        { label: 'Cancelled', value: '10' },
+        { label: 'Not visited', value: '4' },
+        { label: 'Booked by the AI receptionist', value: '37' },
+        { label: 'Amount charged', value: 'Rs 58,680' },
+        { label: 'Paid by cash', value: 'Rs 22,550' },
+        { label: 'Paid by UPI', value: 'Rs 28,250' },
+        { label: 'Paid by card', value: 'Rs 7,880' },
+      ],
+    };
+    renderWith(<ReportsPage />, signedIn({ 'GET /api/v1/reports/appointments': { body: full } }), [
+      '/reports?type=appointments&from=2026-11-01&to=2026-11-30',
+    ]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    const cards = within(preview).getAllByRole('region');
+    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual([
+      'Appointments',
+      'Outcomes',
+      'Payments',
+    ]);
+
+    const payments = within(preview).getByRole('region', { name: 'Payments' });
+    const figures = within(payments).getAllByRole('definition');
+    expect(figures.map((figure) => figure.textContent)).toEqual([
+      'Rs 58,680',
+      'Rs 22,550',
+      'Rs 28,250',
+      'Rs 7,880',
+    ]);
+    expect(
+      within(payments)
+        .getAllByRole('term')
+        .map((term) => term.textContent),
+    ).toEqual(['Amount charged', 'Paid by cash', 'Paid by UPI', 'Paid by card']);
+
+    // A status colour never stands alone: the dot sits beside its label.
+    const outcomes = within(preview).getByRole('region', { name: 'Outcomes' });
+    expect(within(outcomes).getByText('Cancelled')).toBeInTheDocument();
+    expect(within(outcomes).getByText('Not visited')).toBeInTheDocument();
+  });
+
   it('refuses a period that ends before it starts, without asking the server', async () => {
     const stub = signedIn();
     renderWith(<ReportsPage />, stub, ['/reports']);
