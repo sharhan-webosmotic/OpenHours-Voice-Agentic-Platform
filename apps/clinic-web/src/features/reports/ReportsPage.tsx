@@ -11,6 +11,7 @@ import { DateInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { clinicToday } from '../../lib/clinicTime';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { useClinicTimeZone } from '../clinic/api';
 import { useReportPdfMutation, useReportQuery } from './api';
 import { saveReportPdf } from './download';
@@ -81,7 +82,7 @@ export const ReportsPage = () => {
 
   const report = useReportQuery(shown ?? { type, from, to }, { skip: shown === undefined });
   const [fetchPdf, pdf] = useReportPdfMutation();
-  const [pdfError, setPdfError] = useState<string | undefined>(undefined);
+  const toast = useToast();
 
   /** Shows the given report, or says what is wrong with its period. */
   const show = (next: { readonly type: ReportKind } & Range): void => {
@@ -93,7 +94,6 @@ export const ReportsPage = () => {
       return;
     }
     setRangeError(undefined);
-    setPdfError(undefined);
     setParams({ type: next.type, from: next.from, to: next.to }, { replace: true });
   };
 
@@ -105,11 +105,11 @@ export const ReportsPage = () => {
     if (shown === undefined) {
       return;
     }
-    setPdfError(undefined);
     try {
       saveReportPdf(await fetchPdf(shown).unwrap());
+      toast.success('Report downloaded');
     } catch (error) {
-      setPdfError(errorMessage(error, 'The PDF could not be made. Try again.'));
+      toast.error(errorMessage(error, 'The PDF could not be made. Try again.'));
     }
   };
 
@@ -216,12 +216,6 @@ export const ReportsPage = () => {
                 : 'The PDF is exactly the report previewed below.'}
           </span>
         </div>
-
-        {pdfError !== undefined && (
-          <div className="xl:col-span-2">
-            <Alert kind="danger">{pdfError}</Alert>
-          </div>
-        )}
       </Card>
 
       {shown !== undefined &&

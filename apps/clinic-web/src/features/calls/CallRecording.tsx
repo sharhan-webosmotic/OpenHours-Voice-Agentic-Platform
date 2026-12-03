@@ -5,6 +5,7 @@ import { AudioPlayer } from '../../components/ui/AudioPlayer';
 import { Button } from '../../components/ui/Button';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { useCallRecordingUrlMutation } from './api';
 
 /**
@@ -32,6 +33,7 @@ export const CallRecording = ({
 }) => {
   const canHearRecording = useCan('recordings', 'read');
   const [mintUrl, minting] = useCallRecordingUrlMutation();
+  const toast = useToast();
   const [audioUrl, setAudioUrl] = useState<string | undefined>(undefined);
   const [audioError, setAudioError] = useState<string | undefined>(undefined);
 
@@ -43,7 +45,7 @@ export const CallRecording = ({
         setAudioUrl(result.url);
       })
       .catch((caught: unknown) => {
-        setAudioError(errorMessage(caught, 'The recording could not be opened.'));
+        toast.error(errorMessage(caught, 'The recording could not be opened.'));
       });
   };
 
