@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Select } from './Select';
+import { SelectField } from './Input';
 import { Overlay } from './Overlay';
 
 const DOCTORS = [
@@ -158,5 +159,31 @@ describe('the dropdown', () => {
     await userEvent.click(box());
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+});
+
+describe('the select field', () => {
+  it('is named by its label, carries its error, and offers the empty choice', async () => {
+    render(
+      <SelectField
+        label="Tone"
+        value=""
+        placeholder="Not set"
+        error="Choose a tone"
+        options={[{ value: 'WARM', label: 'Warm' }]}
+        onChange={vi.fn()}
+      />,
+    );
+
+    const field = screen.getByRole('combobox', { name: 'Tone' });
+    expect(field).toHaveTextContent('Not set');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription('Choose a tone');
+
+    await userEvent.click(field);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Not set',
+      'Warm',
+    ]);
   });
 });
