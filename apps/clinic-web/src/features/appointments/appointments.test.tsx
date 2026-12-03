@@ -1398,7 +1398,8 @@ describe('the visit bill (D-031)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Edit charges' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit charges' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Medicine' }));
+    // A line is named once the clinic's services have loaded, which can trail the dialog.
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Remove Medicine' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Card' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save charges' }));
 
