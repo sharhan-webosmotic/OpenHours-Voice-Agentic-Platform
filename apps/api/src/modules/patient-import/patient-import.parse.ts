@@ -119,7 +119,7 @@ const sexOf = (text: string): string => {
 };
 
 const PHONE_PROBLEM =
-  'is not a real phone number. Check the digits: a mobile number has 10 digits and starts with 6, 7, 8 or 9.';
+  'is not a valid phone number. Check that no digit is missing or extra, for example 98765 43210 or +91 98765 43210.';
 
 /**
  * What each column's problem is called, in plain words that say how to put it right. Each is
@@ -148,7 +148,7 @@ const SPREADSHEET_MESSAGES: Readonly<
     wrong:
       'is not a date that can be read, or is in the future. Type it like 14/05/1990 or 1990-05-14.',
   },
-  sex: { wrong: 'must be Female or Male, or left empty.' },
+  sex: { wrong: 'must be Female or Male (F or M also work), or left empty.' },
   email: {
     tooLong: 'is too long.',
     wrong: 'is not an email address. Type it like asha@example.com, or leave it empty.',
@@ -355,24 +355,24 @@ const TEMPLATE_GUIDE: Readonly<
   fullName: {
     width: 24,
     example: 'e.g. Asha Rao',
-    tip: 'The patient’s name. Must fill.',
+    tip: 'The patient’s name. Must fill. Family members who share one phone can each have their own row.',
   },
   phone: {
     width: 20,
     example: 'e.g. 9876543210',
-    tip: '10 digits, starting with 6, 7, 8 or 9. Like 9876543210. Spaces or +91 are fine. Must fill.',
+    tip: 'Like 98765 43210 or +91 98765 43210. Spaces are fine. Must fill. A patient with the same name and phone as one already added is skipped.',
     numFmt: '0',
   },
   dateOfBirth: {
     width: 26,
     example: 'e.g. 14/05/1990 or 1990-05-14',
-    tip: 'Day/month/year like 14/05/1990, or year-month-day like 1990-05-14. Can be left empty.',
+    tip: 'Like 14/05/1990 (day/month/year) or 1990-05-14. An Excel date also works. Can be left empty.',
     numFmt: '@',
   },
   sex: {
     width: 16,
-    example: 'Female / Male',
-    tip: 'Pick Female or Male from the list. Can be left empty.',
+    example: 'Female / Male (or F / M)',
+    tip: 'Pick Female or Male from the list, or type F or M. Leave empty if not known.',
   },
   email: {
     width: 26,
@@ -382,13 +382,13 @@ const TEMPLATE_GUIDE: Readonly<
   contactPhone: {
     width: 20,
     example: 'e.g. 9876543211',
-    tip: 'Another number for the patient, written like Phone. Can be left empty.',
+    tip: 'A second number to reach the patient on, written like Phone. Can be left empty.',
     numFmt: '0',
   },
   notes: {
     width: 32,
     example: 'e.g. Comes mornings',
-    tip: 'Anything the desk should know. Can be left empty.',
+    tip: 'Anything the desk should know, up to 2,000 letters. Can be left empty.',
   },
 };
 
@@ -527,7 +527,9 @@ export const buildTemplate = async (): Promise<Buffer> => {
     heading.fill = HEADING_FILL;
     heading.alignment = { vertical: 'middle', wrapText: true };
 
-    // The tip shows when a cell is clicked. Sex also gets its dropdown, blank still allowed.
+    // The tip shows when a cell is clicked. Sex also gets its dropdown, which offers the two
+    // values without enforcing them: F and M are read too (`sexOf`), and Excel would refuse
+    // them if the list were enforced. Anything else is caught by the import's own check.
     const tip = { showInputMessage: true, promptTitle: column.header, prompt: guide.tip };
     const validation: ExcelJS.DataValidation =
       column.field === 'sex'
@@ -536,10 +538,7 @@ export const buildTemplate = async (): Promise<Buffer> => {
             type: 'list',
             allowBlank: true,
             formulae: ['"Female,Male"'],
-            showErrorMessage: true,
-            errorStyle: 'stop',
-            errorTitle: 'Sex',
-            error: 'Choose Female or Male from the list, or leave it empty.',
+            showErrorMessage: false,
           }
         : { ...tip, type: 'custom', allowBlank: true, formulae: ['TRUE'] };
     for (let row = firstDataRow; row <= lastDataRow; row += 1) {

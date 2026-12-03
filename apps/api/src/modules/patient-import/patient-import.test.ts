@@ -221,10 +221,10 @@ describe('reading the cells', () => {
     expect(Object.fromEntries(errors.map((error) => [error.field, error.message]))).toEqual({
       fullName: 'is empty. Type the patient’s name.',
       phone:
-        'is not a real phone number. Check the digits: a mobile number has 10 digits and starts with 6, 7, 8 or 9.',
+        'is not a valid phone number. Check that no digit is missing or extra, for example 98765 43210 or +91 98765 43210.',
       dateOfBirth:
         'is not a date that can be read, or is in the future. Type it like 14/05/1990 or 1990-05-14.',
-      sex: 'must be Female or Male, or left empty.',
+      sex: 'must be Female or Male (F or M also work), or left empty.',
       email: 'is not an email address. Type it like asha@example.com, or leave it empty.',
     });
   });
@@ -245,7 +245,7 @@ describe('reading the cells', () => {
         {
           field: 'contactPhone',
           message:
-            'is not a real phone number. Check the digits: a mobile number has 10 digits and starts with 6, 7, 8 or 9. Or leave it empty.',
+            'is not a valid phone number. Check that no digit is missing or extra, for example 98765 43210 or +91 98765 43210. Or leave it empty.',
         },
       ],
       [{ field: 'phone', message: 'is empty. Type the patient’s phone number.' }],
@@ -345,10 +345,10 @@ describe('the template', () => {
       showInputMessage: true,
       promptTitle: 'Phone',
       prompt:
-        '10 digits, starting with 6, 7, 8 or 9. Like 9876543210. Spaces or +91 are fine. Must fill.',
+        'Like 98765 43210 or +91 98765 43210. Spaces are fine. Must fill. A patient with the same name and phone as one already added is skipped.',
     });
     expect(sheet.getCell(3, 3).dataValidation.prompt).toBe(
-      'Day/month/year like 14/05/1990, or year-month-day like 1990-05-14. Can be left empty.',
+      'Like 14/05/1990 (day/month/year) or 1990-05-14. An Excel date also works. Can be left empty.',
     );
     for (const [index, column] of PATIENT_IMPORT_COLUMNS.entries()) {
       const tip = sheet.getCell(
@@ -372,12 +372,53 @@ describe('the template', () => {
     expect(sheet.getColumn(columnOf('contactPhone')).numFmt).toBe('0');
     expect(sheet.getColumn(columnOf('dateOfBirth')).numFmt).toBe('@');
     for (const row of [TEMPLATE_HEADING_ROW + 1, TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS]) {
-      expect(sheet.getCell(row, columnOf('sex')).dataValidation).toMatchObject({
+      const dropdown = sheet.getCell(row, columnOf('sex')).dataValidation;
+      expect(dropdown).toMatchObject({
         type: 'list',
         allowBlank: true,
         formulae: ['"Female,Male"'],
       });
+      // Offered, not enforced, so typing F or M stays possible. Absent means off in Excel.
+      expect(dropdown.showErrorMessage ?? false).toBe(false);
     }
+  });
+
+  it('accepts F and M typed into the template’s Sex column', async () => {
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load((await buildTemplate()) as unknown as ExcelJS.Buffer);
+    const [sheet] = book.worksheets;
+    if (sheet === undefined) {
+      throw new Error('the template has no sheet');
+    }
+    sheet.getRow(3).values = ['First Synthetic', '9876543210', '', 'F'];
+    sheet.getRow(4).values = ['Second Synthetic', '9876543211', '', 'm'];
+    const bytes = new Uint8Array(await book.xlsx.writeBuffer());
+
+    expect((await okRows(bytes)).map((row) => row.sex)).toEqual(['FEMALE', 'MALE']);
+  });
+
+  it('carries every point the old instructions sheet made, in the column tips', async () => {
+    const sheet = await template();
+    const tips = PATIENT_IMPORT_COLUMNS.map((_, index) =>
+      String(sheet.getCell(TEMPLATE_HEADING_ROW + 1, index + 1).dataValidation.prompt),
+    ).join(' ');
+
+    for (const point of [
+      'Must fill',
+      '+91 98765 43210',
+      '14/05/1990',
+      '1990-05-14',
+      'An Excel date also works',
+      'type F or M',
+      'Leave empty if not known',
+      'A second number to reach the patient on',
+      'up to 2,000 letters',
+      'same name and phone as one already added is skipped',
+      'Family members who share one phone',
+    ]) {
+      expect(tips).toContain(point);
+    }
+    expect(tips).not.toMatch(/6, 7, 8 or 9/);
   });
 
   it('colours a row missing a required value red, and a repeated name and phone yellow', async () => {
