@@ -1531,7 +1531,8 @@ describe('the charges history (D-033)', () => {
       },
     ]);
 
-    const latest = within(dialog).getByText('3 Dec 2026, 5:15 am');
+    // The dialog opens before its history loads, so wait for the first entry.
+    const latest = await within(dialog).findByText('3 Dec 2026, 5:15 am');
     const earlier = within(dialog).getByText('2 Dec 2026, 12:00 pm');
     // Newest first, as the API sends them.
     expect(latest.compareDocumentPosition(earlier) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
