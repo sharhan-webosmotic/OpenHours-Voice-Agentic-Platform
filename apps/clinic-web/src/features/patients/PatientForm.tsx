@@ -5,14 +5,17 @@ import { patientSchema, type PatientInput, type PatientSex } from '@clinicai/sha
 import type { PatientDetail } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { DateField } from '../../components/ui/DatePicker';
 import { Field } from '../../components/ui/Field';
 import { TextAreaField } from '../../components/ui/Input';
 import { Overlay } from '../../components/ui/Overlay';
 import { cn } from '../../components/ui/cn';
+import { clinicToday } from '../../lib/clinicTime';
 import { zodResolver } from '../../lib/zodResolver';
 import { applyServerErrors } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
 import { useCan } from '../../lib/useCan';
+import { useClinicTimeZone } from '../clinic/api';
 import { useCreatePatientMutation, useUpdatePatientMutation } from './api';
 import { ReportFilesPicker } from './ReportFilesPicker';
 import { useReportUploads } from './reportFiles';
@@ -83,6 +86,7 @@ export const PatientForm = ({
   const [reportProblem, setReportProblem] = useState<string | undefined>(undefined);
   /** Set once a new patient is saved, so a retry uploads to them instead of creating again. */
   const [savedPatientId, setSavedPatientId] = useState<string | undefined>(undefined);
+  const today = clinicToday(useClinicTimeZone());
   const [uploadProblem, setUploadProblem] = useState<string | undefined>(undefined);
 
   const {
@@ -215,12 +219,21 @@ export const PatientForm = ({
                 autoComplete="off"
               />
 
-              <Field
-                label="Date of birth"
-                hint="Optional. Tells apart two people with the same name."
-                type="date"
-                error={errors.dateOfBirth?.message}
-                {...register('dateOfBirth')}
+              <Controller
+                control={control}
+                name="dateOfBirth"
+                render={({ field }) => (
+                  <DateField
+                    label="Date of birth"
+                    hint="Optional. Tells apart two people with the same name."
+                    today={today}
+                    // Nobody is born after today, so no later day is offered.
+                    max={today}
+                    value={field.value ?? ''}
+                    error={errors.dateOfBirth?.message}
+                    onChange={field.onChange}
+                  />
+                )}
               />
             </div>
 
