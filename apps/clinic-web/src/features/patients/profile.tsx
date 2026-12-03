@@ -249,11 +249,14 @@ const WhenColumn = ({
   startAt,
   timeZone,
   inline = false,
+  rightOfLine = false,
 }: {
   readonly startAt: string;
   readonly timeZone: string;
   /** On one line inside the visit's card, for a phone, where the column has no room. */
   readonly inline?: boolean;
+  /** From `md` up, the column sits right of the line and reads from it, so it aligns left. */
+  readonly rightOfLine?: boolean;
 }) => {
   const part = (options: Intl.DateTimeFormatOptions): string =>
     new Intl.DateTimeFormat('en-GB', { timeZone, ...options }).format(new Date(startAt));
@@ -267,7 +270,12 @@ const WhenColumn = ({
   }
 
   return (
-    <span className="flex flex-col items-end whitespace-nowrap text-right leading-tight max-sm:sr-only">
+    <span
+      className={cn(
+        'flex flex-col items-end whitespace-nowrap text-right leading-tight max-sm:sr-only',
+        rightOfLine && 'md:col-start-3 md:row-start-1 md:items-start md:text-left',
+      )}
+    >
       <span className="font-semibold text-default text-sm tabular-nums">
         {part({ day: 'numeric', month: 'short' })}
       </span>
@@ -279,37 +287,51 @@ const WhenColumn = ({
 };
 
 /**
- * One visit on the line: its date on the left, its marker on the line, and a card for what it
- * was, who it was with and what became of it.
+ * One visit on the line: its date on one side, its marker on the line, and a card for what it
+ * was, who it was with and what became of it on the other.
+ *
+ * From `md` up the line runs down the middle and `cardOnLeft` swaps the two sides, by grid
+ * placement only: the DOM keeps date, marker, card, so a screen reader hears every visit the
+ * same way whichever side it is drawn on. Below `md` both sides sit right of a line on the left.
  */
 const TimelineEntry = ({
   item,
   timeZone,
   onOpen,
+  cardOnLeft,
 }: {
   readonly item: HistoryItem;
   readonly timeZone: string;
   readonly onOpen: (appointmentId: string) => void;
+  readonly cardOnLeft: boolean;
 }) => {
   const missed = MISSED.has(item.status);
 
   return (
-    <li className="grid grid-cols-[72px_20px_minmax(0,1fr)] items-center gap-x-4 pb-3 last:pb-0 max-sm:grid-cols-[20px_minmax(0,1fr)] max-sm:gap-x-3">
-      <WhenColumn startAt={item.startAt} timeZone={timeZone} />
+    <li className="grid grid-cols-[72px_20px_minmax(0,1fr)] items-center gap-x-4 pb-3 last:pb-0 max-sm:grid-cols-[20px_minmax(0,1fr)] max-sm:gap-x-3 md:grid-cols-[minmax(0,1fr)_20px_minmax(0,1fr)]">
+      <WhenColumn startAt={item.startAt} timeZone={timeZone} rightOfLine={cardOnLeft} />
 
-      <span className="relative z-10 flex justify-center">
+      <span
+        className={cn(
+          'relative z-10 flex justify-center',
+          cardOnLeft && 'md:col-start-2 md:row-start-1',
+        )}
+      >
         <Marker item={item} />
       </span>
 
       <div
         className={cn(
           'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-2.5 transition-colors max-sm:px-3',
+          cardOnLeft && 'md:col-start-1 md:row-start-1',
           missed
             ? 'border-border-chrome border-dashed bg-surface'
             : 'border-border-chrome bg-surface hover:border-accent/40 hover:bg-accent-surface/30',
         )}
       >
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5 max-sm:basis-full">
+        {/* At least 12rem from `md` up, where a card has half the width: on a narrow half the
+            button wraps below rather than cutting the visit's name short. */}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 max-sm:basis-full md:basis-48">
           <WhenColumn startAt={item.startAt} timeZone={timeZone} inline />
           <strong
             className={cn(
@@ -363,10 +385,15 @@ const byMonth = (
 };
 
 /**
- * Every appointment on the record, newest first, as a timeline (2026-11-30): a line down the
- * left with a marker per visit (filled for a visit that happened, a ring for one still to
- * come, a cross for one that did not), its day and time beside the line, and a card for the
- * visit. The months are labelled on the line, so a long history reads in chapters.
+ * Every appointment on the record, newest first, as a timeline (2026-11-30): a line with a
+ * marker per visit (filled for a visit that happened, a ring for one still to come, a cross
+ * for one that did not), its day and time on one side of the line and a card for the visit on
+ * the other. The months are labelled on the line, so a long history reads in chapters.
+ *
+ * From `md` up the line runs down the centre and the visits alternate sides, the newest on the
+ * right (2026-12-03). The alternation counts across months, so a month of one visit does not
+ * put two cards on the same side in a row. Below `md` two sides do not fit, so the line stays
+ * on the left.
  */
 export const PatientTimeline = ({
   patient,
@@ -376,38 +403,48 @@ export const PatientTimeline = ({
   readonly patient: PatientDetail;
   readonly timeZone: string;
   readonly onOpen: (appointmentId: string) => void;
-}) => (
-  <Card>
-    <CardHeader
-      title="Patient timeline"
-      description="Every appointment on this record, newest first."
-    />
+}) => {
+  const position = new Map(patient.appointments.map((item, index) => [item.id, index]));
 
-    {patient.appointments.length === 0 ? (
-      <p className="m-0 py-8 text-center text-muted text-sm">No appointments yet.</p>
-    ) : (
-      <div className="relative pt-1">
-        {/* The line itself, behind the markers, centred on their column. */}
-        <span
-          aria-hidden="true"
-          className="absolute top-3 bottom-3 left-[97px] w-0.5 max-sm:left-[9px] rounded-full bg-border-chrome"
-        />
-        {byMonth(patient.appointments, timeZone).map((group) => (
-          <section key={group.month} aria-label={group.month} className="relative">
-            <h4 className="m-0 mb-3 ml-[84px] inline-flex max-sm:ml-0 rounded-full border border-border-chrome bg-surface px-3 py-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
-              {group.month}
-            </h4>
-            <ol className="m-0 mb-4 list-none p-0">
-              {group.items.map((item) => (
-                <TimelineEntry key={item.id} item={item} timeZone={timeZone} onOpen={onOpen} />
-              ))}
-            </ol>
-          </section>
-        ))}
-      </div>
-    )}
-  </Card>
-);
+  return (
+    <Card>
+      <CardHeader
+        title="Patient timeline"
+        description="Every appointment on this record, newest first."
+      />
+
+      {patient.appointments.length === 0 ? (
+        <p className="m-0 py-8 text-center text-muted text-sm">No appointments yet.</p>
+      ) : (
+        <div className="relative pt-1">
+          {/* The line itself, behind the markers, centred on their column. */}
+          <span
+            aria-hidden="true"
+            className="absolute top-3 bottom-3 left-[97px] w-0.5 max-sm:left-[9px] rounded-full bg-border-chrome md:left-1/2 md:-translate-x-1/2"
+          />
+          {byMonth(patient.appointments, timeZone).map((group) => (
+            <section key={group.month} aria-label={group.month} className="relative">
+              <h4 className="m-0 mb-3 ml-[84px] flex w-fit max-sm:ml-0 rounded-full border border-border-chrome bg-surface px-3 py-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px] md:mx-auto">
+                {group.month}
+              </h4>
+              <ol className="m-0 mb-4 list-none p-0">
+                {group.items.map((item) => (
+                  <TimelineEntry
+                    key={item.id}
+                    item={item}
+                    timeZone={timeZone}
+                    onOpen={onOpen}
+                    cardOnLeft={(position.get(item.id) ?? 0) % 2 === 1}
+                  />
+                ))}
+              </ol>
+            </section>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+};
 
 /**
  * The appointment dialog, opened from the profile.
