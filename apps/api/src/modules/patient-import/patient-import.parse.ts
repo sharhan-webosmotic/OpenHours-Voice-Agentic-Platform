@@ -355,40 +355,40 @@ const TEMPLATE_GUIDE: Readonly<
   fullName: {
     width: 24,
     example: 'e.g. Asha Rao',
-    tip: 'The patient’s name. Must fill.',
+    tip: 'The patient’s name.',
   },
   phone: {
     width: 20,
     example: 'e.g. 9876543210',
-    tip: 'Like 98765 43210 or +91 98765 43210. Spaces are fine. Must fill.',
+    tip: 'Like 98765 43210 or +91 98765 43210. Spaces are fine.',
     numFmt: '0',
   },
   dateOfBirth: {
     width: 26,
     example: 'e.g. 14/05/1990 or 1990-05-14',
-    tip: 'Like 14/05/1990 (day/month/year) or 1990-05-14. Can be left empty.',
+    tip: 'Like 14/05/1990 (day/month/year) or 1990-05-14.',
     numFmt: '@',
   },
   sex: {
     width: 16,
     example: 'Female / Male (or F / M)',
-    tip: 'Type Female or Male (F or M also work). Can be left empty.',
+    tip: 'Type Female or Male (F or M also work).',
   },
   email: {
     width: 26,
     example: 'e.g. asha@example.com',
-    tip: 'Like asha@example.com. Can be left empty.',
+    tip: 'Like asha@example.com.',
   },
   contactPhone: {
     width: 20,
     example: 'e.g. 9876543211',
-    tip: 'A second number to reach the patient on, written like Phone. Can be left empty.',
+    tip: 'A second number to reach the patient on, written like Phone.',
     numFmt: '0',
   },
   notes: {
     width: 32,
     example: 'e.g. Comes mornings',
-    tip: 'Anything the desk should know, up to 2,000 letters. Can be left empty.',
+    tip: 'Anything the desk should know, up to 2,000 letters.',
   },
 };
 
@@ -397,10 +397,20 @@ const GUIDANCE_FILL: ExcelJS.Fill = {
   pattern: 'solid',
   fgColor: { argb: 'FFFEF9C3' },
 };
-const HEADING_FILL: ExcelJS.Fill = {
+/**
+ * Required and optional headings are told apart three ways, never by colour alone: the fill
+ * (blue against grey), the `*`, and the word in the tip's title. White text passes contrast
+ * on both fills.
+ */
+const REQUIRED_HEADING_FILL: ExcelJS.Fill = {
   type: 'pattern',
   pattern: 'solid',
-  fgColor: { argb: 'FF1F2937' },
+  fgColor: { argb: 'FF1E3A8A' },
+};
+const OPTIONAL_HEADING_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FF4B5563' },
 };
 
 const MISSING_FILL: ExcelJS.Fill = {
@@ -494,7 +504,7 @@ export const buildTemplate = async (): Promise<Buffer> => {
   sheet.mergeCells(1, 1, 1, lastColumn);
   const guidance = sheet.getCell(1, 1);
   guidance.value =
-    `Type one patient in each row, from row ${String(firstDataRow)}.   * = must fill.   ` +
+    `Type one patient in each row, from row ${String(firstDataRow)}.   Blue heading with * = must fill.   ` +
     'Red row = name or phone missing.   Yellow row = same patient twice.';
   guidance.font = { bold: true, size: 12 };
   guidance.fill = GUIDANCE_FILL;
@@ -524,14 +534,15 @@ export const buildTemplate = async (): Promise<Buffer> => {
         },
       ],
     };
-    heading.fill = HEADING_FILL;
+    heading.fill = column.required ? REQUIRED_HEADING_FILL : OPTIONAL_HEADING_FILL;
     heading.alignment = { vertical: 'middle', wrapText: true };
 
     // The tip shows when a cell is clicked. Every column is typed into, Sex included: the clinic
     // asked for no dropdown, and the import's own check catches a value it cannot read.
     const validation: ExcelJS.DataValidation = {
       showInputMessage: true,
-      promptTitle: column.header,
+      // The title is the tip's only bold line, so it carries whether the column must be filled.
+      promptTitle: `${column.header} (${column.required ? 'REQUIRED' : 'optional'})`,
       prompt: guide.tip,
       type: 'custom',
       allowBlank: true,

@@ -313,7 +313,7 @@ describe('the template', () => {
 
     expect(TEMPLATE_HEADING_ROW).toBe(2);
     expect(sheet.getCell(1, 1).text).toBe(
-      'Type one patient in each row, from row 3.   * = must fill.   ' +
+      'Type one patient in each row, from row 3.   Blue heading with * = must fill.   ' +
         'Red row = name or phone missing.   Yellow row = same patient twice.',
     );
     const headings = PATIENT_IMPORT_COLUMNS.map(
@@ -326,6 +326,16 @@ describe('the template', () => {
     );
     expect(headings[1]).toBe('Phone *\ne.g. 9876543210');
     expect(headings[2]).toBe('Date of birth\ne.g. 14/05/1990 or 1990-05-14');
+  });
+
+  it('fills required headings blue and optional ones grey', async () => {
+    const sheet = await template();
+
+    for (const [index, column] of PATIENT_IMPORT_COLUMNS.entries()) {
+      expect(sheet.getCell(TEMPLATE_HEADING_ROW, index + 1).fill).toMatchObject({
+        fgColor: { argb: column.required ? 'FF1E3A8A' : 'FF4B5563' },
+      });
+    }
   });
 
   it('keeps the headings in view and starts the cursor on the first patient row', async () => {
@@ -345,20 +355,35 @@ describe('the template', () => {
       (_, index) => sheet.getCell(TEMPLATE_HEADING_ROW + 1, index + 1).dataValidation.prompt,
     );
     expect(tips).toEqual([
-      'The patient’s name. Must fill.',
-      'Like 98765 43210 or +91 98765 43210. Spaces are fine. Must fill.',
-      'Like 14/05/1990 (day/month/year) or 1990-05-14. Can be left empty.',
-      'Type Female or Male (F or M also work). Can be left empty.',
-      'Like asha@example.com. Can be left empty.',
-      'A second number to reach the patient on, written like Phone. Can be left empty.',
-      'Anything the desk should know, up to 2,000 letters. Can be left empty.',
+      'The patient’s name.',
+      'Like 98765 43210 or +91 98765 43210. Spaces are fine.',
+      'Like 14/05/1990 (day/month/year) or 1990-05-14.',
+      'Type Female or Male (F or M also work).',
+      'Like asha@example.com.',
+      'A second number to reach the patient on, written like Phone.',
+      'Anything the desk should know, up to 2,000 letters.',
+    ]);
+    // The bold title line says whether the column must be filled.
+    expect(
+      PATIENT_IMPORT_COLUMNS.map(
+        (_, index) => sheet.getCell(TEMPLATE_HEADING_ROW + 1, index + 1).dataValidation.promptTitle,
+      ),
+    ).toEqual([
+      'Full name (REQUIRED)',
+      'Phone (REQUIRED)',
+      'Date of birth (optional)',
+      'Sex (optional)',
+      'Email (optional)',
+      'Contact number (optional)',
+      'Notes (optional)',
     ]);
     for (const [index, column] of PATIENT_IMPORT_COLUMNS.entries()) {
       const tip = sheet.getCell(
         TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS,
         index + 1,
       ).dataValidation;
-      expect(tip).toMatchObject({ showInputMessage: true, promptTitle: column.header });
+      expect(tip).toMatchObject({ showInputMessage: true });
+      expect(String(tip.promptTitle)).toContain(column.header);
       // Excel refuses an input message longer than 255 characters or a title over 32.
       expect(String(tip.prompt).length).toBeLessThanOrEqual(255);
       expect(String(tip.promptTitle).length).toBeLessThanOrEqual(32);
