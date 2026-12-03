@@ -325,6 +325,7 @@ describe('the template', () => {
       ),
     );
     expect(headings[1]).toBe('Phone *\ne.g. 9876543210');
+    expect(headings[2]).toBe('Date of birth\ne.g. 14/05/1990 or 1990-05-14');
   });
 
   it('keeps the headings in view and starts the cursor on the first patient row', async () => {
@@ -343,8 +344,12 @@ describe('the template', () => {
     expect(sheet.getCell(3, 2).dataValidation).toMatchObject({
       showInputMessage: true,
       promptTitle: 'Phone',
-      prompt: '10 digits, like 9876543210. Spaces or +91 are fine. Must fill.',
+      prompt:
+        '10 digits, starting with 6, 7, 8 or 9. Like 9876543210. Spaces or +91 are fine. Must fill.',
     });
+    expect(sheet.getCell(3, 3).dataValidation.prompt).toBe(
+      'Day/month/year like 14/05/1990, or year-month-day like 1990-05-14. Can be left empty.',
+    );
     for (const [index, column] of PATIENT_IMPORT_COLUMNS.entries()) {
       const tip = sheet.getCell(
         TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS,
@@ -357,14 +362,15 @@ describe('the template', () => {
     }
   });
 
-  it('formats the phone and date columns as text and gives Sex a dropdown', async () => {
+  it('holds phones as whole numbers, the date as text, and gives Sex a dropdown', async () => {
     const sheet = await template();
     const columnOf = (field: string): number =>
       PATIENT_IMPORT_COLUMNS.findIndex((column) => column.field === field) + 1;
 
-    for (const field of ['phone', 'contactPhone', 'dateOfBirth']) {
-      expect(sheet.getColumn(columnOf(field)).numFmt).toBe('@');
-    }
+    // Whole numbers, so Excel never marks a ten-digit phone "number stored as text".
+    expect(sheet.getColumn(columnOf('phone')).numFmt).toBe('0');
+    expect(sheet.getColumn(columnOf('contactPhone')).numFmt).toBe('0');
+    expect(sheet.getColumn(columnOf('dateOfBirth')).numFmt).toBe('@');
     for (const row of [TEMPLATE_HEADING_ROW + 1, TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS]) {
       expect(sheet.getCell(row, columnOf('sex')).dataValidation).toMatchObject({
         type: 'list',

@@ -330,9 +330,16 @@ export const TEMPLATE_HEADING_ROW = 2;
  * and the tip appears only when a cell in the column is clicked. Both follow the rules a row is
  * actually held to: `patientSchema`, `phoneSchema`, and `dayOf` and `sexOf` above.
  *
- * `text` columns are formatted as text, so Excel keeps a phone's leading + and never shows
- * 9.88E+09, and a typed date stays as typed and is read day first, whatever the computer's own
- * date setting is.
+ * `numFmt` is the column's cell format.
+ *
+ * PHONES ARE WHOLE NUMBERS (`0`), not text. A ten-digit number typed into a text cell gets
+ * Excel's green "number stored as text" warning on every row, which reads as an error to the
+ * people filling it in. As a whole number it shows in full, never as 9.88E+09, and the parser
+ * reads it back as its digits. A number typed with a + or spaces stays as typed, as text.
+ *
+ * THE DATE IS TEXT (`@`), so a typed date stays as typed and is read day first, whatever the
+ * computer's own date setting is. A date cell would read 05/04/2001 as 4 May on a computer set
+ * to American dates.
  */
 const TEMPLATE_GUIDE: Readonly<
   Record<
@@ -341,7 +348,7 @@ const TEMPLATE_GUIDE: Readonly<
       readonly width: number;
       readonly example: string;
       readonly tip: string;
-      readonly text: boolean;
+      readonly numFmt?: string;
     }
   >
 > = {
@@ -349,43 +356,39 @@ const TEMPLATE_GUIDE: Readonly<
     width: 24,
     example: 'e.g. Asha Rao',
     tip: 'The patient’s name. Must fill.',
-    text: false,
   },
   phone: {
     width: 20,
     example: 'e.g. 9876543210',
-    tip: '10 digits, like 9876543210. Spaces or +91 are fine. Must fill.',
-    text: true,
+    tip: '10 digits, starting with 6, 7, 8 or 9. Like 9876543210. Spaces or +91 are fine. Must fill.',
+    numFmt: '0',
   },
   dateOfBirth: {
-    width: 18,
-    example: 'e.g. 14/05/1990',
-    tip: 'Day/month/year, like 14/05/1990. Can be left empty.',
-    text: true,
+    width: 26,
+    example: 'e.g. 14/05/1990 or 1990-05-14',
+    tip: 'Day/month/year like 14/05/1990, or year-month-day like 1990-05-14. Can be left empty.',
+    numFmt: '@',
   },
   sex: {
     width: 16,
     example: 'Female / Male',
     tip: 'Pick Female or Male from the list. Can be left empty.',
-    text: false,
   },
   email: {
     width: 26,
     example: 'e.g. asha@example.com',
     tip: 'Like asha@example.com. Can be left empty.',
-    text: false,
   },
   contactPhone: {
     width: 20,
     example: 'e.g. 9876543211',
-    tip: 'Another number for the patient. Can be left empty.',
-    text: true,
+    tip: 'Another number for the patient, written like Phone. Can be left empty.',
+    numFmt: '0',
   },
   notes: {
     width: 32,
     example: 'e.g. Comes mornings',
     tip: 'Anything the desk should know. Can be left empty.',
-    text: false,
   },
 };
 
@@ -504,8 +507,8 @@ export const buildTemplate = async (): Promise<Buffer> => {
 
     const sheetColumn = sheet.getColumn(columnNumber);
     sheetColumn.width = guide.width;
-    if (guide.text) {
-      sheetColumn.numFmt = '@';
+    if (guide.numFmt !== undefined) {
+      sheetColumn.numFmt = guide.numFmt;
     }
 
     const heading = sheet.getCell(TEMPLATE_HEADING_ROW, columnNumber);
