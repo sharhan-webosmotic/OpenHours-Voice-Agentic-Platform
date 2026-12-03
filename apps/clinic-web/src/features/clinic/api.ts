@@ -1,6 +1,5 @@
 import type { ClinicDetailView } from '@clinicai/api-client';
 import type {
-  AgentProfileInput,
   BookingPolicyInput,
   ClinicHoursInput,
   ClinicProfileInput,
@@ -94,18 +93,6 @@ const clinicEndpoints = api.injectEndpoints({
         { type: 'Clinic', id: organisationId },
         { type: 'Availability', id: 'DAY' },
       ],
-    }),
-
-    updateAgentProfile: build.mutation<
-      void,
-      { readonly organisationId: string; readonly input: AgentProfileInput }
-    >({
-      query: ({ organisationId, input }) => ({
-        path: `/api/v1/organisations/${organisationId}/agent-profile`,
-        method: 'PUT',
-        body: input,
-      }),
-      invalidatesTags: (_r, _e, { organisationId }) => [{ type: 'Clinic', id: organisationId }],
     }),
 
     createService: build.mutation<
@@ -214,7 +201,6 @@ export const {
   useUpdateProfileMutation,
   useReplaceHoursMutation,
   useUpdateBookingPolicyMutation,
-  useUpdateAgentProfileMutation,
   useCreateServiceMutation,
   useUpdateServiceMutation,
   useCreateDoctorMutation,

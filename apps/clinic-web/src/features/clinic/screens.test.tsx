@@ -422,9 +422,9 @@ describe('clinic settings', () => {
   });
 
   it('opens on the section the address names', async () => {
-    renderWith(<SettingsPage />, signedIn(), ['/settings?section=agent']);
+    renderWith(<SettingsPage />, signedIn(), ['/settings?section=booking']);
 
-    expect(await screen.findByRole('heading', { name: 'AI receptionist' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Booking preferences' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Legal name')).not.toBeInTheDocument();
   });
 
@@ -451,11 +451,15 @@ describe('clinic settings', () => {
     expect(await screen.findByText(/Nobody has confirmed/)).toBeInTheDocument();
   });
 
-  it('says there is no on/off switch for the agent', async () => {
-    renderWith(<SettingsPage />, signedIn());
-    await userEvent.click(await screen.findByRole('button', { name: /AI receptionist/ }));
+  it('has no AI receptionist section, and an old link to it opens the clinic profile (2026-12-03)', async () => {
+    renderWith(<SettingsPage />, signedIn(), ['/settings?section=agent']);
 
-    expect(await screen.findByText(/no switch that turns the agent on or off/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Clinic profile' })).toBeInTheDocument();
+    const sections = screen.getByRole('navigation', { name: 'Settings sections' });
+    expect(
+      within(sections).queryByRole('button', { name: /AI receptionist/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Greeting')).not.toBeInTheDocument();
   });
 });
 

@@ -1,14 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { Bot, Building2, CalendarClock, Clock, Stethoscope } from 'lucide-react';
+import { Building2, CalendarClock, Clock, Stethoscope } from 'lucide-react';
 import {
-  AGENT_TONES,
   MAX_PER_SLOT_SUPPORTED,
-  agentProfileSchema,
   bookingPolicySchema,
   clinicHoursSchema,
   clinicProfileSchema,
-  type AgentProfileInput,
   type BookingPolicyInput,
   type ClinicProfileInput,
 } from '@clinicai/shared';
@@ -16,7 +13,6 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Field } from '../../components/ui/Field';
-import { SelectField, TextAreaField } from '../../components/ui/Input';
 import { Spinner } from '../../components/ui/Spinner';
 import { cn } from '../../components/ui/cn';
 import { useCan } from '../../lib/useCan';
@@ -24,7 +20,6 @@ import { errorMessage } from '../../lib/problem';
 import {
   useClinic,
   useReplaceHoursMutation,
-  useUpdateAgentProfileMutation,
   useUpdateBookingPolicyMutation,
   useUpdateProfileMutation,
 } from '../clinic/api';
@@ -49,10 +44,12 @@ import { WeeklyHoursEditor, type WeekHours } from './WeeklyHoursEditor';
  * 3. OPENING HOURS ARE EDITED HERE, a day at a time, and nowhere else. The prototype has an
  *    editor on two screens; two editors for one record is two things to keep in step, so the
  *    one on Doctors and Staff now points here.
- * 4. THERE IS NO ON/OFF SWITCH FOR THE AI RECEPTIONIST. The capture has a green toggle and a
- *    line admitting it is simulated. Nothing in the platform turns an agent on or off: a
- *    clinic's calls reach the agent because a number is mapped to it, and that mapping is
- *    changed in the admin console. A switch that did nothing would be worse than no switch.
+ * 4. THERE IS NO AI RECEPTIONIST SECTION. The capture has one, with a green toggle that admits
+ *    it is simulated. The toggle never existed here: nothing in the platform turns an agent on
+ *    or off, because a clinic's calls reach the agent through a number mapped to it in the
+ *    admin console. The rest of the section (greeting, tone, escalations) was removed at the
+ *    client's request on 2026-12-03, so what a caller hears is set by a platform administrator
+ *    in the admin console, beside the number mapping, and nowhere else.
  */
 
 const SectionCard = ({
@@ -128,7 +125,6 @@ const SECTIONS = [
     hint: 'Notice, grid and limits',
     Icon: CalendarClock,
   },
-  { id: 'agent', label: 'AI receptionist', hint: 'What callers hear', Icon: Bot },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]['id'];
@@ -146,7 +142,6 @@ export const SettingsPage = () => {
 
   const [updateProfile, savingProfile] = useUpdateProfileMutation();
   const [updateBookingPolicy, savingPolicy] = useUpdateBookingPolicyMutation();
-  const [updateAgentProfile, savingAgent] = useUpdateAgentProfileMutation();
   const [replaceHours, savingHours] = useReplaceHoursMutation();
   const [params, setParams] = useSearchParams();
   const requested = params.get('section');
@@ -154,7 +149,6 @@ export const SettingsPage = () => {
 
   const [profile, setProfile] = useState<ClinicProfileInput | undefined>(undefined);
   const [policy, setPolicy] = useState<BookingPolicyInput | undefined>(undefined);
-  const [agent, setAgent] = useState<AgentProfileInput | undefined>(undefined);
   const [saved, setSaved] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
 
@@ -196,25 +190,6 @@ export const SettingsPage = () => {
         noShowPolicy: null,
       },
     );
-    setAgent(
-      clinic.agentProfile === null
-        ? {
-            greeting: null,
-            languages: [],
-            tone: null,
-            fullyBookedResponse: null,
-            escalationRules: null,
-            neverPromise: [],
-          }
-        : {
-            greeting: clinic.agentProfile.greeting,
-            languages: [...clinic.agentProfile.languages],
-            tone: clinic.agentProfile.tone as AgentProfileInput['tone'],
-            fullyBookedResponse: clinic.agentProfile.fullyBookedResponse,
-            escalationRules: clinic.agentProfile.escalationRules,
-            neverPromise: [...clinic.agentProfile.neverPromise],
-          },
-    );
   }, [clinic]);
 
   if (isLoading) {
@@ -237,12 +212,7 @@ export const SettingsPage = () => {
     );
   }
 
-  if (
-    clinic === undefined ||
-    profile === undefined ||
-    policy === undefined ||
-    agent === undefined
-  ) {
+  if (clinic === undefined || profile === undefined || policy === undefined) {
     return <Spinner />;
   }
 
@@ -610,96 +580,6 @@ export const SettingsPage = () => {
                 }}
               />
             </div>
-          </SectionCard>
-        )}
-
-        {section === 'agent' && (
-          <SectionCard
-            title="AI receptionist"
-            description="What the agent says and how it says it. This is the text a patient hears, so it is written here rather than in a prompt file."
-            footer={
-              canWrite ? (
-                <Button
-                  loading={savingAgent.isLoading}
-                  onClick={() => {
-                    void save(
-                      'AI receptionist',
-                      () => updateAgentProfile({ organisationId, input: agent }).unwrap(),
-                      () => {
-                        const parsed = agentProfileSchema.safeParse(agent);
-                        return parsed.success
-                          ? { ok: true }
-                          : {
-                              ok: false,
-                              message: parsed.error.issues
-                                .map((issue) => `${issue.path.join('.')} ${issue.message}`)
-                                .join(' '),
-                            };
-                      },
-                    );
-                  }}
-                >
-                  Save AI receptionist
-                </Button>
-              ) : undefined
-            }
-          >
-            <Alert kind="info">
-              There is no switch that turns the agent on or off. A clinic&apos;s calls reach the
-              agent because its number is mapped to one, and that mapping is managed in the admin
-              console.
-            </Alert>
-
-            <TextAreaField
-              label="Greeting"
-              hint="The first thing a caller hears."
-              rows={2}
-              value={agent.greeting ?? ''}
-              disabled={!canWrite}
-              onChange={(event) => {
-                setAgent({ ...agent, greeting: event.target.value });
-              }}
-            />
-
-            <SelectField
-              label="Tone"
-              value={agent.tone ?? ''}
-              disabled={!canWrite}
-              options={[
-                { value: '', label: 'Not set' },
-                ...AGENT_TONES.map((tone) => ({
-                  value: tone,
-                  label: tone.charAt(0) + tone.slice(1).toLowerCase(),
-                })),
-              ]}
-              onChange={(next) => {
-                setAgent({
-                  ...agent,
-                  tone: next === '' ? null : (next as AgentProfileInput['tone']),
-                });
-              }}
-            />
-
-            <TextAreaField
-              label="What to say when fully booked"
-              rows={2}
-              value={agent.fullyBookedResponse ?? ''}
-              disabled={!canWrite}
-              onChange={(event) => {
-                setAgent({ ...agent, fullyBookedResponse: event.target.value });
-              }}
-            />
-
-            <TextAreaField
-              label="When to put a caller through to a person"
-              hint="The agent never diagnoses, prescribes or decides anything clinical. This is where a clinic adds its own escalations on top of that."
-              rows={2}
-              value={agent.escalationRules ?? ''}
-              disabled={!canWrite}
-              onChange={(event) => {
-                setAgent({ ...agent, escalationRules: event.target.value });
-              }}
-            />
           </SectionCard>
         )}
       </div>
