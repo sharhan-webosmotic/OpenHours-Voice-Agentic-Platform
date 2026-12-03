@@ -1,7 +1,6 @@
 import ExcelJS from 'exceljs';
 import {
   PATIENT_IMPORT_COLUMNS,
-  PATIENT_IMPORT_MAX_BYTES,
   PATIENT_IMPORT_MAX_ROWS,
   isClinicDay,
   patientSchema,
@@ -26,9 +25,13 @@ export type ParsedRow =
       readonly errors: readonly { readonly field: string; readonly message: string }[];
     };
 
-/** A trailing `*` is the template's mark for a required column, not part of the heading. */
+/**
+ * A heading as compared. Only its first non-empty line counts, because the template puts an
+ * example on a second line of the heading cell. A trailing `*` is the template's mark for a
+ * required column, not part of the heading.
+ */
 const normaliseHeader = (value: string): string =>
-  value
+  (value.split(/\r?\n/).find((line) => line.trim() !== '') ?? '')
     .trim()
     .replace(/\s*\*+$/, '')
     .toLowerCase()
@@ -256,66 +259,70 @@ export const parseWorkbook = async (bytes: Uint8Array): Promise<readonly ParsedR
   return rows;
 };
 
-/** The template's heading row. Rows above it are guidance, and patients go below it. */
-export const TEMPLATE_HEADING_ROW = 6;
+/** The template's heading row. Row 1 is one line of guidance, and patients go below this. */
+export const TEMPLATE_HEADING_ROW = 2;
 
 /**
- * What the template says about each column, from the rules a row is actually held to:
- * `patientSchema`, `phoneSchema`, and `dayOf` and `sexOf` above. `text` columns are formatted
- * as text, so Excel keeps a phone's leading + and never shows 9.88E+09, and a typed date
- * stays as typed and is read day first, whatever the computer's own date setting is.
+ * What the template shows for each column. Kept short on purpose: the people filling it in
+ * should not have to read a paragraph. The example sits under the heading in the same cell,
+ * and the tip appears only when a cell in the column is clicked. Both follow the rules a row is
+ * actually held to: `patientSchema`, `phoneSchema`, and `dayOf` and `sexOf` above.
+ *
+ * `text` columns are formatted as text, so Excel keeps a phone's leading + and never shows
+ * 9.88E+09, and a typed date stays as typed and is read day first, whatever the computer's own
+ * date setting is.
  */
 const TEMPLATE_GUIDE: Readonly<
   Record<
     PatientImportField,
     {
       readonly width: number;
-      readonly rule: string;
       readonly example: string;
+      readonly tip: string;
       readonly text: boolean;
     }
   >
 > = {
   fullName: {
-    width: 26,
-    rule: 'As the patient writes it. Up to 200 characters.',
+    width: 24,
     example: 'e.g. Asha Rao',
+    tip: 'The patient’s name. Must fill.',
     text: false,
   },
   phone: {
-    width: 26,
-    rule: 'A 10-digit Indian mobile (98765 43210), or the number with its country code (+91 98765 43210).',
-    example: 'e.g. 98765 43210',
+    width: 20,
+    example: 'e.g. 9876543210',
+    tip: '10 digits, like 9876543210. Spaces or +91 are fine. Must fill.',
     text: true,
   },
   dateOfBirth: {
-    width: 22,
-    rule: 'Day first: 14/05/1990, or 1990-05-14. Must be in the past.',
+    width: 18,
     example: 'e.g. 14/05/1990',
+    tip: 'Day/month/year, like 14/05/1990. Can be left empty.',
     text: true,
   },
   sex: {
     width: 16,
-    rule: 'Female or Male, from the list. Blank means not recorded.',
-    example: 'e.g. Female',
+    example: 'Female / Male',
+    tip: 'Pick Female or Male from the list. Can be left empty.',
     text: false,
   },
   email: {
-    width: 28,
-    rule: 'A valid email address.',
+    width: 26,
     example: 'e.g. asha@example.com',
+    tip: 'Like asha@example.com. Can be left empty.',
     text: false,
   },
   contactPhone: {
-    width: 26,
-    rule: 'A second number to reach the patient on, written like Phone.',
-    example: 'e.g. +91 98765 43211',
+    width: 20,
+    example: 'e.g. 9876543211',
+    tip: 'Another number for the patient. Can be left empty.',
     text: true,
   },
   notes: {
-    width: 40,
-    rule: 'Anything the desk should know. Up to 2,000 characters.',
-    example: 'e.g. Prefers morning visits',
+    width: 32,
+    example: 'e.g. Comes mornings',
+    tip: 'Anything the desk should know. Can be left empty.',
     text: false,
   },
 };
@@ -323,14 +330,13 @@ const TEMPLATE_GUIDE: Readonly<
 const GUIDANCE_FILL: ExcelJS.Fill = {
   type: 'pattern',
   pattern: 'solid',
-  fgColor: { argb: 'FFF3F4F6' },
+  fgColor: { argb: 'FFFEF9C3' },
 };
 const HEADING_FILL: ExcelJS.Fill = {
   type: 'pattern',
   pattern: 'solid',
   fgColor: { argb: 'FF1F2937' },
 };
-const MUTED = { argb: 'FF6B7280' };
 
 const MISSING_FILL: ExcelJS.Fill = {
   type: 'pattern',
@@ -347,7 +353,7 @@ const REPEAT_FILL: ExcelJS.Fill = {
  * Highlights, while the sheet is filled in, the two mistakes the import would refuse or skip.
  *
  * Red: a row with something in it but a required column blank, which the import refuses. This
- * is the import's own rule exactly. Amber: a row whose name and phone repeat an earlier row,
+ * is the import's own rule exactly. Yellow: a row whose name and phone repeat an earlier row,
  * which the import skips. That one is a hint, not the rule: Excel compares the text as typed
  * (ignoring case), while the import also ignores spacing and reads 98765 43210 and
  * +91 98765 43210 as one number, so the import can skip a row Excel did not colour.
@@ -395,10 +401,11 @@ const addRowChecks = (sheet: ExcelJS.Worksheet, firstRow: number, lastRow: numbe
 };
 
 /**
- * The template: one sheet, with how to fill it in above the headings, so a receptionist never
- * has to find a second sheet. Rows 1 to 5 are guidance and an example, row 6 is the headings
- * (frozen, so they stay in view), and patients go from row 7 down. The parser finds the heading
- * row and reads only below it, so nothing above it is ever imported.
+ * The template: one sheet, with as little to read as possible. Row 1 is one line saying how
+ * to fill it in and what the colours mean. Row 2 is the headings, each with an example under
+ * it in the same cell, frozen so they stay in view. Patients go from row 3 down. The parser
+ * reads only the first line of a heading cell, so the example is never taken for a heading or
+ * a patient, and it reads only below the heading row, so row 1 is never imported.
  */
 export const buildTemplate = async (): Promise<Buffer> => {
   const workbook = new ExcelJS.Workbook();
@@ -406,6 +413,7 @@ export const buildTemplate = async (): Promise<Buffer> => {
 
   const lastColumn = PATIENT_IMPORT_COLUMNS.length;
   const firstDataRow = TEMPLATE_HEADING_ROW + 1;
+  const lastDataRow = TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS;
   const firstDataCell = `A${String(firstDataRow)}`;
   const sheet = workbook.addWorksheet('Patients', {
     views: [
@@ -418,79 +426,64 @@ export const buildTemplate = async (): Promise<Buffer> => {
     ],
   });
 
-  PATIENT_IMPORT_COLUMNS.forEach((column, index) => {
-    const guide = TEMPLATE_GUIDE[column.field];
-    const sheetColumn = sheet.getColumn(index + 1);
-    sheetColumn.width = guide.width;
-    if (guide.text) {
-      sheetColumn.numFmt = '@';
-    }
-  });
-
   sheet.mergeCells(1, 1, 1, lastColumn);
-  sheet.getCell(1, 1).value = 'Patient import template';
-  sheet.getCell(1, 1).font = { bold: true, size: 14 };
-  sheet.getRow(1).height = 24;
-
-  sheet.mergeCells(2, 1, 2, lastColumn);
-  sheet.getCell(2, 1).value =
-    `Fill in one patient per row, from row ${String(firstDataRow)} down. Rows 1 to ${String(TEMPLATE_HEADING_ROW)} ` +
-    'are guidance and headings and are never imported, so leave them in place. Columns marked * are required. ' +
-    'A row with the same name and phone as a patient already registered, or as an earlier row, is skipped. ' +
-    'People who share a phone but have different names are each added. ' +
-    'While you type, a row turns red if Full name or Phone is missing, and amber if its name and phone repeat an earlier row. ' +
-    `Up to ${PATIENT_IMPORT_MAX_ROWS.toLocaleString('en-IN')} patients and ${String(PATIENT_IMPORT_MAX_BYTES / (1024 * 1024))} MB in one file.`;
-  sheet.getCell(2, 1).alignment = { wrapText: true, vertical: 'top' };
-  sheet.getRow(2).height = 64;
+  const guidance = sheet.getCell(1, 1);
+  guidance.value =
+    `Type one patient in each row, from row ${String(firstDataRow)}.   * = must fill.   ` +
+    'Red row = name or phone missing.   Yellow row = same patient twice.';
+  guidance.font = { bold: true, size: 12 };
+  guidance.fill = GUIDANCE_FILL;
+  guidance.alignment = { vertical: 'middle' };
+  sheet.getRow(1).height = 26;
 
   PATIENT_IMPORT_COLUMNS.forEach((column, index) => {
     const guide = TEMPLATE_GUIDE[column.field];
     const columnNumber = index + 1;
 
-    const need = sheet.getCell(3, columnNumber);
-    need.value = column.required ? 'Required' : 'Optional';
-    need.font = column.required ? { bold: true, color: { argb: 'FF9B1C1C' } } : { color: MUTED };
-
-    const rule = sheet.getCell(4, columnNumber);
-    rule.value = guide.rule;
-    rule.alignment = { wrapText: true, vertical: 'top' };
-    rule.font = { size: 10 };
-
-    const example = sheet.getCell(5, columnNumber);
-    example.value = guide.example;
-    example.font = { italic: true, color: MUTED };
+    const sheetColumn = sheet.getColumn(columnNumber);
+    sheetColumn.width = guide.width;
+    if (guide.text) {
+      sheetColumn.numFmt = '@';
+    }
 
     const heading = sheet.getCell(TEMPLATE_HEADING_ROW, columnNumber);
-    heading.value = column.required ? `${column.header} *` : column.header;
-    heading.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    heading.fill = HEADING_FILL;
-    heading.border = { bottom: { style: 'medium', color: { argb: 'FF000000' } } };
-    heading.alignment = { vertical: 'middle' };
-  });
-  sheet.getRow(4).height = 64;
-  sheet.getRow(TEMPLATE_HEADING_ROW).height = 20;
-
-  for (let row = 1; row < TEMPLATE_HEADING_ROW; row += 1) {
-    for (let columnNumber = 1; columnNumber <= lastColumn; columnNumber += 1) {
-      sheet.getCell(row, columnNumber).fill = GUIDANCE_FILL;
-    }
-  }
-
-  // A dropdown where the column has fixed values. Blank stays allowed: sex is optional.
-  const sexColumn = PATIENT_IMPORT_COLUMNS.findIndex((column) => column.field === 'sex') + 1;
-  for (let row = firstDataRow; row < firstDataRow + PATIENT_IMPORT_MAX_ROWS; row += 1) {
-    sheet.getCell(row, sexColumn).dataValidation = {
-      type: 'list',
-      allowBlank: true,
-      formulae: ['"Female,Male"'],
-      showErrorMessage: true,
-      errorStyle: 'stop',
-      errorTitle: 'Sex',
-      error: 'Choose Female or Male from the list, or leave it blank.',
+    heading.value = {
+      richText: [
+        {
+          text: column.required ? `${column.header} *` : column.header,
+          font: { bold: true, size: 11, color: { argb: 'FFFFFFFF' } },
+        },
+        {
+          text: `\n${guide.example}`,
+          font: { italic: true, size: 9, color: { argb: 'FFD1D5DB' } },
+        },
+      ],
     };
-  }
+    heading.fill = HEADING_FILL;
+    heading.alignment = { vertical: 'middle', wrapText: true };
 
-  addRowChecks(sheet, firstDataRow, firstDataRow + PATIENT_IMPORT_MAX_ROWS - 1);
+    // The tip shows when a cell is clicked. Sex also gets its dropdown, blank still allowed.
+    const tip = { showInputMessage: true, promptTitle: column.header, prompt: guide.tip };
+    const validation: ExcelJS.DataValidation =
+      column.field === 'sex'
+        ? {
+            ...tip,
+            type: 'list',
+            allowBlank: true,
+            formulae: ['"Female,Male"'],
+            showErrorMessage: true,
+            errorStyle: 'stop',
+            errorTitle: 'Sex',
+            error: 'Choose Female or Male from the list, or leave it empty.',
+          }
+        : { ...tip, type: 'custom', allowBlank: true, formulae: ['TRUE'] };
+    for (let row = firstDataRow; row <= lastDataRow; row += 1) {
+      sheet.getCell(row, columnNumber).dataValidation = validation;
+    }
+  });
+  sheet.getRow(TEMPLATE_HEADING_ROW).height = 34;
+
+  addRowChecks(sheet, firstDataRow, lastDataRow);
 
   return Buffer.from(await workbook.xlsx.writeBuffer());
 };

@@ -46,20 +46,34 @@ describe('reading the columns', () => {
       '14/05/1990',
       'Female',
       '',
-      '',
+      '+91 9876543211',
       '',
     ];
+    sheet.getRow(TEMPLATE_HEADING_ROW + 2).values = ['Second Synthetic', '98765 43212'];
     const bytes = new Uint8Array(await book.xlsx.writeBuffer());
 
-    expect(await parseWorkbook(bytes)).toHaveLength(1);
+    expect(await parseWorkbook(bytes)).toHaveLength(2);
     expect(await okRows(bytes)).toEqual([
       expect.objectContaining({
-        row: 7,
+        row: 3,
         fullName: 'Synthetic Patient',
         phone: '+919876543210',
+        contactPhone: '+919876543211',
         dateOfBirth: '1990-05-14',
         sex: 'FEMALE',
       }),
+      expect.objectContaining({ row: 4, phone: '+919876543212' }),
+    ]);
+  });
+
+  it('reads only the first line of a heading cell, so an example under it is ignored', async () => {
+    const bytes = await workbook(
+      ['Full name *\ne.g. Example Name', 'Phone *\r\ne.g. 9876543210'],
+      [['Synthetic Patient', '9876543210']],
+    );
+
+    expect(await okRows(bytes)).toEqual([
+      expect.objectContaining({ row: 2, fullName: 'Synthetic Patient' }),
     ]);
   });
 
@@ -236,17 +250,23 @@ describe('the template', () => {
     return sheet;
   };
 
-  it('is one sheet, with every column headed and the required ones marked', async () => {
+  it('is one short line of guidance, then headings with an example under each', async () => {
     const sheet = await template();
 
-    expect(sheet.getRow(TEMPLATE_HEADING_ROW).values).toEqual([
-      undefined,
-      ...PATIENT_IMPORT_COLUMNS.map((column) =>
+    expect(TEMPLATE_HEADING_ROW).toBe(2);
+    expect(sheet.getCell(1, 1).text).toBe(
+      'Type one patient in each row, from row 3.   * = must fill.   ' +
+        'Red row = name or phone missing.   Yellow row = same patient twice.',
+    );
+    const headings = PATIENT_IMPORT_COLUMNS.map(
+      (_, index) => sheet.getCell(TEMPLATE_HEADING_ROW, index + 1).text,
+    );
+    expect(headings.map((text) => text.split('\n')[0])).toEqual(
+      PATIENT_IMPORT_COLUMNS.map((column) =>
         column.required ? `${column.header} *` : column.header,
       ),
-    ]);
-    expect(sheet.getCell(3, 1).value).toBe('Required');
-    expect(sheet.getCell(3, 3).value).toBe('Optional');
+    );
+    expect(headings[1]).toBe('Phone *\ne.g. 9876543210');
   });
 
   it('keeps the headings in view and starts the cursor on the first patient row', async () => {
@@ -255,8 +275,28 @@ describe('the template', () => {
     expect(sheet.views[0]).toMatchObject({
       state: 'frozen',
       ySplit: TEMPLATE_HEADING_ROW,
-      topLeftCell: 'A7',
+      topLeftCell: 'A3',
     });
+  });
+
+  it('shows a short tip when a patient cell is clicked', async () => {
+    const sheet = await template();
+
+    expect(sheet.getCell(3, 2).dataValidation).toMatchObject({
+      showInputMessage: true,
+      promptTitle: 'Phone',
+      prompt: '10 digits, like 9876543210. Spaces or +91 are fine. Must fill.',
+    });
+    for (const [index, column] of PATIENT_IMPORT_COLUMNS.entries()) {
+      const tip = sheet.getCell(
+        TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS,
+        index + 1,
+      ).dataValidation;
+      expect(tip).toMatchObject({ showInputMessage: true, promptTitle: column.header });
+      // Excel refuses an input message longer than 255 characters or a title over 32.
+      expect(String(tip.prompt).length).toBeLessThanOrEqual(255);
+      expect(String(tip.promptTitle).length).toBeLessThanOrEqual(32);
+    }
   });
 
   it('formats the phone and date columns as text and gives Sex a dropdown', async () => {
@@ -276,7 +316,7 @@ describe('the template', () => {
     }
   });
 
-  it('colours a row missing a required value red, and a repeated name and phone amber', async () => {
+  it('colours a row missing a required value red, and a repeated name and phone yellow', async () => {
     const sheet = await template();
     const lastRow = String(TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS);
 
@@ -284,31 +324,23 @@ describe('the template', () => {
     const { conditionalFormattings } = sheet as unknown as { conditionalFormattings: unknown };
     expect(conditionalFormattings).toEqual([
       expect.objectContaining({
-        ref: `A7:G${lastRow}`,
+        ref: `A3:G${lastRow}`,
         rules: [
           expect.objectContaining({
             type: 'expression',
             formulae: [
-              'AND(SUMPRODUCT(LEN(TRIM($A7:$G7)))>0,OR(LEN(TRIM($A7))=0,LEN(TRIM($B7))=0))',
+              'AND(SUMPRODUCT(LEN(TRIM($A3:$G3)))>0,OR(LEN(TRIM($A3))=0,LEN(TRIM($B3))=0))',
             ],
           }),
           expect.objectContaining({
             type: 'expression',
             formulae: [
-              'AND(LEN(TRIM($A7))>0,LEN(TRIM($B7))>0,COUNTIFS($A$7:$A7,$A7,$B$7:$B7,$B7)>1)',
+              'AND(LEN(TRIM($A3))>0,LEN(TRIM($B3))>0,COUNTIFS($A$3:$A3,$A3,$B$3:$B3,$B3)>1)',
             ],
           }),
         ],
       }),
     ]);
-  });
-
-  it('explains the colours in words on the sheet, not by colour alone', async () => {
-    const sheet = await template();
-
-    expect(sheet.getCell(2, 1).text).toContain(
-      'a row turns red if Full name or Phone is missing, and amber if its name and phone repeat an earlier row',
-    );
   });
 
   it('refuses the empty template as having no patients, never reading its guidance', async () => {
