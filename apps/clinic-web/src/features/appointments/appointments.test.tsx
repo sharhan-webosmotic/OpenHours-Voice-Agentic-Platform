@@ -1460,3 +1460,105 @@ describe('the visit bill (D-031)', () => {
     expect(within(row).getByText('UPI')).toBeInTheDocument();
   });
 });
+
+describe('the charges history (D-033)', () => {
+  const billed = {
+    ...appointment,
+    status: 'COMPLETED' as const,
+    billing: {
+      totalMinor: 62_000,
+      paymentMode: 'UPI' as const,
+      charges: [
+        { id: 'c1', serviceId: SERVICE_ID, name: 'Consultation', amountMinor: 50_000 },
+        { id: 'c2', serviceId: MEDICINE_SERVICE_ID, name: 'Medicine', amountMinor: 12_000 },
+      ],
+    },
+  };
+
+  const consultation = { serviceId: SERVICE_ID, name: 'Consultation', amountMinor: 50_000 };
+
+  const openHistory = async (revisions: readonly object[], role?: 'DOCTOR') => {
+    const stub = signedIn(
+      {
+        ...baseRoutes,
+        [`GET /api/v1/appointments/${APPOINTMENT_ID}`]: { body: billed },
+        [`GET /api/v1/appointments/${APPOINTMENT_ID}/charges/history`]: { body: { revisions } },
+      },
+      role,
+    );
+    renderWith(
+      <AppointmentDetail
+        appointment={billed}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      stub,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'View history' }));
+    return screen.findByRole('dialog', { name: 'Charges history' });
+  };
+
+  it('lists each change in the clinic’s time, with who, the totals, what changed and why', async () => {
+    const dialog = await openHistory([
+      {
+        id: 'r2',
+        // 23:45 UTC on the 2nd is 5:15 am on the 3rd in Kolkata.
+        changedAt: '2026-12-02T23:45:00.000Z',
+        changedBy: { id: 'u2', name: 'Asha Desk' },
+        reason: null,
+        before: { paymentMode: 'CASH', totalMinor: 50_000, lines: [consultation] },
+        after: {
+          paymentMode: 'UPI',
+          totalMinor: 62_000,
+          lines: [
+            consultation,
+            { serviceId: MEDICINE_SERVICE_ID, name: 'Medicine', amountMinor: 12_000 },
+          ],
+        },
+      },
+      {
+        id: 'r1',
+        changedAt: '2026-12-02T06:30:00.000Z',
+        changedBy: null,
+        reason: 'Booked as a follow-up by mistake',
+        before: {
+          paymentMode: 'CASH',
+          totalMinor: 30_000,
+          lines: [{ ...consultation, amountMinor: 30_000 }],
+        },
+        after: { paymentMode: 'CASH', totalMinor: 50_000, lines: [consultation] },
+      },
+    ]);
+
+    const latest = within(dialog).getByText('3 Dec 2026, 5:15 am');
+    const earlier = within(dialog).getByText('2 Dec 2026, 12:00 pm');
+    // Newest first, as the API sends them.
+    expect(latest.compareDocumentPosition(earlier) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    expect(within(dialog).getByText('by Asha Desk')).toBeInTheDocument();
+    expect(within(dialog).getByText('Total ₹500 → ₹620')).toBeInTheDocument();
+    expect(within(dialog).getByText('Added Medicine ₹120')).toBeInTheDocument();
+    expect(within(dialog).getByText('Paid by Cash → UPI')).toBeInTheDocument();
+    expect(within(dialog).getByText('No reason given')).toBeInTheDocument();
+
+    expect(within(dialog).getByText('by a user who has since been removed')).toBeInTheDocument();
+    expect(within(dialog).getByText('Consultation ₹300 → ₹500')).toBeInTheDocument();
+    expect(within(dialog).getByText('Booked as a follow-up by mistake')).toBeInTheDocument();
+  });
+
+  it('says so when the bill was never changed', async () => {
+    const dialog = await openHistory([]);
+
+    expect(
+      await within(dialog).findByText('No changes since the visit was closed.'),
+    ).toBeInTheDocument();
+  });
+
+  it('is open to a doctor, who reads the bill but cannot edit it', async () => {
+    const dialog = await openHistory([], 'DOCTOR');
+
+    expect(dialog).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit charges' })).toBeNull();
+  });
+});

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Receipt } from 'lucide-react';
+import { History, Receipt } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { VISIT_CHARGE_REASON_MAX } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -11,6 +11,7 @@ import { errorMessage } from '../../lib/problem';
 import { useCan } from '../../lib/useCan';
 import { useClinic } from '../clinic/api';
 import { useAppointmentQuery, useUpdateVisitChargesMutation } from './api';
+import { ChargesHistory } from './ChargesHistory';
 import {
   ChargesEditor,
   chargesFromBilling,
@@ -110,7 +111,13 @@ const EditCharges = ({
   );
 };
 
-export const VisitBill = ({ appointment: given }: { readonly appointment: AppointmentView }) => {
+export const VisitBill = ({
+  appointment: given,
+  timeZone,
+}: {
+  readonly appointment: AppointmentView;
+  readonly timeZone: string;
+}) => {
   /**
    * Read live, not from the row the drawer was opened with: a correction refreshes this
    * appointment, and the bill must show it at once, while the drawer is still open.
@@ -118,6 +125,7 @@ export const VisitBill = ({ appointment: given }: { readonly appointment: Appoin
   const appointment = useAppointmentQuery(given.id).data ?? given;
   const canEdit = useCan('visit_charges', 'write');
   const [editing, setEditing] = useState(false);
+  const [viewingHistory, setViewingHistory] = useState(false);
   const billing = appointment.billing;
 
   return (
@@ -163,6 +171,19 @@ export const VisitBill = ({ appointment: given }: { readonly appointment: Appoin
         </>
       )}
 
+      {billing !== null && (
+        <button
+          type="button"
+          className="inline-flex w-fit items-center gap-1 font-semibold text-accent text-xs hover:underline"
+          onClick={() => {
+            setViewingHistory(true);
+          }}
+        >
+          <History size={13} aria-hidden="true" />
+          View history
+        </button>
+      )}
+
       {canEdit && (
         <Button
           kind="secondary"
@@ -174,6 +195,16 @@ export const VisitBill = ({ appointment: given }: { readonly appointment: Appoin
         >
           {billing === null ? 'Add charges' : 'Edit charges'}
         </Button>
+      )}
+
+      {viewingHistory && (
+        <ChargesHistory
+          appointmentId={appointment.id}
+          timeZone={timeZone}
+          onClose={() => {
+            setViewingHistory(false);
+          }}
+        />
       )}
 
       {editing && (
