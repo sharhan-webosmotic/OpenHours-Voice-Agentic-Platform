@@ -44,6 +44,23 @@ describe('the call list', () => {
     expect(within(row).getByText('Incoming')).toBeInTheDocument();
   });
 
+  it('keeps the date and its heading from wrapping word by word', async () => {
+    renderWith(<CallsPage />, signedIn());
+
+    const row = await screen.findByRole('row', { name: /Test Patient One/ });
+
+    /**
+     * jsdom has no layout, so this pins the classes rather than the widths. At tablet width
+     * the table squeezed this column first and stacked "3 / Dec / 2026 / 12:22 / pm", one
+     * word per line; the rendered result was checked by hand at 768 px.
+     */
+    const time = within(row).getByText('12:00 pm');
+    expect(time.parentElement).toHaveClass('whitespace-nowrap');
+    expect(screen.getByRole('columnheader', { name: 'Time & date' })).toHaveClass(
+      'whitespace-nowrap',
+    );
+  });
+
   it('says a call is not classified rather than inventing an outcome', async () => {
     renderWith(<CallsPage />, signedIn());
 

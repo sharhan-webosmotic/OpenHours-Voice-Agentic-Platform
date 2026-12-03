@@ -64,7 +64,7 @@ registerRoute({
 registerRoute({
   method: 'get',
   path: '/api/v1/patients/import-template',
-  summary: 'The patient import template, an .xlsx with the headings and how to fill them in',
+  summary: 'The patient import template, one .xlsx sheet with how to fill it in above the headings',
   response: templateResponseSchema,
   permission: 'patients:write',
   phiSensitive: false,

@@ -32,8 +32,8 @@ const HEADERS: Readonly<Record<string, string>> = Object.fromEntries(
 );
 
 const REASONS = {
-  ALREADY_REGISTERED: 'already registered with the same name and phone',
-  DUPLICATE_IN_FILE: 'repeats an earlier row in this file',
+  ALREADY_REGISTERED: 'this patient is already added (same name and phone)',
+  DUPLICATE_IN_FILE: 'same patient as an earlier row in this file',
 } as const;
 
 const plural = (count: number, one: string, many = `${one}s`): string =>
@@ -43,9 +43,9 @@ const CheckResult = ({ summary }: { readonly summary: PatientImportSummary }) =>
   <section aria-label="Check result" className="flex flex-col gap-3">
     <dl className="m-0 grid grid-cols-3 gap-3">
       {[
-        { label: 'Will be added', value: summary.toCreate, tone: 'text-success' },
-        { label: 'Duplicates skipped', value: summary.skipped.length, tone: 'text-muted' },
-        { label: 'Rows with problems', value: summary.invalid.length, tone: 'text-danger' },
+        { label: 'New patients', value: summary.toCreate, tone: 'text-success' },
+        { label: 'Already added', value: summary.skipped.length, tone: 'text-muted' },
+        { label: 'Need fixing', value: summary.invalid.length, tone: 'text-danger' },
       ].map((item) => (
         <div
           key={item.label}
@@ -57,6 +57,13 @@ const CheckResult = ({ summary }: { readonly summary: PatientImportSummary }) =>
       ))}
     </dl>
 
+    {summary.invalid.length > 0 && (
+      <p className="m-0 text-default text-sm">
+        Fix these rows in Excel, save the file, and choose it again.
+        {summary.toCreate > 0 && ' Or import the new patients now and add these later.'}
+      </p>
+    )}
+
     {(summary.invalid.length > 0 || summary.skipped.length > 0) && (
       <div className="max-h-56 overflow-y-auto rounded-2xl border border-border-chrome/70">
         <ul className="m-0 flex list-none flex-col p-0" aria-label="Rows not imported">
@@ -65,12 +72,15 @@ const CheckResult = ({ summary }: { readonly summary: PatientImportSummary }) =>
               key={`invalid-${String(row.row)}`}
               className="border-border-chrome/70 border-b px-4 py-2.5 text-sm last:border-b-0"
             >
-              <span className="font-semibold text-danger">Row {row.row}: </span>
-              <span className="text-default">
-                {row.errors
-                  .map((error) => `${HEADERS[error.field] ?? error.field} ${error.message}`)
-                  .join('; ')}
-              </span>
+              <span className="font-semibold text-danger">Row {row.row}</span>
+              <ul className="m-0 mt-0.5 flex list-none flex-col gap-0.5 p-0 text-default">
+                {row.errors.map((error) => (
+                  <li key={error.field}>
+                    <span className="font-semibold">{HEADERS[error.field] ?? error.field}</span>{' '}
+                    {error.message}
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
           {summary.skipped.map((row) => (
@@ -202,11 +212,14 @@ export const ImportPatientsDialog = ({ onClose }: { readonly onClose: () => void
           <>
             <ol className="m-0 flex list-decimal flex-col gap-1 pl-5 text-muted text-sm">
               <li>
-                Download the template and fill in one patient per row. Full name and Phone are
-                required; the other columns are optional.
+                Download the template. Fill one patient in each row. Only Full name and Phone must
+                be filled.
               </li>
-              <li>Choose the file and check it. Nothing is saved yet.</li>
-              <li>Import the patients the check found. Duplicates are skipped.</li>
+              <li>Choose the filled file and press Check file. Nothing is saved yet.</li>
+              <li>
+                Press Import to add them. A patient with the same name and phone as one already
+                added is skipped. Family members who share a phone are each added.
+              </li>
             </ol>
 
             <div>
@@ -252,7 +265,7 @@ export const ImportPatientsDialog = ({ onClose }: { readonly onClose: () => void
                   </span>
                   <span className="text-muted text-xs">
                     .xlsx, up to 2 MB and {PATIENT_IMPORT_MAX_ROWS.toLocaleString('en-IN')}{' '}
-                    patients.
+                    patients. Only the first sheet is read.
                   </span>
                 </span>
                 <span className="shrink-0 font-semibold text-accent text-xs">

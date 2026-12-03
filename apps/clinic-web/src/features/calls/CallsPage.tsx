@@ -361,7 +361,11 @@ export const CallsPage = () => {
               return (
                 <Row key={call.id}>
                   <Cell className="max-md:order-3">
-                    <span className="flex flex-col gap-0.5">
+                    {/*
+                     * Kept on two fixed lines, date then time. Left to wrap, the table squeezed
+                     * this column first at tablet width and set it one word per line.
+                     */}
+                    <span className="flex flex-col gap-0.5 whitespace-nowrap">
                       <strong className="font-semibold text-default">
                         {formatDate(at, timeZone)}
                       </strong>

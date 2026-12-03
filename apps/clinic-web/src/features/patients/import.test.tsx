@@ -22,7 +22,15 @@ const checked: PatientImportSummary = {
   toCreate: 2,
   created: 0,
   skipped: [{ row: 4, reason: 'DUPLICATE_IN_FILE' }],
-  invalid: [{ row: 5, errors: [{ field: 'phone', message: 'must be a usable phone number' }] }],
+  invalid: [
+    {
+      row: 5,
+      errors: [
+        { field: 'phone', message: 'is not a real phone number.' },
+        { field: 'sex', message: 'must be Female or Male, or left empty.' },
+      ],
+    },
+  ],
 };
 
 const routes: StubRoutes = {
@@ -66,9 +74,21 @@ describe('importing patients', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Check file' }));
 
     const result = await within(dialog).findByRole('region', { name: 'Check result' });
-    expect(within(result).getByText('Will be added').nextSibling).toHaveTextContent('2');
-    expect(within(result).getByText(/Phone must be a usable phone number/)).toBeInTheDocument();
-    expect(within(result).getByText(/repeats an earlier row/)).toBeInTheDocument();
+    expect(within(result).getByText('New patients').nextSibling).toHaveTextContent('2');
+    expect(within(result).getByText('Already added').nextSibling).toHaveTextContent('1');
+    expect(within(result).getByText('Need fixing').nextSibling).toHaveTextContent('1');
+    // One problem per line, each led by its column.
+    const lines = within(result)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+    expect(lines).toContain('Phone is not a real phone number.');
+    expect(lines).toContain('Sex must be Female or Male, or left empty.');
+    expect(within(result).getByText(/same patient as an earlier row/)).toBeInTheDocument();
+    expect(
+      within(result).getByText(
+        'Fix these rows in Excel, save the file, and choose it again. Or import the new patients now and add these later.',
+      ),
+    ).toBeInTheDocument();
 
     const [sent] = imports(stub);
     expect(sent?.path).toBe(`${IMPORT_PATH}?dryRun=true`);
@@ -126,6 +146,41 @@ describe('importing patients', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Check file' }));
 
     expect(await within(dialog).findByRole('button', { name: 'Nothing to import' })).toBeDisabled();
+  });
+
+  it('gives the three steps in short, plain sentences', async () => {
+    renderWith(<PatientsPage />, signedIn());
+    const dialog = await openDialog();
+
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Download the template. Fill one patient in each row. Only Full name and Phone must be filled.',
+      'Choose the filled file and press Check file. Nothing is saved yet.',
+      'Press Import to add them. A patient with the same name and phone as one already added is skipped. Family members who share a phone are each added.',
+    ]);
+    expect(within(dialog).getByText(/Only the first sheet is read\./)).toBeInTheDocument();
+  });
+
+  it('does not offer importing the others when no row can be added', async () => {
+    renderWith(
+      <PatientsPage />,
+      signedIn('CLINIC_OWNER', {
+        [`POST ${IMPORT_PATH}`]: { body: { ...checked, toCreate: 0 } },
+      }),
+    );
+    const dialog = await openDialog();
+
+    await userEvent.upload(within(dialog).getByLabelText(/Choose the Excel file/), workbook());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Check file' }));
+
+    expect(
+      await within(dialog).findByText(
+        'Fix these rows in Excel, save the file, and choose it again.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('downloads the template', async () => {

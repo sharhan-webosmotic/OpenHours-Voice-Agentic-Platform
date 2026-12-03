@@ -889,9 +889,15 @@ Decided 2026-11-30 with the clinic, for the pilot.
 
 **What:** the Patients page imports patients from an `.xlsx` workbook with the same fields as the
 Add Patient form (Full name and Phone required; Date of birth, Sex, Email, Contact number and Notes
-optional). Columns are found by their heading in row 1, ignoring case and spacing, with common
-other names accepted (Name, Mobile, DOB, Gender). A template with the headings and a sheet of
-instructions is offered for download. Up to 1,000 patients and 2 MB per file; only the first sheet
+optional). Columns are found by their heading (its first line only), ignoring case, spacing and a
+trailing `*`, with common other names accepted (Name, Mobile, DOB, Gender). The heading row is the
+first of the top 20 rows that names both required columns, and only rows below it are read. A
+template is offered for download: one sheet with as little to read as possible, because the people
+filling it in will not read a paragraph. Row 1 is one line of guidance, row 2 the headings with an
+example under each, a short tip shows when a cell is clicked, and a row turns red when the name or
+phone is missing and yellow when it repeats an earlier row. Changed 2026-12-03 at the clinic's
+request: the template used to carry its instructions on a separate sheet, and a file made from it
+still imports. Up to 1,000 patients and 2 MB per file; only the first sheet
 is read; the older `.xls` format is not.
 
 **How:** every row goes through the shared `patientSchema`, the form's own rules, and every new
