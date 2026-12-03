@@ -18,12 +18,8 @@ import { useBooking } from '../appointments/BookingProvider';
 import { PatientForm } from './PatientForm';
 import { PatientReportsCard } from './PatientReportsCard';
 import { usePatientQuery } from './api';
-import {
-  AppointmentOverlay,
-  NextAppointmentCard,
-  PatientTimeline,
-  VisitSummaryCard,
-} from './profile';
+import { AppointmentOverlay, NextAppointmentCard, VisitSummaryCard } from './profile';
+import { PatientTimeline } from './timeline';
 
 /**
  * One patient (the 2026-11-25 redesign): a back link, the person and their facts as a page
