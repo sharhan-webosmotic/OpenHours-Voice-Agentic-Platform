@@ -118,8 +118,14 @@ export const ReportsPage = () => {
 
   return (
     <div className="flex flex-col gap-5">
-      <Card className="flex flex-col gap-5">
-        <div className="flex flex-col gap-2">
+      {/*
+       * On a wide screen the controls take two rows rather than three, so the report starts
+       * higher: the report and the actions on the first, the period on the second. Only the
+       * layout moves; the order in the page stays report, period, actions, so the keyboard
+       * still follows the steps. A narrower screen keeps the one stacked column.
+       */}
+      <Card className="flex flex-col gap-5 xl:grid xl:grid-cols-[minmax(0,1fr)_auto] xl:gap-x-8">
+        <div className="flex flex-col gap-2 xl:col-start-1 xl:row-start-1">
           <span className="font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
             Report
           </span>
@@ -148,7 +154,7 @@ export const ReportsPage = () => {
           <span className="text-muted text-xs">{DESCRIPTIONS[type]}</span>
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap items-end gap-3 xl:col-span-2 xl:row-start-2">
           <DateInput label="From" value={from} onChange={setFrom} />
           <DateInput label="To" value={to} min={from} onChange={setTo} />
           <div className="flex flex-wrap gap-1.5" aria-label="Quick periods" role="group">
@@ -179,9 +185,13 @@ export const ReportsPage = () => {
           </div>
         </div>
 
-        {rangeError !== undefined && <Alert kind="danger">{rangeError}</Alert>}
+        {rangeError !== undefined && (
+          <div className="xl:col-span-2">
+            <Alert kind="danger">{rangeError}</Alert>
+          </div>
+        )}
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 xl:col-start-2 xl:row-start-1 xl:self-center xl:justify-end">
           <Button onClick={preview} loading={report.isFetching}>
             <Eye size={16} aria-hidden="true" />
             Preview
@@ -195,16 +205,23 @@ export const ReportsPage = () => {
             <Download size={16} aria-hidden="true" />
             Download PDF
           </Button>
-          <span className="text-muted text-xs" role="status">
+          <span
+            className="text-muted text-xs xl:order-first xl:max-w-72 xl:text-right"
+            role="status"
+          >
             {shown === undefined
               ? 'Preview the report first, then download it.'
               : draftDiffers
-                ? 'The choices above have changed. Preview again before downloading.'
+                ? 'The report or period has changed. Preview again before downloading.'
                 : 'The PDF is exactly the report previewed below.'}
           </span>
         </div>
 
-        {pdfError !== undefined && <Alert kind="danger">{pdfError}</Alert>}
+        {pdfError !== undefined && (
+          <div className="xl:col-span-2">
+            <Alert kind="danger">{pdfError}</Alert>
+          </div>
+        )}
       </Card>
 
       {shown !== undefined &&
