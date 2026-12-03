@@ -341,6 +341,40 @@ describe('the patient profile', () => {
     expect(within(dialog).getByRole('button', { name: 'Edit or reschedule' })).toBeInTheDocument();
   });
 
+  it('keeps the timeline newest first, month by month, with a way into every visit', async () => {
+    const [visit] = patientDetail.appointments;
+    if (visit === undefined) {
+      throw new Error('The fixture patient has no appointment.');
+    }
+    // Three visits over two months: the alternating layout must not reorder them.
+    const appointments = [
+      { ...visit, id: 'a-dec', startAt: '2026-12-02T05:00:00.000Z', serviceName: 'Review' },
+      { ...visit, id: 'a-nov-2', startAt: '2026-11-20T05:00:00.000Z', serviceName: 'Dressing' },
+      { ...visit, id: 'a-nov-1', startAt: '2026-11-03T05:00:00.000Z', serviceName: 'Consultation' },
+    ];
+    renderProfile({
+      ...baseRoutes,
+      [`GET /api/v1/patients/${PATIENT_ID}`]: { body: { ...patientDetail, appointments } },
+    });
+
+    const december = await screen.findByRole('region', { name: 'December 2026' });
+    const november = screen.getByRole('region', { name: 'November 2026' });
+    expect(december.compareDocumentPosition(november)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    expect(within(december).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(december).getByText('Review')).toBeInTheDocument();
+    const novemberVisits = within(november).getAllByRole('listitem');
+    expect(novemberVisits.map((row) => within(row).getByRole('strong').textContent)).toEqual([
+      'Dressing',
+      'Consultation',
+    ]);
+
+    // Each visit, on either side of the line, still opens its own appointment.
+    for (const row of [...within(december).getAllByRole('listitem'), ...novemberVisits]) {
+      expect(within(row).getByRole('button', { name: 'View appointment' })).toBeInTheDocument();
+    }
+  });
+
   it('offers no upload or follow-up control that has nothing behind it', async () => {
     renderProfile();
     await screen.findByText('Patient timeline');
