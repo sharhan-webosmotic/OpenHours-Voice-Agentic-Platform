@@ -4,7 +4,6 @@ import { Bot, ChevronRight, FileText, UserRound } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { CallRecording } from '../calls/CallRecording';
 import { canTransition } from '@clinicai/shared';
-import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
 import { Badge } from '../../components/ui/Table';
@@ -12,6 +11,7 @@ import { cn } from '../../components/ui/cn';
 import { TextAreaField } from '../../components/ui/Input';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { formatIsoDay, formatLongDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCancelMutation, useChangeStatusMutation, usePrescriptionFileUrlMutation } from './api';
@@ -77,7 +77,7 @@ export const AppointmentDetail = ({
   const [confirming, setConfirming] = useState(false);
   const [mintFileUrl, minting] = usePrescriptionFileUrlMutation();
   const [reason, setReason] = useState('');
-  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const toast = useToast();
 
   const busy = cancelling.isLoading || changing.isLoading;
 
@@ -86,30 +86,27 @@ export const AppointmentDetail = ({
    * click so it is never stale and never cached.
    */
   const openPrescription = async (prescriptionId: string): Promise<void> => {
-    setProblem(undefined);
-
     try {
       const { url } = await mintFileUrl(prescriptionId).unwrap();
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (error) {
-      setProblem(errorMessage(error, 'The prescription could not be opened. Try again.'));
+      toast.error(errorMessage(error, 'The prescription could not be opened. Try again.'));
     }
   };
 
-  const act = async (action: () => Promise<unknown>): Promise<void> => {
-    setProblem(undefined);
-
+  const act = async (action: () => Promise<unknown>, done: string): Promise<void> => {
     try {
       await action();
+      toast.success(done);
       onClose();
     } catch (error) {
       /**
-       * The dialog stays OPEN on failure, showing why.
+       * The dialog stays OPEN on failure, and the toast says why.
        *
        * A 409 here means somebody else moved this appointment while it was on screen, and
        * closing the panel would leave the user with no idea what happened to their click.
        */
-      setProblem(errorMessage(error, 'That did not work. Reload and try again.'));
+      toast.error(errorMessage(error, 'That did not work. Reload and try again.'));
     }
   };
 
@@ -135,11 +132,13 @@ export const AppointmentDetail = ({
         kind="danger"
         loading={cancelling.isLoading}
         onClick={() => {
-          void act(() =>
-            cancel({
-              appointmentId: appointment.id,
-              input: { reason: reason.trim() === '' ? null : reason.trim() },
-            }).unwrap(),
+          void act(
+            () =>
+              cancel({
+                appointmentId: appointment.id,
+                input: { reason: reason.trim() === '' ? null : reason.trim() },
+              }).unwrap(),
+            'Appointment cancelled',
           );
         }}
       >
@@ -322,8 +321,10 @@ export const AppointmentDetail = ({
                 loading={changing.isLoading}
                 disabled={busy}
                 onClick={() => {
-                  void act(() =>
-                    changeStatus({ appointmentId: appointment.id, status: 'CONFIRMED' }).unwrap(),
+                  void act(
+                    () =>
+                      changeStatus({ appointmentId: appointment.id, status: 'CONFIRMED' }).unwrap(),
+                    'Appointment confirmed',
                   );
                 }}
               >
@@ -428,12 +429,6 @@ export const AppointmentDetail = ({
               setReason(event.target.value);
             }}
           />
-        </div>
-      )}
-
-      {problem !== undefined && (
-        <div className="mt-4">
-          <Alert kind="danger">{problem}</Alert>
         </div>
       )}
     </Overlay>

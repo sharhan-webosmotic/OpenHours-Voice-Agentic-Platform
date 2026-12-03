@@ -9,6 +9,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { TimePicker } from '../../components/ui/TimePicker';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import {
   clinicToday,
   formatDate,
@@ -125,6 +126,7 @@ export const BookingForm = ({
   const [otherTime, setOtherTime] = useState('');
   const [notes, setNotes] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  const toast = useToast();
   const [addingPatient, setAddingPatient] = useState(false);
 
   /**
@@ -270,15 +272,16 @@ export const BookingForm = ({
         idempotencyKey,
       }).unwrap();
 
+      toast.success('Appointment booked');
       onBooked?.(result.appointmentId);
       onClose();
     } catch (error) {
       /**
        * A 409 is the ordinary case, not a crash: the slot was taken between the list being
-       * drawn and this click. The message says so, and the times are read again rather than
+       * drawn and this click. The toast says so, and the times are read again rather than
        * still offering the one that has gone.
        */
-      setProblem(errorMessage(error, 'The appointment was not booked.'));
+      toast.error(errorMessage(error, 'The appointment was not booked.'));
       resetTime();
       refreshTimes();
     }

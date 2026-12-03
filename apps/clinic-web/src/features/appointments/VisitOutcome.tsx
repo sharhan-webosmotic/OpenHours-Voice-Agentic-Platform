@@ -3,7 +3,9 @@ import { CalendarCheck, Check, UserX } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { isClinicDay } from '@clinicai/shared';
 import { cn } from '../../components/ui/cn';
+import { useToast } from '../../components/ui/Toast';
 import { formatIsoDay, formatTime } from '../../lib/clinicTime';
+import { errorMessage } from '../../lib/problem';
 import { useBooking } from './BookingProvider';
 import { useChangeStatusMutation } from './api';
 import { VisitForm } from './VisitForm';
@@ -77,6 +79,7 @@ export const RowOutcome = ({
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState(false);
   const [changeStatus, changing] = useChangeStatusMutation();
+  const toast = useToast();
   const who = appointment.patient.fullName ?? 'this patient';
   const started = new Date(appointment.startAt).getTime() <= now.getTime();
 
@@ -86,9 +89,12 @@ export const RowOutcome = ({
     setFailedConfirm(false);
     try {
       await changeStatus({ appointmentId: appointment.id, status: 'CONFIRMED' }).unwrap();
-    } catch {
-      // Said on the button itself; the row stays as it was, and a second try is one click.
+      toast.success('Appointment confirmed');
+    } catch (error) {
+      // Said on the button itself and, with the server's reason, in a toast. The row stays as
+      // it was, and a second try is one click.
       setFailedConfirm(true);
+      toast.error(errorMessage(error, 'The appointment was not confirmed. Try again.'));
     }
   };
 
@@ -100,9 +106,11 @@ export const RowOutcome = ({
     }
     try {
       await changeStatus({ appointmentId: appointment.id, status: 'NO_SHOW' }).unwrap();
-    } catch {
-      // Said on the button itself; the row stays as it was, and a second try is one click.
+      toast.success('Appointment marked as not visited');
+    } catch (error) {
+      // Said on the button itself and, with the server's reason, in a toast.
       setFailed(true);
+      toast.error(errorMessage(error, 'The visit was not marked. Try again.'));
     } finally {
       setConfirming(false);
     }
