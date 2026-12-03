@@ -1,4 +1,4 @@
-import { render, screen, type RenderResult } from '@testing-library/react';
+import { render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { ApiError, type ApiClient, type CurrentUser, type Session } from '@clinicai/api-client';
 import type { Role } from '@clinicai/shared';
 import { AuthProvider } from '../app/AuthProvider';
+import { ToastProvider } from '../components/ui/Toast';
 import { BookingProvider } from '../features/appointments/BookingProvider';
 import { createSessionBus, type SessionBus } from '../app/sessionBus';
 import { createAppStore } from '../app/store';
@@ -214,14 +215,22 @@ export const renderWith = (
 ): RenderResult =>
   render(
     <Provider store={createAppStore(stub.client)}>
-      <MemoryRouter initialEntries={[...initialEntries]}>
-        <AuthProvider client={stub.client} sessionLost={stub.bus.subscribe}>
-          {/* As the app shell mounts it, so any screen can open the booking sheet. */}
-          <BookingProvider>{children}</BookingProvider>
-        </AuthProvider>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[...initialEntries]}>
+          <AuthProvider client={stub.client} sessionLost={stub.bus.subscribe}>
+            {/* As the app shell mounts it, so any screen can open the booking sheet. */}
+            <BookingProvider>{children}</BookingProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      </ToastProvider>
     </Provider>,
   );
+
+/**
+ * The toast stack, as a landmark, so a test asks for "the notification that says Patient
+ * added" without matching the same words in a dialog title or an inline message.
+ */
+export const toasts = () => within(screen.getByRole('region', { name: 'Notifications' }));
 
 /**
  * Picks an option from one of the dashboard's dropdowns, as a user does: open it, click the
