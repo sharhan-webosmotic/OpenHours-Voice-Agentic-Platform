@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { chooseOption, renderWith, stubClient, user } from '../../test-support/harness';
+import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import { pickDate } from '../../test-support/datePicker';
 import {
   baseRoutes,
@@ -162,6 +162,31 @@ describe('the call drawer', () => {
      * shown (2026-11-30); without one, the card says so.
      */
     expect(within(dialog).getByText(/No summary came back for this call/)).toBeInTheDocument();
+  });
+
+  it('says in an error toast why a recording could not be opened (2026-12-03)', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        [`GET /api/v1/calls/${CALL_ID}/recording-url`]: {
+          status: 404,
+          body: {
+            type: 'about:blank',
+            title: 'Not Found',
+            status: 404,
+            detail: 'This recording is no longer available.',
+          },
+        },
+      }),
+    );
+    await openDetails();
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Play recording' }));
+
+    expect(
+      await toasts().findByText('This recording is no longer available.'),
+    ).toHaveTextContent(/^Error:/);
   });
 
   it('plays a recording only when asked, and says the play is logged', async () => {

@@ -7,7 +7,7 @@ import {
 } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Field } from '../../components/ui/Field';
+import { DateField } from '../../components/ui/DatePicker';
 import { Overlay } from '../../components/ui/Overlay';
 import { TextAreaField } from '../../components/ui/Input';
 import { errorMessage } from '../../lib/problem';
@@ -176,16 +176,16 @@ export const VisitForm = ({
         />
 
         <div className="sm:max-w-[260px]">
-          <Field
+          <DateField
             label="Follow-up date"
             hint="Optional. Saving books the first free time that day, with the same doctor."
-            type="date"
+            today={today}
             min={today}
             value={dueOn}
             disabled={busy}
             error={dueError}
-            onChange={(event) => {
-              setDueOn(event.target.value);
+            onChange={(next) => {
+              setDueOn(next);
               setDueError(undefined);
             }}
           />

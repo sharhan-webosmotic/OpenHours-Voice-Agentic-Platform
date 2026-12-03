@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReportDocument } from '@clinicai/api-client';
-import { renderWith, stubClient, user, type StubRoutes } from '../../test-support/harness';
+import {
+  renderWith,
+  stubClient,
+  toasts,
+  user,
+  type StubRoutes,
+} from '../../test-support/harness';
 import { APPOINTMENT_ID, baseRoutes } from '../../test-support/fixtures';
 import { formatShortDay } from '../../lib/clinicTime';
 import { pickDate } from '../../test-support/datePicker';
@@ -277,12 +283,38 @@ describe('the reports page', () => {
     });
     expect(createObjectURL).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:report');
+    expect(await toasts().findByText('Report downloaded')).toHaveTextContent(/^Done:/);
     expect(
       stub.calls.requests.some(
         (request) =>
           request.path === '/api/v1/reports/appointments/pdf?from=2026-11-01&to=2026-11-30',
       ),
     ).toBe(true);
+  });
+
+  it('shows why a PDF could not be made in an error toast (2026-12-03)', async () => {
+    renderWith(
+      <ReportsPage />,
+      signedIn({
+        'GET /api/v1/reports/appointments/pdf': {
+          status: 422,
+          body: {
+            type: 'about:blank',
+            title: 'Unprocessable',
+            status: 422,
+            detail: 'That period is too long for one PDF.',
+          },
+        },
+      }),
+      ['/reports?type=appointments&from=2026-11-01&to=2026-11-30'],
+    );
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+
+    expect(await toasts().findByText('That period is too long for one PDF.')).toHaveTextContent(
+      /^Error:/,
+    );
   });
 
   it('opens the link when the API stores reports and returns one', async () => {

@@ -480,7 +480,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
 
     const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
     await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
-    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
+    await pickDate(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
     await userEvent.type(within(visit).getByLabelText('Follow-up note'), 'Review the ECG.');
     // The booked service is already on the bill (D-031); only how it was paid is asked.
     await userEvent.click(within(visit).getByRole('button', { name: 'Cash' }));
@@ -532,7 +532,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
     const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
     const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
     await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
-    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
+    await pickDate(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
     await userEvent.click(within(visit).getByRole('button', { name: 'Cash' }));
     await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
 
