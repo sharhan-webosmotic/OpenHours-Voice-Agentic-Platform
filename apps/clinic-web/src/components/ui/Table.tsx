@@ -15,6 +15,12 @@ import { cn } from './cn';
  * free and that `role="table"` on divs only approximates. The caption is visually hidden
  * rather than absent, because a table with no accessible name is announced as "table" and
  * nothing else.
+ *
+ * THE WRAPPER IS POSITIONED so a wide table scrolls inside its card and never widens the page.
+ * An `sr-only` label in a cell is absolutely positioned, and an absolute box escapes an
+ * overflow clip unless the clipping box is, or contains, its containing block. Without
+ * `relative` here, the patient directory's "View profile" labels made the whole page scroll
+ * sideways at tablet width (2026-12-03).
  */
 
 export const Table = ({
@@ -29,7 +35,7 @@ export const Table = ({
   readonly children: ReactNode;
   readonly stacked?: boolean | undefined;
 }) => (
-  <div className="overflow-x-auto rounded-card border border-border-chrome/70 bg-surface shadow-card">
+  <div className="relative overflow-x-auto rounded-card border border-border-chrome/70 bg-surface shadow-card">
     <table
       className={cn(
         'w-full border-collapse text-sm',
