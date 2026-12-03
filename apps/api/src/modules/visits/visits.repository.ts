@@ -241,3 +241,45 @@ export const createChargeRevision = async (
     await db.visitChargeRevisionLine.createMany({ data: lines });
   }
 };
+
+/** The most corrections the history returns: far more than any visit has, and a bound on a read. */
+export const CHARGE_REVISIONS_MAX = 100;
+
+export type ChargeRevisionRow = {
+  readonly id: string;
+  readonly createdAt: Date;
+  readonly reason: string | null;
+  readonly changedBy: { readonly id: string; readonly fullName: string } | null;
+  readonly beforePaymentMode: PaymentMode | null;
+  readonly afterPaymentMode: PaymentMode | null;
+  readonly beforeTotalMinor: number;
+  readonly afterTotalMinor: number;
+  readonly lines: readonly (BillLine & { readonly side: 'BEFORE' | 'AFTER' })[];
+};
+
+/** A visit's corrections, newest first, each with its lines in bill order. */
+export const listChargeRevisions = async (
+  db: TenantDb,
+  organisationId: string,
+  appointmentId: string,
+): Promise<readonly ChargeRevisionRow[]> =>
+  db.visitChargeRevision.findMany({
+    where: { organisationId, appointmentId },
+    // The id is a v7 uuid, so it breaks a tie between two saves in the same instant.
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: CHARGE_REVISIONS_MAX,
+    select: {
+      id: true,
+      createdAt: true,
+      reason: true,
+      changedBy: { select: { id: true, fullName: true } },
+      beforePaymentMode: true,
+      afterPaymentMode: true,
+      beforeTotalMinor: true,
+      afterTotalMinor: true,
+      lines: {
+        select: { side: true, serviceId: true, name: true, amountMinor: true },
+        orderBy: { position: 'asc' },
+      },
+    },
+  });

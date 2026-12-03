@@ -67,6 +67,17 @@ registerRoute({
 
 registerRoute({
   method: 'get',
+  path: '/api/v1/appointments/:appointmentId/charges/history',
+  summary: 'Every correction of a closed visit’s charges, newest first',
+  params: schemas.appointmentParamsSchema,
+  response: schemas.chargesHistoryResponseSchema,
+  permission: 'visit_charges:read',
+  phiSensitive: true,
+  auditAction: 'visit.charges_history_read',
+});
+
+registerRoute({
+  method: 'get',
   path: '/api/v1/prescriptions/:prescriptionId/file-url',
   summary: 'A short-lived presigned URL for a prescription’s file',
   params: schemas.prescriptionParamsSchema,
@@ -144,6 +155,17 @@ export const visitsRouter = (): Router => {
       await service.updateCharges(currentPrincipal(), params.appointmentId, body);
 
       res.status(204).end();
+    },
+  );
+
+  router.get(
+    '/:appointmentId/charges/history',
+    ...AUTHENTICATED,
+    validate({ params: schemas.appointmentParamsSchema }),
+    async (req: Request, res: Response) => {
+      const { params } = validatedData<schemas.AppointmentParams>(req);
+
+      res.status(200).json(await service.chargesHistory(currentPrincipal(), params.appointmentId));
     },
   );
 

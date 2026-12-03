@@ -24,6 +24,7 @@ import {
   changeStatusWithin,
   doctorScope,
 } from '../appointments/appointments.service.js';
+import type { ChargesHistoryResponse } from './visits.schemas.js';
 import * as repository from './visits.repository.js';
 
 /**
@@ -441,6 +442,53 @@ export const updateCharges = async (
         changed,
       },
     });
+  });
+};
+
+const snapshot = (
+  row: repository.ChargeRevisionRow,
+  side: 'BEFORE' | 'AFTER',
+): ChargesHistoryResponse['revisions'][number]['before'] => ({
+  paymentMode: side === 'BEFORE' ? row.beforePaymentMode : row.afterPaymentMode,
+  totalMinor: side === 'BEFORE' ? row.beforeTotalMinor : row.afterTotalMinor,
+  lines: row.lines
+    .filter((line) => line.side === side)
+    .map(({ serviceId, name, amountMinor }) => ({ serviceId, name, amountMinor })),
+});
+
+/**
+ * Every correction of a visit's charges, newest first (D-033). Whoever may read the bill may read
+ * its history, so a doctor sees it only for their own patients, and another clinic gets a 404.
+ */
+export const chargesHistory = async (
+  principal: Principal,
+  appointmentId: string,
+): Promise<ChargesHistoryResponse> => {
+  const scope = requirePermission('visit_charges', 'read', principal);
+  const organisationId = organisationInScope(principal, undefined);
+
+  return withOrganisationScope(principal, organisationId, 'visits.charges.history', async (db) => {
+    await reachableAppointment(db, principal, organisationId, appointmentId, scope);
+    const rows = await repository.listChargeRevisions(db, organisationId, appointmentId);
+
+    await record(db, {
+      action: 'visit.charges_history_read',
+      entityType: 'appointment',
+      entityId: appointmentId,
+      metadata: { revisions: rows.length },
+    });
+
+    return {
+      revisions: rows.map((row) => ({
+        id: row.id,
+        changedAt: row.createdAt.toISOString(),
+        changedBy:
+          row.changedBy === null ? null : { id: row.changedBy.id, name: row.changedBy.fullName },
+        reason: row.reason,
+        before: snapshot(row, 'BEFORE'),
+        after: snapshot(row, 'AFTER'),
+      })),
+    };
   });
 };
 

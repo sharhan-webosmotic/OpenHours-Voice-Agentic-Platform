@@ -1,3 +1,4 @@
+import { PAYMENT_MODES } from '@clinicai/shared';
 import { z } from 'zod';
 
 export const appointmentParamsSchema = z.object({ appointmentId: z.uuid() });
@@ -22,6 +23,31 @@ export const fileUrlResponseSchema = z.object({
  * and checked for real in the service from the file's own bytes.
  */
 export const prescriptionFileBodySchema = z.instanceof(Buffer);
+
+const chargesSnapshotSchema = z.object({
+  paymentMode: z.enum(PAYMENT_MODES).nullable(),
+  totalMinor: z.number().int(),
+  lines: z.array(
+    z.object({ serviceId: z.uuid(), name: z.string(), amountMinor: z.number().int() }),
+  ),
+});
+
+/** A visit's corrections, newest first (D-033). */
+export const chargesHistoryResponseSchema = z.object({
+  revisions: z.array(
+    z.object({
+      id: z.uuid(),
+      /** UTC ISO-8601: the dashboard shows it in the clinic's time zone. */
+      changedAt: z.string(),
+      changedBy: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+      reason: z.string().nullable(),
+      before: chargesSnapshotSchema,
+      after: chargesSnapshotSchema,
+    }),
+  ),
+});
+
+export type ChargesHistoryResponse = z.infer<typeof chargesHistoryResponseSchema>;
 
 export type AppointmentParams = z.infer<typeof appointmentParamsSchema>;
 export type PrescriptionParams = z.infer<typeof prescriptionParamsSchema>;
