@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { Overlay } from '../../components/ui/Overlay';
 import { applyServerErrors } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { useCreateServiceMutation, useUpdateServiceMutation } from '../clinic/api';
 
 /**
@@ -75,6 +76,7 @@ export const ServiceForm = ({
   const [createService, creating] = useCreateServiceMutation();
   const [updateService, updating] = useUpdateServiceMutation();
   const [formError, setFormError] = useState<string | undefined>(undefined);
+  const toast = useToast();
 
   const {
     register,
@@ -140,9 +142,16 @@ export const ServiceForm = ({
         }).unwrap();
       }
 
+      toast.success(service === undefined ? 'Service added' : 'Service updated');
       onClose();
     } catch (error) {
-      setFormError(applyServerErrors(error, setError, 'The service was not saved.'));
+      // Field errors land on their fields; what is left is the toast. A schema refusal before
+      // sending stays inline above the form.
+      setFormError(undefined);
+      const unmapped = applyServerErrors(error, setError, 'The service was not saved.');
+      if (unmapped !== undefined) {
+        toast.error(unmapped);
+      }
     }
   });
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { WEEKDAYS, type Weekday } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
+import { useToast } from '../../components/ui/Toast';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
@@ -200,6 +201,7 @@ export const WeeklyHoursEditor = ({
   canWrite,
   saving,
   noun,
+  savedMessage,
   onSave,
 }: {
   readonly week: WeekHours;
@@ -207,13 +209,15 @@ export const WeeklyHoursEditor = ({
   readonly saving: boolean;
   /** Whose hours, for the sentences: "the clinic", "Dr Priya Sharma". */
   readonly noun: string;
-  /** Resolves with an error message to show, or undefined when saved. */
+  /** The success toast, naming whose week without naming a person: "Opening hours saved". */
+  readonly savedMessage: string;
+  /** Resolves with the reason it was not saved, shown as an error toast, or undefined when saved. */
   readonly onSave: (days: WeekHours) => Promise<string | undefined>;
 }) => {
   const [drafts, setDrafts] = useState(() => draftsFrom(week));
   const [selected, setSelected] = useState<Weekday>('MONDAY');
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const [saved, setSaved] = useState(false);
+  const toast = useToast();
 
   // A different week arriving (another doctor chosen, or a save refetched) replaces the draft.
   useEffect(() => {
@@ -233,7 +237,6 @@ export const WeeklyHoursEditor = ({
   const dirty = JSON.stringify(toWeek()) !== JSON.stringify(baseline);
 
   const update = (weekday: Weekday, change: Partial<DayDraft>): void => {
-    setSaved(false);
     setProblem(undefined);
     setDrafts((current) => ({ ...current, [weekday]: { ...current[weekday], ...change } }));
   };
@@ -409,7 +412,6 @@ export const WeeklyHoursEditor = ({
       </div>
 
       {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
-      {saved && <Alert kind="success">Weekly schedule saved.</Alert>}
 
       {canWrite && (
         <div className="flex items-center justify-end gap-3 border-border-chrome border-t pt-4">
@@ -434,9 +436,13 @@ export const WeeklyHoursEditor = ({
               if (invalid !== undefined) {
                 return;
               }
+              // A range refused here stays beside the days above. What the save says is a toast.
               void onSave(toWeek()).then((message) => {
-                setProblem(message);
-                setSaved(message === undefined);
+                if (message === undefined) {
+                  toast.success(savedMessage);
+                } else {
+                  toast.error(message);
+                }
               });
             }}
           >

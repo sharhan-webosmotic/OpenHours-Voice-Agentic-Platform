@@ -79,6 +79,7 @@ export const DoctorAvailability = ({
           canWrite={canWrite}
           saving={replacing.isLoading}
           noun={doctor.fullName}
+          savedMessage="Doctor hours saved"
           onSave={async (week) => {
             const parsed = clinicHoursSchema.safeParse({
               days: week.map((day) => ({ weekday: day.weekday, segments: [...day.segments] })),

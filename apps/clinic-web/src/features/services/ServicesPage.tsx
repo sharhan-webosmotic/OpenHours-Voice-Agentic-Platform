@@ -7,6 +7,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Spinner } from '../../components/ui/Spinner';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { useClinic, useUpdateServiceMutation } from '../clinic/api';
 import { ServiceForm } from './ServiceForm';
 import { ServiceCard } from './catalogue';
@@ -40,7 +41,7 @@ export const ServicesPage = () => {
 
   const [editing, setEditing] = useState<ServiceView | undefined>(undefined);
   const [adding, setAdding] = useState(false);
-  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const toast = useToast();
 
   if (isLoading) {
     return <Spinner />;
@@ -67,27 +68,20 @@ export const ServicesPage = () => {
   }
 
   const toggle = async (service: ServiceView): Promise<void> => {
-    setProblem(undefined);
-
     try {
       await updateService({
         organisationId: clinic.organisation.id,
         serviceId: service.id,
         input: { active: !service.active },
       }).unwrap();
+      toast.success(service.active ? 'Service deactivated' : 'Service activated');
     } catch (caught) {
-      setProblem(errorMessage(caught, 'The service was not updated.'));
+      toast.error(errorMessage(caught, 'The service was not updated.'));
     }
   };
 
   return (
     <>
-      {problem !== undefined && (
-        <div className="mb-4">
-          <Alert kind="danger">{problem}</Alert>
-        </div>
-      )}
-
       {clinic.services.length === 0 ? (
         <EmptyState
           title="No services yet"

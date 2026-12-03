@@ -17,6 +17,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { cn } from '../../components/ui/cn';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import {
   useClinic,
   useReplaceHoursMutation,
@@ -149,7 +150,7 @@ export const SettingsPage = () => {
 
   const [profile, setProfile] = useState<ClinicProfileInput | undefined>(undefined);
   const [policy, setPolicy] = useState<BookingPolicyInput | undefined>(undefined);
-  const [saved, setSaved] = useState<string | undefined>(undefined);
+  const toast = useToast();
   const [problem, setProblem] = useState<string | undefined>(undefined);
 
   /**
@@ -223,7 +224,6 @@ export const SettingsPage = () => {
     run: () => Promise<unknown>,
     parse: () => { readonly ok: true } | { readonly ok: false; readonly message: string },
   ): Promise<void> => {
-    setSaved(undefined);
     setProblem(undefined);
 
     const checked = parse();
@@ -235,9 +235,9 @@ export const SettingsPage = () => {
 
     try {
       await run();
-      setSaved(section);
+      toast.success(`${section} saved`);
     } catch (caught) {
-      setProblem(errorMessage(caught, 'The section was not saved.'));
+      toast.error(errorMessage(caught, 'The section was not saved.'));
     }
   };
 
@@ -254,7 +254,6 @@ export const SettingsPage = () => {
                 type="button"
                 aria-current={current ? 'page' : undefined}
                 onClick={() => {
-                  setSaved(undefined);
                   setProblem(undefined);
                   setParams({ section: id }, { replace: true });
                 }}
@@ -288,7 +287,6 @@ export const SettingsPage = () => {
 
       <div className="flex min-w-0 flex-col gap-4">
         {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
-        {saved !== undefined && <Alert kind="success">{saved} saved.</Alert>}
 
         {section === 'profile' && (
           <SectionCard
@@ -435,6 +433,7 @@ export const SettingsPage = () => {
               canWrite={canWrite}
               saving={savingHours.isLoading}
               noun="The clinic"
+              savedMessage="Opening hours saved"
               onSave={async (week) => {
                 const parsed = clinicHoursSchema.safeParse(toWeekInput(week));
                 if (!parsed.success) {
