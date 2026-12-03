@@ -118,6 +118,7 @@ const generate = async (
         summary: [...built.summary],
         columns: [...built.columns],
         rows: built.rows.map((row) => ({ ...row })),
+        ...(built.rowIds === undefined ? {} : { rowIds: [...built.rowIds] }),
         rowCount: built.rows.length,
         truncated: built.fetched > REPORT_MAX_ROWS,
       };

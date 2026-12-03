@@ -5,6 +5,8 @@ import {
   FOLLOW_UP,
   KNOWN_CALLER,
   NEW_CALLER,
+  OPEN_COLUMN,
+  OPEN_LABEL,
   buildAppointments,
   buildCalls,
   buildPatients,
@@ -179,6 +181,10 @@ describe('building the reports', () => {
     });
     expect(built.summary).toContainEqual({ label: 'First visits', value: '1' });
     expect(built.summary).toContainEqual({ label: 'Follow-ups', value: '1' });
+
+    // Each row knows its appointment by id alone, and its last cell offers to open it.
+    expect(built.rowIds).toEqual(['a1', 'a2']);
+    expect(built.rows.map((row) => row[OPEN_COLUMN])).toEqual([OPEN_LABEL, OPEN_LABEL]);
   });
 
   it('puts the appointment’s date and time and when it was booked first, with no prescription column', () => {
@@ -198,6 +204,7 @@ describe('building the reports', () => {
       'Amount',
       'Paid by',
       'Rescheduled / cancelled',
+      'Open',
     ]);
   });
 

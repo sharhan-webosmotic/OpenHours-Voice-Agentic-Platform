@@ -25,6 +25,8 @@ export type Built = {
   readonly title: string;
   readonly columns: readonly ReportColumn[];
   readonly rows: readonly Readonly<Record<string, string>>[];
+  /** The appointment behind each row, in order, for its link. Appointments only. */
+  readonly rowIds?: readonly string[];
   readonly summary: readonly { readonly label: string; readonly value: string }[];
 };
 
@@ -98,12 +100,17 @@ export const buildPatients = (
   };
 };
 
+/** The column whose cell opens the row's appointment, and the words it shows. */
+export const OPEN_COLUMN = 'open';
+export const OPEN_LABEL = 'View';
+
 // ─── Appointments ───────────────────────────────────────────────────────────────
 
 /**
  * Read left to right as when, who, with whom, the outcome, then the money: the appointment's
  * day and time, then when it was booked beside them. No prescription column: the clinic asked
- * for it out of the report.
+ * for it out of the report. The last column opens the appointment: a button in the preview and
+ * a link in the PDF, both by the row's id alone.
  */
 const APPOINTMENT_COLUMNS: readonly ReportColumn[] = [
   { key: 'date', label: 'Date', width: 1.3 },
@@ -119,6 +126,7 @@ const APPOINTMENT_COLUMNS: readonly ReportColumn[] = [
   { key: 'amount', label: 'Amount', width: 1.1 },
   { key: 'paidBy', label: 'Paid by', width: 0.9 },
   { key: 'notes', label: 'Rescheduled / cancelled', width: 2.4 },
+  { key: OPEN_COLUMN, label: 'Open', width: 0.7 },
 ];
 
 export const FIRST_VISIT = 'First visit';
@@ -174,6 +182,7 @@ export const buildAppointments = (
       amount: billed ? formatRupees(total) : '',
       paidBy: words(appointment.paymentMode),
       notes: notes.join('. '),
+      [OPEN_COLUMN]: OPEN_LABEL,
     };
   });
 
@@ -184,6 +193,7 @@ export const buildAppointments = (
     title: TITLES.appointments,
     columns: APPOINTMENT_COLUMNS,
     rows,
+    rowIds: appointments.map((appointment) => appointment.id),
     summary: [
       { label: 'Appointments', value: count(rows.length) },
       { label: 'First visits', value: by('visitType', FIRST_VISIT) },
