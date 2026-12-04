@@ -240,6 +240,7 @@ export const DoctorAvailability = ({
       {canWrite && form !== undefined && (
         <DoctorForm
           organisationId={organisationId}
+          services={services}
           {...(form === 'edit' && doctor !== undefined ? { doctor } : {})}
           onClose={() => setForm(undefined)}
           onSaved={(id) => {

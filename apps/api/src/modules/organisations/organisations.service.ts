@@ -776,11 +776,37 @@ export const createDoctor = async (
   organisationId: string,
   input: DoctorInput,
 ): Promise<{ readonly doctorId: string }> => {
+  const { serviceIds, fullName, specialty, bufferMinutes, active } = input;
+
   const doctorId = await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
     auditAction: 'doctor.created',
     changedFields: Object.keys(input),
-    apply: (db) => repository.createDoctor(db, organisationId, input),
+    /*
+     * The doctor and their services in one transaction (2026-12-04), so a refused service
+     * leaves no doctor behind. No timeline lock: a doctor created here has no bookings yet.
+     */
+    apply: async (db) => {
+      const id = await repository.createDoctor(db, organisationId, {
+        fullName,
+        specialty,
+        bufferMinutes,
+        active,
+      });
+      if (serviceIds === undefined || serviceIds === null) {
+        return id;
+      }
+      if (!active) {
+        throw inactiveDoctorRefusal('body.serviceIds');
+      }
+      if (!(await repository.replaceDoctorServices(db, organisationId, id, serviceIds))) {
+        throw new NotFoundError(
+          `one or more selected services are not bookable in organisation ${organisationId}`,
+          'One or more selected services are unavailable. Choose from the clinic’s bookable services.',
+        );
+      }
+      return id;
+    },
   });
 
   return { doctorId };

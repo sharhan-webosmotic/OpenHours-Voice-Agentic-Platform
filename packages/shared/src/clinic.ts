@@ -505,22 +505,24 @@ export const doctorSchema = z.object({
   specialty: text(200),
   bufferMinutes: z.number().int().min(0).max(120),
   active: z.boolean(),
+  /**
+   * The services the doctor offers. Null, or omitted, is every bookable service, including ones
+   * added later. Taken on create too (2026-12-04), so a new doctor and their services are saved
+   * together. On update, omitted leaves the assignments alone.
+   */
+  serviceIds: z
+    .array(z.uuid())
+    .min(1)
+    .max(200)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'select each service once' })
+    .nullable()
+    .optional(),
 });
 
 export type DoctorInput = z.infer<typeof doctorSchema>;
 
 export const updateDoctorSchema = doctorSchema
   .partial()
-  .extend({
-    /** Null restores the clinic's full bookable catalogue. Omitted leaves assignments alone. */
-    serviceIds: z
-      .array(z.uuid())
-      .min(1)
-      .max(200)
-      .refine((ids) => new Set(ids).size === ids.length, { message: 'select each service once' })
-      .nullable()
-      .optional(),
-  })
   .refine((value) => Object.keys(value).length > 0, { message: 'nothing to update' });
 
 export type UpdateDoctorInput = z.infer<typeof updateDoctorSchema>;

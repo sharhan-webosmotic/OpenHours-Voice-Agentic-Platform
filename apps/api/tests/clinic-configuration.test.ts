@@ -669,6 +669,41 @@ describe("a service's doctors, set from the service (2026-12-04)", () => {
     ).toBe(204);
     expect(await assignments()).toEqual([consultation]);
 
+    // A new doctor's services are saved with the doctor, and a refusal leaves no doctor.
+    const name = `Dr Listed ${uniqueSuffix()}`;
+    const created = await as('post', `${base}/doctors`).send({
+      fullName: name,
+      specialty: null,
+      bufferMinutes: 0,
+      active: true,
+      serviceIds: [consultation],
+    });
+    expect(created.status).toBe(201);
+    const createdId = jsonBody<{ doctorId: string }>(created).doctorId;
+    expect(
+      (await detailOf(organisationId)).doctors.find(({ id }) => id === createdId)?.serviceIds,
+    ).toEqual([consultation]);
+    const refusedName = `Dr Refused ${uniqueSuffix()}`;
+    const unknown = await as('post', `${base}/doctors`).send({
+      fullName: refusedName,
+      specialty: null,
+      bufferMinutes: 0,
+      active: true,
+      serviceIds: [clinicB.ids.services],
+    });
+    expect(unknown.status).toBe(404);
+    const inactiveCreate = await as('post', `${base}/doctors`).send({
+      fullName: refusedName,
+      specialty: null,
+      bufferMinutes: 0,
+      active: false,
+      serviceIds: [consultation],
+    });
+    expect(inactiveCreate.status).toBe(400);
+    expect((await detailOf(organisationId)).doctors.map(({ fullName }) => fullName)).not.toContain(
+      refusedName,
+    );
+
     // Activating in the same request as the change is allowed.
     const back = await as('patch', doctorPath).send({ active: true, serviceIds: null });
     expect(back.status).toBe(204);
