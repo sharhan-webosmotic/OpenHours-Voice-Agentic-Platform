@@ -1,24 +1,47 @@
+import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { doctorSchema, type DoctorInput } from '@clinicai/shared';
-import type { DoctorView } from '@clinicai/api-client';
+import type { DoctorView, ServiceView } from '@clinicai/api-client';
+import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { MultiSelect } from '../../components/ui/MultiSelect';
 import { Overlay } from '../../components/ui/Overlay';
 import { useToast } from '../../components/ui/Toast';
 import { applyServerErrors } from '../../lib/problem';
 import { useCreateDoctorMutation, useUpdateDoctorMutation } from '../clinic/api';
 
+/**
+ * Add or edit a doctor.
+ *
+ * NO GAP FIELD (2026-12-04). The gap after each appointment is not asked: a new doctor has
+ * none, and an edit keeps the doctor's own, so an existing gap is never reset from here.
+ *
+ * SERVICES ON ADD ONLY (2026-12-04). A new doctor's services are chosen here, every bookable
+ * service to start with, and saved with the doctor in one request. Choosing every service
+ * sends nothing, which is "every service", so services added later reach the doctor too. An
+ * existing doctor's services are changed in the Bookable services panel beside their week.
+ */
 export const DoctorForm = ({
   organisationId,
   doctor,
+  services,
   onClose,
   onSaved,
 }: {
   readonly organisationId: string;
   readonly doctor?: DoctorView;
+  readonly services: readonly ServiceView[];
   readonly onClose: () => void;
   readonly onSaved: (doctorId: string) => void;
 }) => {
+  const bookable = services.filter((service) => service.active && service.bookable);
+  const [serviceIds, setServiceIds] = useState<readonly string[]>(() =>
+    bookable.map((service) => service.id),
+  );
+  const [formError, setFormError] = useState<string>();
+  const servicesId = useId();
+  const choosesServices = doctor === undefined && bookable.length > 0;
   const [create] = useCreateDoctorMutation();
   const [update] = useUpdateDoctorMutation();
   const toast = useToast();
@@ -38,13 +61,22 @@ export const DoctorForm = ({
   });
 
   const submit = handleSubmit(async (values) => {
-    const parsed = doctorSchema.safeParse(values);
+    setFormError(undefined);
+    if (choosesServices && serviceIds.length === 0) {
+      setFormError('Choose at least one service the doctor can be booked for.');
+      return;
+    }
+    const everyService = serviceIds.length === bookable.length;
+    const parsed = doctorSchema.safeParse({
+      ...values,
+      ...(choosesServices && !everyService ? { serviceIds: [...serviceIds] } : {}),
+    });
     if (!parsed.success) {
       for (const {
         path: [field],
         message,
       } of parsed.error.issues) {
-        if (field === 'fullName' || field === 'specialty' || field === 'bufferMinutes') {
+        if (field === 'fullName' || field === 'specialty') {
           setError(field, { message });
         }
       }
@@ -89,6 +121,7 @@ export const DoctorForm = ({
           void submit();
         }}
       >
+        {formError !== undefined && <Alert kind="danger">{formError}</Alert>}
         <Field
           label="Doctor name"
           maxLength={200}
@@ -101,14 +134,25 @@ export const DoctorForm = ({
           error={errors.specialty?.message}
           {...register('specialty')}
         />
-        <Field
-          label="Gap after each appointment (minutes)"
-          type="number"
-          min={0}
-          max={120}
-          error={errors.bufferMinutes?.message}
-          {...register('bufferMinutes', { valueAsNumber: true })}
-        />
+        {choosesServices && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={servicesId} className="font-semibold text-default text-xs">
+              Services
+            </label>
+            <MultiSelect
+              id={servicesId}
+              describedBy={`${servicesId}-hint`}
+              values={serviceIds}
+              onChange={setServiceIds}
+              allLabel="All services"
+              placeholder="No service chosen"
+              options={bookable.map((service) => ({ value: service.id, label: service.name }))}
+            />
+            <small id={`${servicesId}-hint`} className="text-muted text-xs">
+              What the doctor can be booked for. All services includes ones added later.
+            </small>
+          </div>
+        )}
       </form>
     </Overlay>
   );

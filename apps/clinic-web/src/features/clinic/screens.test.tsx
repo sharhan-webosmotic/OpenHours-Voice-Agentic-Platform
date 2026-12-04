@@ -606,6 +606,43 @@ describe('clinic settings', () => {
       });
     });
 
+    it('chooses a new doctor’s services as it is added, with no gap field (2026-12-04)', async () => {
+      const doctorsPath = `/api/v1/organisations/${ORGANISATION_ID}/doctors`;
+      const ecg = `${SERVICE_ID.slice(0, -1)}9`;
+      const stub = signedIn({
+        ...routes,
+        [`POST ${doctorsPath}`]: { status: 201, body: { doctorId: DOCTOR_ID } },
+        [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+          body: {
+            ...clinic,
+            services: [...clinic.services, { ...clinic.services[0], id: ecg, name: 'ECG' }],
+          },
+        },
+      });
+      renderWith(<SettingsPage />, stub, ['/settings?section=doctors']);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Add doctor' }));
+      const form = within(screen.getByRole('dialog', { name: 'Add doctor' }));
+      expect(form.queryByLabelText('Gap after each appointment (minutes)')).not.toBeInTheDocument();
+      await userEvent.type(form.getByLabelText('Doctor name'), 'Dr Second Doctor');
+
+      // Every bookable service to start with; Medicine is never booked, so it is not offered.
+      const picker = form.getByRole('combobox', { name: 'Services' });
+      expect(picker).toHaveTextContent('All services');
+      await userEvent.click(picker);
+      expect(screen.queryByRole('option', { name: 'Medicine' })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('option', { name: 'ECG' }));
+      await userEvent.keyboard('{Escape}');
+      await userEvent.click(form.getByRole('button', { name: 'Save doctor' }));
+
+      await waitFor(() => {
+        expect(stub.calls.requests.find((request) => request.method === 'POST')).toMatchObject({
+          path: doctorsPath,
+          body: { fullName: 'Dr Second Doctor', bufferMinutes: 0, serviceIds: [SERVICE_ID] },
+        });
+      });
+    });
+
     it('removes a service and adds it back from the dropdown of what is not assigned (2026-12-04)', async () => {
       const doctorPath = `/api/v1/organisations/${ORGANISATION_ID}/doctors/${DOCTOR_ID}`;
       const ecg = `${SERVICE_ID.slice(0, -1)}9`;
