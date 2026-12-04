@@ -253,14 +253,12 @@ export const AiRevenueCard = ({ totals }: { readonly totals: OverviewResult['aiR
  * NOT drawn: forwarding is the Android app, which is built last and does not exist.
  */
 export const HeroCard = ({
-  personName,
   timeZone,
   voiceAgent,
   today,
   now,
   revenue,
 }: {
-  readonly personName: string;
   readonly timeZone: string;
   /** The server's verdict on the agent, from the clinic. Undefined while it loads. */
   readonly voiceAgent: VoiceAgentStatus | undefined;
@@ -302,7 +300,9 @@ export const HeroCard = ({
             {dateLine}
           </p>
           <p className="m-0 pt-1.5 font-bold text-[1.5rem] leading-tight tracking-[-0.6px] @4xl:text-[1.75rem] @4xl:tracking-[-0.7px]">
-            {greetingFor(now, timeZone)}, {personName}
+            {/* No name (2026-12-04): the first word of an account's name is often not a name
+                at all, as "Demo Clinic Owner" greeting "Demo" showed. */}
+            {greetingFor(now, timeZone)}
           </p>
           <p className="m-0 max-w-[440px] pt-1 text-inverse/75 text-sm">
             {voiceAgent === undefined
