@@ -20,6 +20,9 @@ let other: OrganisationGraph;
 const emails = new Map<string, string>();
 /** A patient with three bookings: a cancelled one, then the first visit, then a follow-up. */
 let historyPatientId = '';
+/** The report has no id column, so rows are told apart by these synthetic names. */
+const HISTORY_PATIENT = 'Synthetic History Patient';
+const OTHER_CLINIC_PATIENT = 'Synthetic Other Clinic Patient';
 
 const day = (offset: number): string => {
   const date = new Date();
@@ -63,8 +66,16 @@ beforeAll(async () => {
       data: {
         id: historyPatientId,
         organisationId: clinic.organisationId,
-        fullName: 'Synthetic History Patient',
+        fullName: HISTORY_PATIENT,
         phone: '+919811100001',
+      },
+    });
+    await tx.patient.create({
+      data: {
+        id: uuidV7(),
+        organisationId: other.organisationId,
+        fullName: OTHER_CLINIC_PATIENT,
+        phone: '+919811100002',
       },
     });
 
@@ -160,7 +171,7 @@ describe('the reports', () => {
 
     expect(response.status).toBe(200);
     const row = jsonBody<Document>(response).rows.find(
-      (candidate) => candidate.patientId === historyPatientId,
+      (candidate) => candidate.name === HISTORY_PATIENT,
     );
     expect(row).toMatchObject({ phone: '+91 98111 00001', bookings: '2', visits: '1' });
   }, 120_000);
@@ -173,8 +184,9 @@ describe('the reports', () => {
 
   it('never includes another clinic’s rows', async () => {
     const response = await report(await tokenFor('owner'), 'patients');
-    const ids = jsonBody<Document>(response).rows.map((row) => row.patientId);
-    expect(ids).not.toContain(other.ids.patients);
+    const names = jsonBody<Document>(response).rows.map((row) => row.name);
+    expect(names).toContain(HISTORY_PATIENT);
+    expect(names).not.toContain(OTHER_CLINIC_PATIENT);
   }, 120_000);
 
   it('returns the PDF itself when no storage is configured, and audits the export', async () => {
