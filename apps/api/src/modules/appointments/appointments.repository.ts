@@ -389,7 +389,11 @@ export type SlotInputs = {
     readonly durationMinutes: number;
     readonly priceMinor: number | null;
   } | null;
-  readonly doctor: { readonly id: string; readonly bufferMinutes: number } | null;
+  readonly doctor: {
+    readonly id: string;
+    readonly bufferMinutes: number;
+    readonly offersService: boolean;
+  } | null;
   readonly policy: {
     readonly slotGranularityMinutes: number | null;
     readonly minimumNoticeMinutes: number | null;
@@ -436,7 +440,12 @@ export const slotInputs = async (
       }),
       db.doctor.findFirst({
         where: { id: doctorId, organisationId, active: true, deletedAt: null },
-        select: { id: true, bufferMinutes: true },
+        select: {
+          id: true,
+          bufferMinutes: true,
+          services: { where: { organisationId, serviceId }, select: { id: true }, take: 1 },
+          _count: { select: { services: { where: { organisationId } } } },
+        },
       }),
       db.clinicBookingPolicy.findUnique({
         where: { organisationId },
@@ -464,7 +473,14 @@ export const slotInputs = async (
       hoursCollected: organisation?.openingHoursCollectedAt !== null,
     },
     service,
-    doctor,
+    doctor:
+      doctor === null
+        ? null
+        : {
+            id: doctor.id,
+            bufferMinutes: doctor.bufferMinutes,
+            offersService: doctor._count.services === 0 || doctor.services.length > 0,
+          },
     policy,
     clinicHours,
     doctorWorkingHours,

@@ -277,3 +277,37 @@ describe('helmet', () => {
     expect(response.headers['x-powered-by']).toBeUndefined();
   });
 });
+
+/**
+ * A report PDF links each appointment to the dashboard. In production its address must be
+ * set, or every link would point at a developer's machine.
+ */
+describe('the clinic dashboard address', () => {
+  it('falls back to the local dashboard outside production', () => {
+    expect(parseConfig(REQUIRED_ENV).CLINIC_WEB_URL).toBe('http://app.clinicai.localhost:5173');
+  });
+
+  it('takes the address it is given', () => {
+    expect(
+      parseConfig({ ...REQUIRED_ENV, CLINIC_WEB_URL: 'https://app.clinicai.health' })
+        .CLINIC_WEB_URL,
+    ).toBe('https://app.clinicai.health');
+  });
+
+  it('refuses to start in production without it', () => {
+    expect(() =>
+      parseConfig({
+        ...REQUIRED_ENV,
+        NODE_ENV: 'production',
+        AWS_ACCESS_KEY_ID: 'synthetic-key-id',
+        AWS_SECRET_ACCESS_KEY: 'synthetic-secret',
+      }),
+    ).toThrow(/CLINIC_WEB_URL: is required in production/);
+  });
+
+  it('refuses an address that is not http or https', () => {
+    expect(() => parseConfig({ ...REQUIRED_ENV, CLINIC_WEB_URL: 'javascript:alert(1)' })).toThrow(
+      /CLINIC_WEB_URL/,
+    );
+  });
+});

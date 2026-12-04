@@ -5,13 +5,17 @@ import { patientSchema, type PatientInput, type PatientSex } from '@clinicai/sha
 import type { PatientDetail } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { DateField } from '../../components/ui/DatePicker';
 import { Field } from '../../components/ui/Field';
 import { TextAreaField } from '../../components/ui/Input';
 import { Overlay } from '../../components/ui/Overlay';
 import { cn } from '../../components/ui/cn';
+import { clinicToday } from '../../lib/clinicTime';
 import { zodResolver } from '../../lib/zodResolver';
 import { applyServerErrors } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { useCan } from '../../lib/useCan';
+import { useClinicTimeZone } from '../clinic/api';
 import { useCreatePatientMutation, useUpdatePatientMutation } from './api';
 import { ReportFilesPicker } from './ReportFilesPicker';
 import { useReportUploads } from './reportFiles';
@@ -73,7 +77,7 @@ export const PatientForm = ({
 }) => {
   const [createPatient, creating] = useCreatePatientMutation();
   const [updatePatient, updating] = useUpdatePatientMutation();
-  const [formError, setFormError] = useState<string | undefined>(undefined);
+  const toast = useToast();
   const isNew = patient === undefined;
   const mayUploadReports = useCan('prescriptions', 'write');
   const canAttachReports = isNew && mayUploadReports;
@@ -82,6 +86,7 @@ export const PatientForm = ({
   const [reportProblem, setReportProblem] = useState<string | undefined>(undefined);
   /** Set once a new patient is saved, so a retry uploads to them instead of creating again. */
   const [savedPatientId, setSavedPatientId] = useState<string | undefined>(undefined);
+  const today = clinicToday(useClinicTimeZone());
   const [uploadProblem, setUploadProblem] = useState<string | undefined>(undefined);
 
   const {
@@ -104,12 +109,12 @@ export const PatientForm = ({
   });
 
   const finish = (patientId: string): void => {
+    toast.success(patient === undefined ? 'Patient added' : 'Patient updated');
     onSaved?.(patientId);
     onClose();
   };
 
   const submit = handleSubmit(async (values) => {
-    setFormError(undefined);
     setUploadProblem(undefined);
 
     let patientId: string;
@@ -123,7 +128,12 @@ export const PatientForm = ({
       patientId = savedPatientId ?? (await createPatient(values).unwrap()).patientId;
       setSavedPatientId(patientId);
     } catch (error) {
-      setFormError(applyServerErrors(error, setError, 'The patient was not saved.'));
+      // Field errors land on their fields. What is left, the detail or an error for no field,
+      // is the toast.
+      const unmapped = applyServerErrors(error, setError, 'The patient was not saved.');
+      if (unmapped !== undefined) {
+        toast.error(unmapped);
+      }
       return;
     }
 
@@ -132,6 +142,7 @@ export const PatientForm = ({
 
       if (outcome.failed.length > 0) {
         setReportFiles(outcome.failed);
+        toast.error('The patient was saved, but some reports were not uploaded.');
         setUploadProblem(
           `The patient was saved, but ${String(outcome.failed.length)} of ${String(reportFiles.length)} reports could not be uploaded. ${outcome.problem ?? ''} Retry, or close and add them from the patient’s profile.`,
         );
@@ -188,7 +199,6 @@ export const PatientForm = ({
           void submit();
         }}
       >
-        {formError !== undefined && <Alert kind="danger">{formError}</Alert>}
         {uploadProblem !== undefined && <Alert kind="warning">{uploadProblem}</Alert>}
 
         {/*
@@ -209,12 +219,21 @@ export const PatientForm = ({
                 autoComplete="off"
               />
 
-              <Field
-                label="Date of birth"
-                hint="Optional. Tells apart two people with the same name."
-                type="date"
-                error={errors.dateOfBirth?.message}
-                {...register('dateOfBirth')}
+              <Controller
+                control={control}
+                name="dateOfBirth"
+                render={({ field }) => (
+                  <DateField
+                    label="Date of birth"
+                    hint="Optional. Tells apart two people with the same name."
+                    today={today}
+                    // Nobody is born after today, so no later day is offered.
+                    max={today}
+                    value={field.value ?? ''}
+                    error={errors.dateOfBirth?.message}
+                    onChange={field.onChange}
+                  />
+                )}
               />
             </div>
 

@@ -18,7 +18,7 @@ import { knownCallersOf } from '../calls/calls.service.js';
 import { organisationTimeZone } from '../appointments/appointments.repository.js';
 import { buildAppointments, buildCalls, buildPatients, type Built } from './reports.documents.js';
 import { formatClinicDay, formatDayTime } from './reports.format.js';
-import { renderReportPdf } from './reports.pdf.js';
+import { appointmentLink, renderReportPdf } from './reports.pdf.js';
 import * as repository from './reports.repository.js';
 import type { ReportDocument, ReportPdfResponse } from './reports.schemas.js';
 
@@ -118,6 +118,7 @@ const generate = async (
         summary: [...built.summary],
         columns: [...built.columns],
         rows: built.rows.map((row) => ({ ...row })),
+        ...(built.rowIds === undefined ? {} : { rowIds: [...built.rowIds] }),
         rowCount: built.rows.length,
         truncated: built.fetched > REPORT_MAX_ROWS,
       };
@@ -161,7 +162,8 @@ export const exportReportPdf = async (
 
   // Rendered after the transaction, never inside it: drawing a long report must not hold a
   // database connection.
-  const pdf = await renderReportPdf(document);
+  // Each appointment row links to that appointment in the dashboard, by its id alone.
+  const pdf = await renderReportPdf(document, (id) => appointmentLink(config.CLINIC_WEB_URL, id));
   const fileName = `${type}-report-${range.from}-to-${range.to}.pdf`;
 
   if (config.REPORT_PDF_DELIVERY === 'inline') {

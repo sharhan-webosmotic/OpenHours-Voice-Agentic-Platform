@@ -54,11 +54,25 @@ export const SignInPage = ({ audienceNote }: { readonly audienceNote: string }) 
    *
    * Read from router state rather than a `?next=` parameter: a query parameter is editable
    * by the user, lands in logs and history, and in this product a path can carry a patient
-   * id. Only a path is taken from it, never a full URL, so it cannot become an open
-   * redirect to another origin.
+   * id. Only a path and its query are taken from it, never a full URL, so it cannot become
+   * an open redirect to another origin.
+   *
+   * The query comes back too, because some links are a page plus what to open on it: a
+   * report PDF links an appointment as `/appointments?open=<id>`, and without its query a
+   * signed-out reader would land on the list instead of the appointment.
    */
-  const from = (location.state as { readonly from?: { readonly pathname?: string } } | null)?.from;
-  const intended = typeof from?.pathname === 'string' ? from.pathname : undefined;
+  const from = (
+    location.state as {
+      readonly from?: { readonly pathname?: string; readonly search?: string };
+    } | null
+  )?.from;
+  const intended =
+    typeof from?.pathname === 'string'
+      ? {
+          pathname: from.pathname,
+          search: typeof from.search === 'string' ? from.search : '',
+        }
+      : undefined;
 
   if (status === 'signed-in') {
     return <Navigate to={intended ?? '/'} replace />;

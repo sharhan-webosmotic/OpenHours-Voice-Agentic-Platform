@@ -47,5 +47,6 @@ export const makeTestConfig = (overrides: Partial<Config> = {}): Config =>
     PRESIGNED_URL_TTL_SECONDS: 300,
     BACKUP_RETENTION_DAYS: 30,
     REPORT_PDF_DELIVERY: 'inline',
+    CLINIC_WEB_URL: 'https://app.clinicai.test',
     ...overrides,
   });

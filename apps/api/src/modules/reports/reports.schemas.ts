@@ -28,6 +28,11 @@ export const reportDocumentSchema = z.object({
   summary: z.array(z.object({ label: z.string(), value: z.string() })),
   columns: z.array(columnSchema),
   rows: z.array(z.record(z.string(), z.string())),
+  /**
+   * The appointment each row is, in the rows' order, so the preview and the PDF can link a row
+   * to it. Ids only, never a value from the row. The appointments report alone has them.
+   */
+  rowIds: z.array(z.string()).optional(),
   rowCount: z.number().int(),
   /** True when the range held more rows than one report takes. */
   truncated: z.boolean(),

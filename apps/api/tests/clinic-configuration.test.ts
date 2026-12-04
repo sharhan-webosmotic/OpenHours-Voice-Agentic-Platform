@@ -78,7 +78,12 @@ type Detail = {
     durationMinutes: number;
     active: boolean;
   }[];
-  readonly doctors: readonly { id: string; fullName: string; active: boolean }[];
+  readonly doctors: readonly {
+    id: string;
+    fullName: string;
+    active: boolean;
+    serviceIds: string[] | null;
+  }[];
   readonly sarvamMapping: {
     readonly sarvamAppId: string | null;
     readonly agentPhone: string | null;
@@ -96,7 +101,7 @@ type Detail = {
 
 const createUser = async (
   label: string,
-  role: 'SUPER_ADMIN' | 'CLINIC_OWNER',
+  role: 'SUPER_ADMIN' | 'CLINIC_OWNER' | 'CLINIC_MANAGER',
   organisationId: string | null,
 ): Promise<string> => {
   const email = `clinicconfig.${label}.${uniqueSuffix()}@test.invalid`;
@@ -301,12 +306,13 @@ describe('tenancy', () => {
     const response = await request(app)
       .put(`/api/v1/organisations/${clinicB.organisationId}/profile`)
       .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ ...PROFILE_BODY, city: 'Written By The Wrong Clinic' });
+      .send({ ...PROFILE_BODY, name: 'Written By The Wrong Clinic', contactPhone: uniquePhone() });
 
     expect(response.status).toBe(404);
 
     const after = await detailOf(clinicB.organisationId);
-    expect(after.profile?.city).toBe(before.profile?.city);
+    expect(after.organisation).toEqual(before.organisation);
+    expect(after.profile).toEqual(before.profile);
   });
 
   it('answers a cross-tenant service update with 404', async () => {
@@ -461,7 +467,230 @@ describe('opening hours', () => {
   });
 });
 
+describe('doctor scheduling in the clinic dashboard', () => {
+  it('lets a clinic manager add a doctor, set working hours and choose the services they can book', async () => {
+    const organisationId = clinicA.organisationId;
+    const manager = await createUser('doctor-manager', 'CLINIC_MANAGER', organisationId);
+    const base = `/api/v1/organisations/${organisationId}`;
+    const asManager = (method: 'get' | 'post' | 'patch' | 'put', path: string) =>
+      request(app)[method](path).set('Authorization', `Bearer ${manager}`);
+
+    const fullName = `Dr Clinic Managed ${uniqueSuffix()}`;
+    const created = await asManager('post', `${base}/doctors`).send({
+      fullName,
+      specialty: 'General medicine',
+      bufferMinutes: 5,
+      active: true,
+    });
+    expect(created.status).toBe(201);
+    const { doctorId } = jsonBody<{ doctorId: string }>(created);
+    const doctorPath = `${base}/doctors/${doctorId}`;
+    expect((await asManager('put', `${doctorPath}/hours`).send(HOURS_BODY)).status).toBe(204);
+    const week = await asManager('get', `${doctorPath}/hours`);
+    expect(jsonBody<typeof HOURS_BODY>(week)).toEqual(HOURS_BODY);
+
+    const service = await asManager('post', `${base}/services`).send({
+      name: `Doctor booking test ${uniqueSuffix()}`,
+      durationMinutes: 20,
+      priceMinor: null,
+      active: true,
+    });
+    expect(service.status).toBe(201);
+    const { serviceId } = jsonBody<{ serviceId: string }>(service);
+    expect((await asManager('patch', doctorPath).send({ serviceIds: [serviceId] })).status).toBe(
+      204,
+    );
+    const doctor = async () =>
+      (await detailOf(organisationId)).doctors.find(({ id }) => id === doctorId);
+    expect(await doctor()).toMatchObject({ fullName, serviceIds: [serviceId] });
+
+    expect(
+      (await asManager('patch', doctorPath).send({ serviceIds: [clinicB.ids.services] })).status,
+    ).toBe(404);
+    expect((await doctor())?.serviceIds).toEqual([serviceId]);
+
+    const booking = {
+      patientId: clinicA.ids.patients,
+      doctorId,
+      startAt: new Date().toISOString(),
+    };
+    const blocked = await asManager('post', '/api/v1/appointments').send({
+      ...booking,
+      serviceId: clinicA.ids.services,
+    });
+    expect(blocked.status).toBe(409);
+    expect(problemBody(blocked).detail).toMatch(/doctor does not offer that service/i);
+    expect(
+      (await asManager('post', '/api/v1/appointments').send({ ...booking, serviceId })).status,
+    ).toBe(201);
+
+    expect((await asManager('patch', doctorPath).send({ serviceIds: null })).status).toBe(204);
+    expect((await doctor())?.serviceIds).toBeNull();
+    expect(
+      (
+        await asManager('post', '/api/v1/appointments').send({
+          ...booking,
+          serviceId: clinicA.ids.services,
+        })
+      ).status,
+    ).toBe(201);
+  });
+});
+
+/**
+ * Its own clinic, because a service's doctor list rewrites EVERY doctor's assignments in the
+ * clinic, and the shared clinics' doctors are what the other tests book against.
+ */
+describe("a service's doctors, set from the service (2026-12-04)", () => {
+  it('adds, removes and converts assignments, and refuses what it cannot honour', async () => {
+    const clinic = await asPlatform(ownerClient(), (tx) =>
+      createOrganisationGraph(tx, 'ServiceDoctors'),
+    );
+    const organisationId = clinic.organisationId;
+    const manager = await createUser('service-doctors', 'CLINIC_MANAGER', organisationId);
+    const base = `/api/v1/organisations/${organisationId}`;
+    const as = (method: 'post' | 'patch', path: string) =>
+      request(app)[method](path).set('Authorization', `Bearer ${manager}`);
+    const { services: consultation, doctors: listed } = clinic.ids;
+    if (consultation === undefined || listed === undefined) {
+      throw new Error('the fixture clinic has no service or no doctor');
+    }
+    const assignments = async (doctorId: string) =>
+      (await detailOf(organisationId)).doctors.find(({ id }) => id === doctorId)?.serviceIds;
+    const sorted = (ids: readonly string[]) => [...ids].sort();
+
+    // A doctor who offers every service: no assignment rows.
+    const created = await as('post', `${base}/doctors`).send({
+      fullName: `Dr Every Service ${uniqueSuffix()}`,
+      specialty: null,
+      bufferMinutes: 0,
+      active: true,
+    });
+    expect(created.status).toBe(201);
+    const everything = jsonBody<{ doctorId: string }>(created).doctorId;
+
+    // Created with both: the listed doctor gains it, the every-service doctor is untouched.
+    const made = await as('post', `${base}/services`).send({
+      name: `ECG ${uniqueSuffix()}`,
+      durationMinutes: 15,
+      priceMinor: null,
+      active: true,
+      doctorIds: [listed, everything],
+    });
+    expect(made.status).toBe(201);
+    const ecg = jsonBody<{ serviceId: string }>(made).serviceId;
+    const ecgPath = `${base}/services/${ecg}`;
+    expect(sorted((await assignments(listed)) ?? [])).toEqual(sorted([consultation, ecg]));
+    expect(await assignments(everything)).toBeNull();
+
+    // Leaving the every-service doctor out turns "every service" into a list without this one.
+    expect((await as('patch', ecgPath).send({ doctorIds: [listed] })).status).toBe(204);
+    expect(await assignments(everything)).toEqual([consultation]);
+    expect(sorted((await assignments(listed)) ?? [])).toEqual(sorted([consultation, ecg]));
+
+    // Leaving a listed doctor out removes just this service from their list.
+    expect((await as('patch', ecgPath).send({ doctorIds: [] })).status).toBe(204);
+    expect(await assignments(listed)).toEqual([consultation]);
+
+    // A doctor's last service cannot be taken away: no rows would read as every service.
+    const last = await as('patch', `${base}/services/${consultation}`).send({
+      doctorIds: [everything],
+    });
+    expect(last.status).toBe(400);
+    expect(problemBody(last).detail).toMatch(/at least one service/i);
+    expect(await assignments(listed)).toEqual([consultation]);
+    expect(await assignments(everything)).toEqual([consultation]);
+
+    // Another clinic's doctor is not found, by rule 7, and nothing changes.
+    const foreign = await as('patch', ecgPath).send({ doctorIds: [clinicB.ids.doctors] });
+    expect(foreign.status).toBe(404);
+    expect(await assignments(listed)).toEqual([consultation]);
+
+    // A service that cannot be booked cannot have doctors, and the refused create leaves nothing.
+    const name = `Medicines ${uniqueSuffix()}`;
+    const unbookable = await as('post', `${base}/services`).send({
+      name,
+      durationMinutes: 15,
+      priceMinor: null,
+      active: true,
+      bookable: false,
+      priceAtVisit: true,
+      doctorIds: [listed],
+    });
+    expect(unbookable.status).toBe(400);
+    expect(fieldErrors(unbookable)).toContainEqual(
+      expect.objectContaining({ field: 'body.doctorIds' }),
+    );
+    expect((await detailOf(organisationId)).services.map((service) => service.name)).not.toContain(
+      name,
+    );
+  });
+
+  it('gives an inactive doctor no services, from either side, and keeps the list they had', async () => {
+    const clinic = await asPlatform(ownerClient(), (tx) =>
+      createOrganisationGraph(tx, 'InactiveDoctor'),
+    );
+    const organisationId = clinic.organisationId;
+    const manager = await createUser('inactive-doctor', 'CLINIC_MANAGER', organisationId);
+    const base = `/api/v1/organisations/${organisationId}`;
+    const as = (method: 'post' | 'patch', path: string) =>
+      request(app)[method](path).set('Authorization', `Bearer ${manager}`);
+    const { services: consultation, doctors: doctorId } = clinic.ids;
+    if (consultation === undefined || doctorId === undefined) {
+      throw new Error('the fixture clinic has no service or no doctor');
+    }
+    const doctorPath = `${base}/doctors/${doctorId}`;
+    const assignments = async () =>
+      (await detailOf(organisationId)).doctors.find(({ id }) => id === doctorId)?.serviceIds;
+
+    expect((await as('patch', doctorPath).send({ serviceIds: [consultation] })).status).toBe(204);
+    expect((await as('patch', doctorPath).send({ active: false })).status).toBe(204);
+
+    // From the doctor's side: refused, and the saved list is untouched.
+    const own = await as('patch', doctorPath).send({ serviceIds: null });
+    expect(own.status).toBe(400);
+    expect(fieldErrors(own)).toContainEqual(expect.objectContaining({ field: 'body.serviceIds' }));
+    expect(await assignments()).toEqual([consultation]);
+
+    // From the service's side: naming the doctor is refused.
+    const made = await as('post', `${base}/services`).send({
+      name: `X-ray ${uniqueSuffix()}`,
+      durationMinutes: 15,
+      priceMinor: null,
+      active: true,
+      doctorIds: [doctorId],
+    });
+    expect(made.status).toBe(400);
+    expect(problemBody(made).detail).toMatch(/inactive doctor/i);
+
+    // Leaving them out does not touch them, even though it would be their last service.
+    expect(
+      (await as('patch', `${base}/services/${consultation}`).send({ doctorIds: [] })).status,
+    ).toBe(204);
+    expect(await assignments()).toEqual([consultation]);
+
+    // Activating in the same request as the change is allowed.
+    const back = await as('patch', doctorPath).send({ active: true, serviceIds: null });
+    expect(back.status).toBe(204);
+    expect(await assignments()).toBeNull();
+  });
+});
+
 describe('data quality on the other sections', () => {
+  it('lets a clinic owner update the clinic name and public phone in one profile save', async () => {
+    const name = `Renamed Clinic ${uniqueSuffix()}`;
+    const mobileNumber = uniquePhone();
+    const response = await request(app)
+      .put(`/api/v1/organisations/${clinicA.organisationId}/profile`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ ...PROFILE_BODY, name: ` ${name} `, contactPhone: `0${mobileNumber.slice(3)}` });
+
+    expect(response.status).toBe(204);
+    const detail = await detailOf(clinicA.organisationId);
+    expect(detail.organisation).toMatchObject({ name, clinicPhone: mobileNumber });
+    expect(detail.profile?.contactPhone).toBe(mobileNumber);
+  });
+
   it('normalises every phone number it stores', async () => {
     expect(
       (

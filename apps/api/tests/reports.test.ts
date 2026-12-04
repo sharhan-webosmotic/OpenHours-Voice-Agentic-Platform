@@ -106,6 +106,7 @@ const tokenFor = async (label: string): Promise<string> => {
 type Document = {
   readonly title: string;
   readonly rows: readonly Record<string, string>[];
+  readonly rowIds?: readonly string[];
   readonly summary: readonly { label: string; value: string }[];
   readonly truncated: boolean;
 };
@@ -128,6 +129,30 @@ describe('the reports', () => {
       ['Visited', 'First visit'],
       ['Confirmed', 'Follow-up'],
     ]);
+  }, 120_000);
+
+  it('gives each appointment row its appointment id, and nothing else, to link it by', async () => {
+    const response = await report(await tokenFor('owner'), 'appointments');
+    const body = jsonBody<Document>(response);
+
+    expect(body.rowIds).toHaveLength(body.rows.length);
+    const ids = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findMany({
+        where: { organisationId: clinic.organisationId },
+        select: { id: true },
+      }),
+    );
+    // Every id is one of this clinic's appointments: never another clinic's.
+    const clinicIds = new Set(ids.map((row) => row.id));
+    expect(body.rowIds?.length).toBeGreaterThanOrEqual(3);
+    expect(body.rowIds?.filter((id) => !clinicIds.has(id))).toEqual([]);
+    // The rows carry no link of their own: the id is the only thing a link is built from.
+    expect(JSON.stringify(body.rows)).not.toMatch(/https?:|appointments\?open/);
+  }, 120_000);
+
+  it('gives no row ids to a report that is not about appointments', async () => {
+    const response = await report(await tokenFor('owner'), 'patients');
+    expect(jsonBody<Document>(response).rowIds).toBeUndefined();
   }, 120_000);
 
   it('lists the patients registered in the period with their visit history', async () => {
@@ -164,6 +189,16 @@ describe('the reports', () => {
     expect(Buffer.from(body.contentBase64, 'base64').subarray(0, 5).toString('latin1')).toBe(
       '%PDF-',
     );
+    // Each appointment row links to that appointment in the dashboard, by its id alone.
+    const links = [
+      ...Buffer.from(body.contentBase64, 'base64')
+        .toString('latin1')
+        .matchAll(/\/URI \(([^)]*)\)/g),
+    ].map((match) => match[1] ?? '');
+    expect(links.length).toBeGreaterThanOrEqual(3);
+    for (const link of links) {
+      expect(link).toMatch(/^https?:\/\/[^/]+\/appointments\?open=[0-9a-f-]{36}$/);
+    }
 
     const audited = await asPlatform(ownerClient(), (tx) =>
       tx.auditLog.findFirst({

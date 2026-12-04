@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWith, stubClient, user } from '../../test-support/harness';
+import { renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import {
   agenda,
   appointment,
@@ -25,8 +25,10 @@ import { RemindersPage } from '../placeholders/pages';
  * decision with no test is a decision somebody replaces with a chart.
  */
 
-const signedIn = (routes = baseRoutes, role: 'CLINIC_OWNER' | 'STAFF' = 'CLINIC_OWNER') =>
-  stubClient({ user: user(role), bootSucceeds: true, routes });
+const signedIn = (
+  routes = baseRoutes,
+  role: 'CLINIC_OWNER' | 'CLINIC_MANAGER' | 'STAFF' = 'CLINIC_OWNER',
+) => stubClient({ user: user(role), bootSucceeds: true, routes });
 
 describe('services', () => {
   it('lists a service with its duration and price in rupees', async () => {
@@ -69,6 +71,33 @@ describe('services', () => {
       const sent = stub.calls.requests.find((request) => request.method === 'POST');
       expect(sent?.body).toMatchObject({ name: 'Dressing', priceMinor: 25000 });
     });
+    expect(await toasts().findByText('Service added')).toBeInTheDocument();
+  });
+
+  it('shows the server’s refusal of a new service in an error toast (2026-12-03)', async () => {
+    renderWith(
+      <ServicesPage />,
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/organisations/${ORGANISATION_ID}/services`]: {
+          status: 409,
+          body: {
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            detail: 'A service with that name already exists.',
+          },
+        },
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
+    await userEvent.type(screen.getByLabelText('Service name'), 'Dressing');
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    expect(await toasts().findByText('A service with that name already exists.')).toHaveTextContent(
+      /^Error:/,
+    );
+    expect(screen.getByLabelText('Service name')).toHaveValue('Dressing');
   });
 
   it('sends an empty price as null, which is not the same as free', async () => {
@@ -105,6 +134,14 @@ describe('services', () => {
     renderWith(<ServicesPage />, stub);
     await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
 
+    // Toggles, not checkboxes, and no Active one: a new service is active, and the card's
+    // Deactivate button is the one place that changes (2026-12-04).
+    const dialog = within(screen.getByRole('dialog', { name: 'Add service' }));
+    expect(dialog.getByRole('switch', { name: 'Bookable' })).toBeChecked();
+    expect(dialog.getByRole('switch', { name: 'Price decided at the visit' })).not.toBeChecked();
+    expect(dialog.queryByRole('switch', { name: /Active/ })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+
     await userEvent.type(screen.getByLabelText('Service name'), 'Medicines');
     await userEvent.type(screen.getByLabelText('Price in rupees'), '250');
     await userEvent.click(screen.getByLabelText(/Price decided at the visit/));
@@ -127,6 +164,120 @@ describe('services', () => {
         // The hidden field's default is kept, so the save is not blocked by a field not shown.
         durationMinutes: 30,
       });
+      // Not bookable, so no doctor offers it and the doctors are not sent at all.
+      expect(sent?.body).not.toHaveProperty('doctorIds');
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  const editConsultation = async () => {
+    const [consultation] = await screen.findAllByRole('button', { name: 'Edit service' });
+    if (consultation === undefined) {
+      throw new Error('no Edit service button');
+    }
+    await userEvent.click(consultation);
+  };
+  const servicePatch = {
+    [`PATCH /api/v1/organisations/${ORGANISATION_ID}/services/${SERVICE_ID}`]: { status: 204 },
+  };
+
+  it('chooses the doctors who offer a service from its own form (2026-12-04)', async () => {
+    const secondId = `${DOCTOR_ID.slice(0, -1)}9`;
+    const stub = signedIn({
+      ...baseRoutes,
+      ...servicePatch,
+      [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+        body: {
+          ...clinic,
+          doctors: [
+            ...clinic.doctors,
+            { ...clinic.doctors[0], id: secondId, fullName: 'Dr Second Doctor' },
+          ],
+        },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+    await editConsultation();
+
+    // Neither doctor has a list, so both offer every service: everyone starts selected.
+    const doctors = screen.getByRole('combobox', { name: 'Doctors' });
+    expect(doctors).toHaveTextContent('All doctors');
+    await userEvent.click(doctors);
+    const doctor = () => screen.getByRole('option', { name: 'Dr Test Doctor' });
+    const all = () => screen.getByRole('option', { name: 'All doctors' });
+    expect(doctor()).toHaveAttribute('aria-selected', 'true');
+    expect(all()).toHaveAttribute('aria-selected', 'true');
+
+    // "All doctors" with everyone on clears them; the list stays open for the next choice.
+    await userEvent.click(all());
+    expect(doctor()).toHaveAttribute('aria-selected', 'false');
+    expect(all()).toHaveAttribute('aria-selected', 'false');
+    await userEvent.click(doctor());
+    expect(all()).toHaveAttribute('aria-selected', 'false');
+    await userEvent.keyboard('{Escape}');
+    expect(doctors).toHaveTextContent('Dr Test Doctor');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'PATCH');
+      expect(sent?.body).toMatchObject({ doctorIds: [DOCTOR_ID] });
+    });
+  });
+
+  it('gives every service to the only doctor, with no dropdown (2026-12-04)', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      ...servicePatch,
+      [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+        // A fixed list without the Consultation, so saving has to add it.
+        body: { ...clinic, doctors: [{ ...clinic.doctors[0], serviceIds: [`${SERVICE_ID}x`] }] },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+    await editConsultation();
+
+    expect(screen.queryByRole('combobox', { name: 'Doctors' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'PATCH');
+      expect(sent?.body).toMatchObject({ doctorIds: [DOCTOR_ID] });
+    });
+  });
+
+  it('leaves an inactive doctor out of a service’s doctors (2026-12-04)', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      ...servicePatch,
+      [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+        body: {
+          ...clinic,
+          doctors: [
+            { ...clinic.doctors[0], serviceIds: [`${SERVICE_ID}x`] },
+            {
+              ...clinic.doctors[0],
+              id: `${DOCTOR_ID.slice(0, -1)}9`,
+              fullName: 'Dr Away Doctor',
+              active: false,
+            },
+          ],
+        },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+    await editConsultation();
+
+    // One active doctor left, so it is the only-doctor case: no dropdown, and only them sent.
+    expect(screen.queryByRole('combobox', { name: 'Doctors' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'PATCH');
+      expect(sent?.body).toMatchObject({ doctorIds: [DOCTOR_ID] });
     });
   });
 
@@ -175,11 +326,14 @@ describe('services', () => {
 });
 
 describe('doctors and staff', () => {
-  it('shows the doctor and says the clinic is configured for one', async () => {
+  it('shows the doctor and points to doctor availability', async () => {
     renderWith(<StaffPage />, signedIn());
 
     expect(await screen.findByText('Dr Test Doctor')).toBeInTheDocument();
-    expect(screen.getByText(/configured for one doctor/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open doctor availability' })).toHaveAttribute(
+      'href',
+      '/settings?section=doctors',
+    );
   });
 
   it('points at the one opening-hours editor, in Clinic Settings', async () => {
@@ -201,15 +355,40 @@ describe('doctors and staff', () => {
 });
 
 describe('clinic settings', () => {
-  it('shows the clinic name as read-only, because a clinic owner may not change it', async () => {
-    renderWith(<SettingsPage />, signedIn());
+  it('saves the clinic name and mobile number together from Clinic profile', async () => {
+    const path = `/api/v1/organisations/${ORGANISATION_ID}/profile`;
+    const stub = signedIn({ ...baseRoutes, [`PUT ${path}`]: { status: 204 } });
+    renderWith(<SettingsPage />, stub);
 
     const name = await screen.findByLabelText('Clinic name');
-
-    // The matrix gives a clinic owner `read` on organisations and not `write`. An editable
-    // field here would be a door the server refuses to open.
+    const mobile = screen.getByLabelText('Mobile number');
     expect(name).toHaveValue('Test Clinic One');
-    expect(name).toBeDisabled();
+    expect(mobile).toHaveValue(clinic.organisation.clinicPhone);
+
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Renamed Clinic');
+    await userEvent.clear(mobile);
+    await userEvent.type(mobile, '098765 43211');
+    await userEvent.click(screen.getByRole('button', { name: 'Save clinic profile' }));
+
+    expect(await toasts().findByText('Clinic profile saved')).toBeInTheDocument();
+    expect(stub.calls.requests.find((request) => request.method === 'PUT')).toMatchObject({
+      path,
+      body: { name: 'Renamed Clinic', contactPhone: '098765 43211' },
+    });
+  });
+
+  it('keeps clinic identity read-only for a clinic manager', async () => {
+    const stub = stubClient({
+      user: user('CLINIC_MANAGER'),
+      bootSucceeds: true,
+      routes: baseRoutes,
+    });
+    renderWith(<SettingsPage />, stub);
+
+    expect(await screen.findByLabelText('Clinic name')).toBeDisabled();
+    expect(screen.getByLabelText('Mobile number')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save clinic profile' })).not.toBeInTheDocument();
   });
 
   it('saves one section at a time, naming what was saved', async () => {
@@ -220,12 +399,12 @@ describe('clinic settings', () => {
 
     renderWith(<SettingsPage />, stub);
 
-    await userEvent.click(await screen.findByRole('button', { name: /Booking preferences/ }));
+    await userEvent.click(await screen.findByRole('tab', { name: /Booking preferences/ }));
     await userEvent.clear(await screen.findByLabelText('Minimum notice, in minutes'));
     await userEvent.type(screen.getByLabelText('Minimum notice, in minutes'), '120');
     await userEvent.click(screen.getByRole('button', { name: 'Save booking preferences' }));
 
-    expect(await screen.findByText('Booking preferences saved.')).toBeInTheDocument();
+    expect(await toasts().findByText('Booking preferences saved')).toHaveTextContent(/^Done:/);
 
     const sent = stub.calls.requests.filter((request) => request.method === 'PUT');
     // ONE request, for the section whose button was pressed. A single page-wide save would
@@ -241,7 +420,7 @@ describe('clinic settings', () => {
 
   const openHours = async (stub = signedIn()) => {
     renderWith(<SettingsPage />, stub);
-    await userEvent.click(await screen.findByRole('button', { name: /Opening hours/ }));
+    await userEvent.click(await screen.findByRole('tab', { name: /Opening hours/ }));
     return stub;
   };
 
@@ -291,7 +470,7 @@ describe('clinic settings', () => {
       { opensAtMinute: 540, closesAtMinute: 1020 },
     ]);
     expect(days.find((day) => day.weekday === 'SUNDAY')?.segments).toEqual([]);
-    expect(await screen.findByText('Weekly schedule saved.')).toBeInTheDocument();
+    expect(await toasts().findByText('Opening hours saved')).toBeInTheDocument();
   });
 
   it('takes as many sittings in a day as the clinic keeps, up to four (2026-12-01)', async () => {
@@ -386,6 +565,96 @@ describe('clinic settings', () => {
       [`PUT ${hoursPath}`]: { status: 204 },
     };
 
+    it('adds a doctor from the clinic and opens the new doctor’s settings', async () => {
+      const clinicPath = `GET /api/v1/organisations/${ORGANISATION_ID}`;
+      const doctorsPath = `/api/v1/organisations/${ORGANISATION_ID}/doctors`;
+      const newDoctor = {
+        id: DOCTOR_ID,
+        fullName: 'Dr New Doctor',
+        specialty: 'General medicine',
+        bufferMinutes: 0,
+        active: true,
+      };
+      const mockRoutes: Record<string, (typeof baseRoutes)[string]> = {
+        ...routes,
+        [clinicPath]: { body: { ...clinic, doctors: [] } },
+        [`POST ${doctorsPath}`]: { status: 201, body: { doctorId: newDoctor.id } },
+      };
+      const stub = signedIn(mockRoutes, 'CLINIC_MANAGER');
+      renderWith(<SettingsPage />, stub, ['/settings?section=doctors']);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Add doctor' }));
+      const form = within(screen.getByRole('dialog', { name: 'Add doctor' }));
+      await userEvent.type(form.getByLabelText('Doctor name'), newDoctor.fullName);
+      await userEvent.type(form.getByLabelText('Specialty'), newDoctor.specialty);
+      mockRoutes[clinicPath] = { body: { ...clinic, doctors: [newDoctor] } };
+      await userEvent.click(form.getByRole('button', { name: 'Save doctor' }));
+
+      // The clinic's first doctor: their week opens straight away, with no one-name list.
+      expect(
+        await screen.findByRole('heading', { name: 'Dr New Doctor · working hours' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'Doctors' })).not.toBeInTheDocument();
+      expect(stub.calls.requests.find((request) => request.method === 'POST')).toMatchObject({
+        path: doctorsPath,
+        body: {
+          fullName: newDoctor.fullName,
+          specialty: newDoctor.specialty,
+          active: true,
+          bufferMinutes: 0,
+        },
+      });
+    });
+
+    it('removes a service and adds it back from the dropdown of what is not assigned (2026-12-04)', async () => {
+      const doctorPath = `/api/v1/organisations/${ORGANISATION_ID}/doctors/${DOCTOR_ID}`;
+      const ecg = `${SERVICE_ID.slice(0, -1)}9`;
+      const stub = signedIn({
+        ...routes,
+        [`PATCH ${doctorPath}`]: { status: 204 },
+        [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+          body: {
+            ...clinic,
+            services: [...clinic.services, { ...clinic.services[0], id: ecg, name: 'ECG' }],
+          },
+        },
+      });
+      renderWith(<SettingsPage />, stub, ['/settings?section=doctors']);
+
+      // No list yet, so the doctor offers every bookable service; Medicine is never booked.
+      const region = within(await screen.findByRole('region', { name: 'Bookable services' }));
+      const assigned = () => region.getByRole('list', { name: 'Assigned services' });
+      expect(
+        within(assigned())
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Consultation', 'ECG']);
+      const add = region.getByRole('combobox', { name: 'Add a service' });
+      expect(add).toBeDisabled();
+
+      await userEvent.click(region.getByRole('button', { name: 'Remove ECG' }));
+      expect(within(assigned()).queryByText('ECG')).not.toBeInTheDocument();
+      // Now it can be added back: the dropdown lists only what the doctor does not have.
+      expect(add).toBeEnabled();
+      await userEvent.click(add);
+      expect(screen.getByRole('option', { name: 'ECG' })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Consultation' })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('option', { name: 'ECG' }));
+      await userEvent.keyboard('{Escape}');
+      expect(within(assigned()).getByText('ECG')).toBeInTheDocument();
+
+      // Back to every service, which is what was saved, so there is nothing to save.
+      expect(region.getByRole('button', { name: 'Save doctor services' })).toBeDisabled();
+      await userEvent.click(region.getByRole('button', { name: 'Remove ECG' }));
+      await userEvent.click(region.getByRole('button', { name: 'Save doctor services' }));
+
+      expect(await toasts().findByText('Doctor services saved')).toBeInTheDocument();
+      expect(stub.calls.requests.find((request) => request.method === 'PATCH')).toMatchObject({
+        path: doctorPath,
+        body: { serviceIds: [SERVICE_ID] },
+      });
+    });
+
     it("edits the chosen doctor's own week, not the clinic's", async () => {
       const stub = signedIn(routes);
       renderWith(<SettingsPage />, stub, ['/settings?section=doctors']);
@@ -394,7 +663,12 @@ describe('clinic settings', () => {
       expect(await screen.findByLabelText('From')).toHaveValue('10:00');
       expect(screen.getByLabelText('To')).toHaveValue('12:30');
       expect(screen.getByLabelText('From (2)')).toHaveValue('13:30');
-      expect(screen.getByLabelText('Doctor')).toHaveTextContent('Dr Test Doctor');
+      // The only doctor: no list to pick from, and Add doctor sits beside Edit doctor.
+      expect(
+        screen.getByRole('heading', { name: 'Dr Test Doctor · working hours' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'Doctors' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add doctor' })).toBeInTheDocument();
 
       await userEvent.click(screen.getByRole('switch', { name: 'Tuesday open' }));
       await userEvent.click(screen.getByRole('button', { name: 'Save weekly schedule' }));
@@ -409,23 +683,194 @@ describe('clinic settings', () => {
         ]);
         expect(days.find((day) => day.weekday === 'MONDAY')?.segments).toHaveLength(2);
       });
+      // Not the doctor's name: the toast says what was saved, not whose.
+      expect(await toasts().findByText('Doctor hours saved')).toBeInTheDocument();
+    });
+
+    it('loads every doctor’s week up front, so switching doctors needs no request (2026-12-04)', async () => {
+      const secondId = `${DOCTOR_ID.slice(0, -1)}9`;
+      const secondPath = `/api/v1/organisations/${ORGANISATION_ID}/doctors/${secondId}/hours`;
+      const stub = signedIn({
+        ...routes,
+        [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+          body: {
+            ...clinic,
+            doctors: [
+              ...clinic.doctors,
+              { ...clinic.doctors[0], id: secondId, fullName: 'Dr Second Doctor' },
+            ],
+          },
+        },
+        [`GET ${secondPath}`]: {
+          body: {
+            days: doctorWeek.days.map((day) => ({
+              ...day,
+              segments:
+                day.weekday === 'MONDAY' ? [{ opensAtMinute: 480, closesAtMinute: 720 }] : [],
+            })),
+          },
+        },
+      });
+      renderWith(<SettingsPage />, stub, ['/settings?section=doctors']);
+
+      expect(await screen.findByLabelText('From')).toHaveValue('10:00');
+      const hoursRequests = () =>
+        stub.calls.requests.filter(
+          (request) => request.method === 'GET' && request.path.endsWith('/hours'),
+        );
+      // Both weeks were asked for before anyone chose the second doctor.
+      await waitFor(() => {
+        expect(hoursRequests().map((request) => request.path)).toEqual(
+          expect.arrayContaining([hoursPath, secondPath]),
+        );
+      });
+      const before = hoursRequests().length;
+
+      await userEvent.click(screen.getByRole('button', { name: /Dr Second Doctor/ }));
+
+      // Straight from the cache: the week is there at once and nothing new was fetched.
+      expect(screen.getByLabelText('From')).toHaveValue('08:00');
+      expect(hoursRequests()).toHaveLength(before);
+    });
+
+    it('deactivates a doctor after saying how many upcoming visits stay booked (2026-12-04)', async () => {
+      const doctorPath = `/api/v1/organisations/${ORGANISATION_ID}/doctors/${DOCTOR_ID}`;
+      const stub = signedIn({
+        ...routes,
+        [`PATCH ${doctorPath}`]: { status: 204 },
+        'GET /api/v1/appointments': {
+          body: { items: [appointment, { ...appointment, id: 'second' }], nextCursor: null },
+        },
+      });
+      renderWith(<SettingsPage />, stub, ['/settings?section=doctors']);
+
+      expect(await screen.findByText('Active')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Deactivate' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Deactivate Dr Test Doctor?' }));
+      expect(
+        await dialog.findByText(/Their 2 upcoming appointments stay booked/),
+      ).toBeInTheDocument();
+      // Counted for this doctor, from now, among the visits that still hold a slot.
+      const counted = stub.calls.requests.find(
+        (request) => request.method === 'GET' && request.path.startsWith('/api/v1/appointments'),
+      );
+      expect(counted?.path).toContain(`doctorId=${DOCTOR_ID}`);
+      expect(counted?.path).toMatch(/status=SCHEDULED/);
+
+      await userEvent.click(dialog.getByRole('button', { name: 'Deactivate' }));
+
+      expect(await toasts().findByText('Doctor deactivated')).toBeInTheDocument();
+      expect(stub.calls.requests.find((request) => request.method === 'PATCH')).toMatchObject({
+        path: doctorPath,
+        body: { active: false },
+      });
+    });
+
+    it('shows an inactive doctor’s services without letting them change, and activates in one click', async () => {
+      const doctorPath = `/api/v1/organisations/${ORGANISATION_ID}/doctors/${DOCTOR_ID}`;
+      const stub = signedIn({
+        ...routes,
+        [`PATCH ${doctorPath}`]: { status: 204 },
+        [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+          body: {
+            ...clinic,
+            doctors: clinic.doctors.map((doctor) => ({ ...doctor, active: false })),
+          },
+        },
+      });
+      renderWith(<SettingsPage />, stub, ['/settings?section=doctors']);
+
+      const region = within(await screen.findByRole('region', { name: 'Bookable services' }));
+      expect(screen.getByText('Inactive')).toBeInTheDocument();
+      expect(region.getByText(/Activate the doctor to change these/)).toBeInTheDocument();
+      expect(region.getByRole('list', { name: 'Assigned services' })).toBeInTheDocument();
+      expect(region.queryByRole('combobox', { name: 'Add a service' })).not.toBeInTheDocument();
+      expect(region.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
+      expect(
+        region.queryByRole('button', { name: 'Save doctor services' }),
+      ).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Activate' }));
+
+      expect(await toasts().findByText('Doctor activated')).toBeInTheDocument();
+      expect(stub.calls.requests.find((request) => request.method === 'PATCH')).toMatchObject({
+        path: doctorPath,
+        body: { active: true },
+      });
     });
 
     it('lets a role that may not change it read it', async () => {
       renderWith(<SettingsPage />, signedIn(routes, 'STAFF'), ['/settings?section=doctors']);
 
       expect(await screen.findByLabelText('From')).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Add doctor' })).not.toBeInTheDocument();
+      expect(screen.getByRole('list', { name: 'Assigned services' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Add a service' })).not.toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: 'Save weekly schedule' }),
       ).not.toBeInTheDocument();
     });
   });
 
-  it('opens on the section the address names', async () => {
-    renderWith(<SettingsPage />, signedIn(), ['/settings?section=agent']);
+  it('shows the server’s refusal of a section in an error toast (2026-12-03)', async () => {
+    renderWith(
+      <SettingsPage />,
+      signedIn({
+        ...baseRoutes,
+        [`PUT /api/v1/organisations/${ORGANISATION_ID}/booking-policy`]: {
+          status: 422,
+          body: {
+            type: 'about:blank',
+            title: 'Unprocessable',
+            status: 422,
+            detail: 'The booking policy could not be applied.',
+          },
+        },
+      }),
+    );
 
-    expect(await screen.findByRole('heading', { name: 'AI receptionist' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('tab', { name: /Booking preferences/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Save booking preferences' }));
+
+    expect(await toasts().findByText('The booking policy could not be applied.')).toHaveTextContent(
+      /^Error:/,
+    );
+  });
+
+  it('opens on the section the address names', async () => {
+    renderWith(<SettingsPage />, signedIn(), ['/settings?section=booking']);
+
+    expect(await screen.findByRole('heading', { name: 'Booking preferences' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Legal name')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Booking preferences/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName(/Booking preferences/);
+  });
+
+  it('moves between sections with the arrow keys, wrapping at the ends (2026-12-04)', async () => {
+    renderWith(<SettingsPage />, signedIn());
+
+    const profile = await screen.findByRole('tab', { name: /Clinic profile/ });
+    // Roving focus: only the selected tab is in the Tab order, the rest are reached by arrows.
+    expect(profile).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('tab', { name: /Opening hours/ })).toHaveAttribute('tabindex', '-1');
+
+    profile.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    const hours = screen.getByRole('tab', { name: /Opening hours/ });
+    expect(hours).toHaveFocus();
+    expect(hours).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('heading', { name: 'Opening hours' })).toBeInTheDocument();
+
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(screen.getByRole('tab', { name: /Booking preferences/ })).toHaveFocus();
+
+    await userEvent.keyboard('{Home}');
+    expect(screen.getByRole('tab', { name: /Clinic profile/ })).toHaveFocus();
+    expect(await screen.findByRole('heading', { name: 'Clinic profile' })).toBeInTheDocument();
   });
 
   it('warns when nobody has confirmed the opening hours', async () => {
@@ -442,7 +887,7 @@ describe('clinic settings', () => {
       }),
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: /Opening hours/ }));
+    await userEvent.click(await screen.findByRole('tab', { name: /Opening hours/ }));
 
     /**
      * D-013's distinction, on screen: hours that exist are not the same as hours somebody
@@ -451,11 +896,15 @@ describe('clinic settings', () => {
     expect(await screen.findByText(/Nobody has confirmed/)).toBeInTheDocument();
   });
 
-  it('says there is no on/off switch for the agent', async () => {
-    renderWith(<SettingsPage />, signedIn());
-    await userEvent.click(await screen.findByRole('button', { name: /AI receptionist/ }));
+  it('has no AI receptionist section, and an old link to it opens the clinic profile (2026-12-03)', async () => {
+    renderWith(<SettingsPage />, signedIn(), ['/settings?section=agent']);
 
-    expect(await screen.findByText(/no switch that turns the agent on or off/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Clinic profile' })).toBeInTheDocument();
+    const sections = screen.getByRole('tablist', { name: 'Settings sections' });
+    expect(
+      within(sections).queryByRole('tab', { name: /AI receptionist/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Greeting')).not.toBeInTheDocument();
   });
 });
 
@@ -527,12 +976,22 @@ describe('the overview', () => {
     expect(within(bookings as HTMLElement).getByText('New')).toBeInTheDocument();
   });
 
-  it('shows no revenue figure while its formula is not agreed (D-023)', async () => {
-    const { container } = renderWith(<OverviewPage />, signedIn());
-    await screen.findByText('+50%');
+  it('defaults AI Revenue to today and changes the billed total for each period', async () => {
+    renderWith(<OverviewPage />, signedIn());
 
-    expect(screen.queryByText(/Revenue/)).not.toBeInTheDocument();
-    expect(container.textContent).not.toContain('₹');
+    const revenue = within(await screen.findByRole('region', { name: 'Revenue Impact' }));
+    expect(revenue.getByRole('button', { name: 'Today', pressed: true })).toBeInTheDocument();
+    expect(await revenue.findByText('₹500')).toBeInTheDocument();
+
+    for (const [period, amount] of [
+      ['Week', '₹1,200'],
+      ['Month', '₹3,000'],
+      ['Total', '₹9,280.50'],
+    ] as const) {
+      await userEvent.click(revenue.getByRole('button', { name: period }));
+      expect(revenue.getByRole('button', { name: period, pressed: true })).toBeInTheDocument();
+      expect(revenue.getByText(amount)).toBeInTheDocument();
+    }
   });
 
   const withAgent = (voiceAgent: { state: string; missing: string[] }) =>
@@ -572,7 +1031,7 @@ describe('the overview', () => {
     expect(screen.queryByText('Live')).not.toBeInTheDocument();
   });
 
-  it('reports today only, with nothing to choose and no duplicate buttons (2026-11-27)', async () => {
+  it('keeps the other dashboard figures on today when changing the revenue period', async () => {
     const stub = signedIn();
     renderWith(<OverviewPage />, stub);
 
@@ -583,6 +1042,11 @@ describe('the overview', () => {
         ),
       ).toBe(true);
     });
+    await userEvent.click(
+      within(screen.getByRole('region', { name: 'Revenue Impact' })).getByRole('button', {
+        name: 'Week',
+      }),
+    );
     expect(
       stub.calls.requests.some((request) =>
         /analytics\/overview.*range=(?!today)/.test(request.path),

@@ -1,4 +1,10 @@
-import { clinicDayOf, formatMinuteOfDay, zonedParts, type ClinicDay } from '@clinicai/shared';
+import {
+  addDays,
+  clinicDayOf,
+  formatMinuteOfDay,
+  zonedParts,
+  type ClinicDay,
+} from '@clinicai/shared';
 
 /**
  * Every date and time on every screen, rendered in the CLINIC's time zone.
@@ -159,3 +165,93 @@ export const formatLongDate = (instant: string, timeZone: string): string => {
 
   return `${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}`;
 };
+
+/*
+ * ─── THE DATE PICKER'S CALENDAR (2026-12-03) ──────────────────────────────────
+ *
+ * The calendar arithmetic behind the date picker, on `yyyy-MM-dd` strings only.
+ *
+ * NO INSTANTS AND NO ZONE. A picked day is a day on the clinic's calendar, and every value in
+ * and out of the picker is the same string the native date input produced, so nothing here
+ * turns a day into a moment. `Date.UTC` is used only as a calendar, which is why every
+ * formatter below is pinned to UTC: in any other zone a day near midnight would print as its
+ * neighbour.
+ */
+
+export type MonthOf = { readonly year: number; readonly month: number };
+
+const pad = (value: number, width = 2): string => String(value).padStart(width, '0');
+
+export const isDay = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+export const toDay = (year: number, month: number, day: number): ClinicDay =>
+  `${pad(year, 4)}-${pad(month)}-${pad(day)}`;
+
+export const monthOf = (day: ClinicDay): MonthOf => ({
+  year: Number(day.slice(0, 4)),
+  month: Number(day.slice(5, 7)),
+});
+
+const utc = (day: ClinicDay): number => {
+  const { year, month } = monthOf(day);
+  return Date.UTC(year, month - 1, Number(day.slice(8, 10)));
+};
+
+export const daysInMonth = (year: number, month: number): number =>
+  new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+/** The same day of the month `count` months on, pulled back to the month's last day. */
+export const addMonths = (day: ClinicDay, count: number): ClinicDay => {
+  const { year, month } = monthOf(day);
+  const index = year * 12 + (month - 1) + count;
+  const nextYear = Math.floor(index / 12);
+  const nextMonth = (index % 12) + 1;
+  return toDay(
+    nextYear,
+    nextMonth,
+    Math.min(Number(day.slice(8, 10)), daysInMonth(nextYear, nextMonth)),
+  );
+};
+
+/** 0 for Monday through 6 for Sunday: the week here starts on Monday. */
+export const weekdayIndex = (day: ClinicDay): number => (new Date(utc(day)).getUTCDay() + 6) % 7;
+
+/** Six full weeks, Monday first, covering the month: the grid never changes height. */
+export const monthGrid = ({ year, month }: MonthOf): readonly ClinicDay[] => {
+  const first = toDay(year, month, 1);
+  const start = addDays(first, -weekdayIndex(first));
+  return Array.from({ length: 42 }, (_, index) => addDays(start, index));
+};
+
+/** Keeps a day inside the optional bounds. `yyyy-MM-dd` strings compare in calendar order. */
+export const clampDay = (day: ClinicDay, min?: ClinicDay, max?: ClinicDay): ClinicDay => {
+  if (min !== undefined && day < min) {
+    return min;
+  }
+  if (max !== undefined && day > max) {
+    return max;
+  }
+  return day;
+};
+
+const formatter = (options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options });
+
+const longDay = formatter({ day: 'numeric', month: 'long', year: 'numeric' });
+const shortDay = formatter({ day: 'numeric', month: 'short', year: 'numeric' });
+const monthYear = formatter({ month: 'long', year: 'numeric' });
+const monthName = formatter({ month: 'long' });
+
+/** `3 December 2026`, each day's accessible name. */
+export const formatLongDay = (day: ClinicDay): string => longDay.format(utc(day));
+
+/** `3 Dec 2026`, what the field shows. */
+export const formatShortDay = (day: ClinicDay): string => shortDay.format(utc(day));
+
+/** `December 2026`. */
+export const formatMonthYear = ({ year, month }: MonthOf): string =>
+  monthYear.format(Date.UTC(year, month - 1, 1));
+
+/** `December`. */
+export const formatMonthName = (month: number): string =>
+  monthName.format(Date.UTC(2000, month - 1, 1));

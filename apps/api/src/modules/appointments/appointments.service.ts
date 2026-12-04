@@ -409,6 +409,29 @@ const getWithin = async (
   return withCall ?? view;
 };
 
+/** Checks the doctor and service before offering a slot or placing a booking. */
+const loadBookingInputs = async (
+  db: TenantDb,
+  organisationId: string,
+  { doctorId, serviceId }: { readonly doctorId: string; readonly serviceId: string },
+) => {
+  const inputs = await repository.slotInputs(db, organisationId, doctorId, serviceId);
+  const { doctor, service } = inputs;
+  if (service === null) {
+    throw new NotFoundError(`service ${serviceId} not reachable`, 'That service was not found.');
+  }
+  if (doctor === null) {
+    throw new NotFoundError(`doctor ${doctorId} not reachable`, 'That doctor was not found.');
+  }
+  if (!doctor.offersService) {
+    throw new SlotUnavailableError(
+      `doctor ${doctorId} does not offer service ${serviceId}`,
+      'This doctor does not offer that service. Choose another doctor or service.',
+    );
+  }
+  return { ...inputs, doctor, service };
+};
+
 /**
  * Checks a proposed time against the engine, and says why not when it is refused.
  *
@@ -430,17 +453,7 @@ const assertSlotIsOfferable = async (
   readonly timeZone: string;
   readonly priceMinor: number | null;
 }> => {
-  const inputs = await repository.slotInputs(db, organisationId, input.doctorId, input.serviceId);
-
-  if (inputs.service === null) {
-    throw new NotFoundError(
-      `service ${input.serviceId} not reachable`,
-      'That service was not found.',
-    );
-  }
-  if (inputs.doctor === null) {
-    throw new NotFoundError(`doctor ${input.doctorId} not reachable`, 'That doctor was not found.');
-  }
+  const inputs = await loadBookingInputs(db, organisationId, input);
 
   const timeZone = inputs.organisation.timezone;
   const day = clinicDayOf(input.startAt, timeZone);
@@ -517,17 +530,7 @@ const placeByDesk = async (
     readonly now: Date;
   },
 ): Promise<{ readonly endAt: Date; readonly priceMinor: number | null }> => {
-  const inputs = await repository.slotInputs(db, organisationId, input.doctorId, input.serviceId);
-
-  if (inputs.service === null) {
-    throw new NotFoundError(
-      `service ${input.serviceId} not reachable`,
-      'That service was not found.',
-    );
-  }
-  if (inputs.doctor === null) {
-    throw new NotFoundError(`doctor ${input.doctorId} not reachable`, 'That doctor was not found.');
-  }
+  const inputs = await loadBookingInputs(db, organisationId, input);
 
   const latest = input.now.getTime() + MAXIMUM_ADVANCE_DAYS_CEILING * 24 * 60 * 60_000;
 
@@ -1069,17 +1072,7 @@ const availabilityWithin = async (
   // Reading availability is reading the appointment book, which is the appointments cell.
   requirePermission('appointments', 'read', principal);
 
-  const inputs = await repository.slotInputs(db, organisationId, query.doctorId, query.serviceId);
-
-  if (inputs.service === null) {
-    throw new NotFoundError(
-      `service ${query.serviceId} not reachable`,
-      'That service was not found.',
-    );
-  }
-  if (inputs.doctor === null) {
-    throw new NotFoundError(`doctor ${query.doctorId} not reachable`, 'That doctor was not found.');
-  }
+  const inputs = await loadBookingInputs(db, organisationId, query);
 
   const timeZone = inputs.organisation.timezone;
   const dayStart = startOfClinicDay(query.date, timeZone);

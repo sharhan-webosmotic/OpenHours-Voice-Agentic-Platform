@@ -9,6 +9,7 @@ import { TextAreaField } from '../../components/ui/Input';
 import { DateInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { clinicDay, clinicToday, formatDateTime, formatTime } from '../../lib/clinicTime';
 import { useAvailabilityQuery, useRescheduleMutation } from './api';
 
@@ -47,6 +48,7 @@ export const RescheduleForm = ({
   const [startAt, setStartAt] = useState('');
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  const toast = useToast();
 
   useEffect(() => {
     // A new day means the chosen time no longer exists.
@@ -83,10 +85,11 @@ export const RescheduleForm = ({
         input: { startAt, reason: reason.trim() === '' ? null : reason.trim() },
       }).unwrap();
 
+      toast.success('Appointment rescheduled');
       onMoved?.(result.appointmentId);
       onClose();
     } catch (error) {
-      setProblem(errorMessage(error, 'The appointment was not moved.'));
+      toast.error(errorMessage(error, 'The appointment was not moved.'));
       refreshTimes();
     }
   };
@@ -138,7 +141,9 @@ export const RescheduleForm = ({
             <DateInput
               label="New date"
               value={date}
+              today={clinicToday(timeZone)}
               min={clinicToday(timeZone)}
+              clearable={false}
               onChange={setDate}
             />
 

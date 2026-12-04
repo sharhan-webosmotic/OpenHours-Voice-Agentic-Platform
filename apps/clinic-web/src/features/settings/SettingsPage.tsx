@@ -1,14 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { Bot, Building2, CalendarClock, Clock, Stethoscope } from 'lucide-react';
 import {
-  AGENT_TONES,
   MAX_PER_SLOT_SUPPORTED,
-  agentProfileSchema,
   bookingPolicySchema,
   clinicHoursSchema,
-  clinicProfileSchema,
-  type AgentProfileInput,
+  updateClinicProfileSchema,
   type BookingPolicyInput,
   type ClinicProfileInput,
 } from '@clinicai/shared';
@@ -16,23 +12,22 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Field } from '../../components/ui/Field';
-import { SelectField, TextAreaField } from '../../components/ui/Input';
 import { Spinner } from '../../components/ui/Spinner';
-import { cn } from '../../components/ui/cn';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import {
   useClinic,
   useReplaceHoursMutation,
-  useUpdateAgentProfileMutation,
   useUpdateBookingPolicyMutation,
   useUpdateProfileMutation,
 } from '../clinic/api';
 import { DoctorAvailability } from './DoctorAvailability';
+import { SECTIONS, SettingsTabs, isSection, panelId, tabId, type SectionId } from './SettingsTabs';
 import { WeeklyHoursEditor, type WeekHours } from './WeeklyHoursEditor';
 
 /**
- * Clinic settings: a section index on the left and ONE section on the right at a time, held
+ * Clinic settings: a tab bar across the top and ONE section below it at a time, held
  * in the URL (`?section=hours`) so a link or a reload lands on the same panel. Each section is
  * a card with its heading, a sentence under it, its fields, and its own save.
  *
@@ -42,17 +37,17 @@ import { WeeklyHoursEditor, type WeekHours } from './WeeklyHoursEditor';
  *    The API replaces sections one at a time, so a single button would fire four requests and
  *    then have to explain a partial failure: profile saved, booking policy refused, two
  *    unknown. A per-section button says exactly what was saved.
- * 2. THE CLINIC NAME AND PUBLIC NUMBER ARE READ-ONLY HERE. They live on the organisation,
- *    which the matrix lets a clinic owner READ and not write; a platform administrator
- *    changes them in the admin console. Showing them as editable and having the server refuse
- *    the save would be the product offering a door that is locked.
+ * 2. THE CLINIC NAME AND MOBILE NUMBER SAVE WITH THE PROFILE. The number is both the
+ *    profile contact number and the public clinic line.
  * 3. OPENING HOURS ARE EDITED HERE, a day at a time, and nowhere else. The prototype has an
  *    editor on two screens; two editors for one record is two things to keep in step, so the
  *    one on Doctors and Staff now points here.
- * 4. THERE IS NO ON/OFF SWITCH FOR THE AI RECEPTIONIST. The capture has a green toggle and a
- *    line admitting it is simulated. Nothing in the platform turns an agent on or off: a
- *    clinic's calls reach the agent because a number is mapped to it, and that mapping is
- *    changed in the admin console. A switch that did nothing would be worse than no switch.
+ * 4. THERE IS NO AI RECEPTIONIST SECTION. The capture has one, with a green toggle that admits
+ *    it is simulated. The toggle never existed here: nothing in the platform turns an agent on
+ *    or off, because a clinic's calls reach the agent through a number mapped to it in the
+ *    admin console. The rest of the section (greeting, tone, escalations) was removed at the
+ *    client's request on 2026-12-03, so what a caller hears is set by a platform administrator
+ *    in the admin console, beside the number mapping, and nowhere else.
  */
 
 const SectionCard = ({
@@ -66,12 +61,12 @@ const SectionCard = ({
   readonly children: ReactNode;
   readonly footer?: ReactNode | undefined;
 }) => {
-  // The section's own icon, the one beside it in the list, so the two read as the same thing.
+  // The section's own icon, the one on its tab, so the two read as the same thing.
   const Icon = SECTIONS.find((section) => section.label === title)?.Icon;
 
   return (
     <Card padded={false} className="flex flex-col">
-      <div className="flex items-start gap-4 border-border-chrome border-b px-6 py-5">
+      <div className="flex items-start gap-4 border-border-chrome border-b px-6 py-4">
         {Icon !== undefined && (
           <span
             aria-hidden="true"
@@ -86,7 +81,7 @@ const SectionCard = ({
         </div>
       </div>
 
-      <div className="flex flex-col gap-6 px-6 py-6">{children}</div>
+      <div className="flex flex-col gap-6 px-6 py-5">{children}</div>
 
       {footer !== undefined && (
         <div className="flex items-center justify-end gap-3 border-border-chrome border-t px-6 py-4">
@@ -109,32 +104,9 @@ const FieldGroup = ({
     <legend className="mb-3 p-0 font-semibold text-muted text-xs uppercase tracking-[0.6px]">
       {title}
     </legend>
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">{children}</div>
   </fieldset>
 );
-
-const SECTIONS = [
-  { id: 'profile', label: 'Clinic profile', hint: 'Name, contact and address', Icon: Building2 },
-  { id: 'hours', label: 'Opening hours', hint: 'When patients can book', Icon: Clock },
-  {
-    id: 'doctors',
-    label: 'Doctor availability',
-    hint: "Each doctor's working week",
-    Icon: Stethoscope,
-  },
-  {
-    id: 'booking',
-    label: 'Booking preferences',
-    hint: 'Notice, grid and limits',
-    Icon: CalendarClock,
-  },
-  { id: 'agent', label: 'AI receptionist', hint: 'What callers hear', Icon: Bot },
-] as const;
-
-type SectionId = (typeof SECTIONS)[number]['id'];
-
-const isSection = (value: string | null): value is SectionId =>
-  SECTIONS.some((section) => section.id === value);
 
 const toWeekInput = (week: WeekHours) => ({
   days: week.map((day) => ({ weekday: day.weekday, segments: [...day.segments] })),
@@ -146,16 +118,15 @@ export const SettingsPage = () => {
 
   const [updateProfile, savingProfile] = useUpdateProfileMutation();
   const [updateBookingPolicy, savingPolicy] = useUpdateBookingPolicyMutation();
-  const [updateAgentProfile, savingAgent] = useUpdateAgentProfileMutation();
   const [replaceHours, savingHours] = useReplaceHoursMutation();
   const [params, setParams] = useSearchParams();
   const requested = params.get('section');
   const section: SectionId = isSection(requested) ? requested : 'profile';
 
   const [profile, setProfile] = useState<ClinicProfileInput | undefined>(undefined);
+  const [clinicName, setClinicName] = useState<string | undefined>(undefined);
   const [policy, setPolicy] = useState<BookingPolicyInput | undefined>(undefined);
-  const [agent, setAgent] = useState<AgentProfileInput | undefined>(undefined);
-  const [saved, setSaved] = useState<string | undefined>(undefined);
+  const toast = useToast();
   const [problem, setProblem] = useState<string | undefined>(undefined);
 
   /**
@@ -169,11 +140,11 @@ export const SettingsPage = () => {
       return;
     }
 
-    setProfile(
-      clinic.profile ?? {
+    setClinicName(undefined);
+    setProfile({
+      ...(clinic.profile ?? {
         legalName: null,
         contactEmail: null,
-        contactPhone: null,
         website: null,
         addressLine1: null,
         addressLine2: null,
@@ -182,8 +153,9 @@ export const SettingsPage = () => {
         postalCode: null,
         country: null,
         mapUrl: null,
-      },
-    );
+      }),
+      contactPhone: clinic.organisation.clinicPhone ?? clinic.profile?.contactPhone ?? null,
+    });
     setPolicy(
       clinic.bookingPolicy ?? {
         slotGranularityMinutes: null,
@@ -195,25 +167,6 @@ export const SettingsPage = () => {
         maxPerSlot: null,
         noShowPolicy: null,
       },
-    );
-    setAgent(
-      clinic.agentProfile === null
-        ? {
-            greeting: null,
-            languages: [],
-            tone: null,
-            fullyBookedResponse: null,
-            escalationRules: null,
-            neverPromise: [],
-          }
-        : {
-            greeting: clinic.agentProfile.greeting,
-            languages: [...clinic.agentProfile.languages],
-            tone: clinic.agentProfile.tone as AgentProfileInput['tone'],
-            fullyBookedResponse: clinic.agentProfile.fullyBookedResponse,
-            escalationRules: clinic.agentProfile.escalationRules,
-            neverPromise: [...clinic.agentProfile.neverPromise],
-          },
     );
   }, [clinic]);
 
@@ -237,23 +190,22 @@ export const SettingsPage = () => {
     );
   }
 
-  if (
-    clinic === undefined ||
-    profile === undefined ||
-    policy === undefined ||
-    agent === undefined
-  ) {
+  if (clinic === undefined || profile === undefined || policy === undefined) {
     return <Spinner />;
   }
 
   const organisationId = clinic.organisation.id;
+  const editedName = clinicName?.trim();
+  const profileInput = {
+    ...profile,
+    ...(editedName === clinic.organisation.name ? {} : { name: editedName }),
+  };
 
   const save = async (
     section: string,
     run: () => Promise<unknown>,
     parse: () => { readonly ok: true } | { readonly ok: false; readonly message: string },
   ): Promise<void> => {
-    setSaved(undefined);
     setProblem(undefined);
 
     const checked = parse();
@@ -265,60 +217,29 @@ export const SettingsPage = () => {
 
     try {
       await run();
-      setSaved(section);
+      toast.success(`${section} saved`);
     } catch (caught) {
-      setProblem(errorMessage(caught, 'The section was not saved.'));
+      toast.error(errorMessage(caught, 'The section was not saved.'));
     }
   };
 
   return (
-    <div className="grid max-w-[1200px] grid-cols-1 items-start gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <Card padded={false} className="p-2 lg:sticky lg:top-[92px]">
-        <nav aria-label="Settings sections" className="flex flex-col gap-1">
-          {SECTIONS.map(({ id, label, hint, Icon }) => {
-            const current = id === section;
+    <div className="flex flex-col gap-4">
+      <SettingsTabs
+        current={section}
+        onSelect={(id) => {
+          setProblem(undefined);
+          setParams({ section: id }, { replace: true });
+        }}
+      />
 
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-current={current ? 'page' : undefined}
-                onClick={() => {
-                  setSaved(undefined);
-                  setProblem(undefined);
-                  setParams({ section: id }, { replace: true });
-                }}
-                className={cn(
-                  'flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors',
-                  current ? 'bg-surface-muted' : 'hover:bg-surface-muted',
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'grid size-9 shrink-0 place-items-center rounded-[10px] transition-colors',
-                    current ? 'bg-ink text-inverse shadow-control' : 'bg-surface-muted text-muted',
-                  )}
-                >
-                  <Icon size={16} />
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span
-                    className={cn('font-semibold text-sm', current ? 'text-default' : 'text-muted')}
-                  >
-                    {label}
-                  </span>
-                  <span className="truncate text-muted text-xs">{hint}</span>
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-      </Card>
-
-      <div className="flex min-w-0 flex-col gap-4">
+      <div
+        role="tabpanel"
+        id={panelId(section)}
+        aria-labelledby={tabId(section)}
+        className="flex min-w-0 flex-col gap-4"
+      >
         {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
-        {saved !== undefined && <Alert kind="success">{saved} saved.</Alert>}
 
         {section === 'profile' && (
           <SectionCard
@@ -331,9 +252,18 @@ export const SettingsPage = () => {
                   onClick={() => {
                     void save(
                       'Clinic profile',
-                      () => updateProfile({ organisationId, input: profile }).unwrap(),
+                      () => updateProfile({ organisationId, input: profileInput }).unwrap(),
                       () => {
-                        const parsed = clinicProfileSchema.safeParse(profile);
+                        if (
+                          clinic.organisation.clinicPhone !== null &&
+                          !profile.contactPhone?.trim()
+                        ) {
+                          return { ok: false, message: 'Enter a mobile number for the clinic.' };
+                        }
+                        if (editedName === '') {
+                          return { ok: false, message: 'Enter a clinic name.' };
+                        }
+                        const parsed = updateClinicProfileSchema.safeParse(profileInput);
                         return parsed.success
                           ? { ok: true }
                           : {
@@ -354,17 +284,22 @@ export const SettingsPage = () => {
             <FieldGroup title="Identity">
               <Field
                 label="Clinic name"
-                hint="Changed by a platform administrator, not here."
-                value={clinic.organisation.name}
-                readOnly
-                disabled
+                value={clinicName ?? clinic.organisation.name}
+                disabled={!canWrite || savingProfile.isLoading}
+                maxLength={200}
+                onChange={(event) => {
+                  setClinicName(event.target.value);
+                }}
               />
               <Field
-                label="Public phone number"
-                hint="The number patients call. Also changed in the admin console."
-                value={clinic.organisation.clinicPhone ?? 'Not recorded'}
-                readOnly
-                disabled
+                label="Mobile number"
+                type="tel"
+                hint="The clinic number shared with patients."
+                value={profile.contactPhone ?? ''}
+                disabled={!canWrite || savingProfile.isLoading}
+                onChange={(event) => {
+                  setProfile({ ...profile, contactPhone: event.target.value });
+                }}
               />
               <Field
                 label="Legal name"
@@ -384,14 +319,6 @@ export const SettingsPage = () => {
                 disabled={!canWrite}
                 onChange={(event) => {
                   setProfile({ ...profile, contactEmail: event.target.value });
-                }}
-              />
-              <Field
-                label="Contact phone"
-                value={profile.contactPhone ?? ''}
-                disabled={!canWrite}
-                onChange={(event) => {
-                  setProfile({ ...profile, contactPhone: event.target.value });
                 }}
               />
               <Field
@@ -465,6 +392,7 @@ export const SettingsPage = () => {
               canWrite={canWrite}
               saving={savingHours.isLoading}
               noun="The clinic"
+              savedMessage="Opening hours saved"
               onSave={async (week) => {
                 const parsed = clinicHoursSchema.safeParse(toWeekInput(week));
                 if (!parsed.success) {
@@ -484,9 +412,13 @@ export const SettingsPage = () => {
         {section === 'doctors' && (
           <SectionCard
             title="Doctor availability"
-            description="Each doctor's working week and breaks. Patients are offered a doctor's times only inside these hours and the clinic's opening hours."
+            description="Add doctors and manage their working hours, breaks and bookable services."
           >
-            <DoctorAvailability organisationId={organisationId} doctors={clinic.doctors} />
+            <DoctorAvailability
+              organisationId={organisationId}
+              doctors={clinic.doctors}
+              services={clinic.services}
+            />
           </SectionCard>
         )}
 
@@ -530,7 +462,7 @@ export const SettingsPage = () => {
               ) : undefined
             }
           >
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               <Field
                 label="Slot grid, in minutes"
                 hint="Times are offered on this grid: 15 gives 09:00, 09:15, 09:30."
@@ -610,96 +542,6 @@ export const SettingsPage = () => {
                 }}
               />
             </div>
-          </SectionCard>
-        )}
-
-        {section === 'agent' && (
-          <SectionCard
-            title="AI receptionist"
-            description="What the agent says and how it says it. This is the text a patient hears, so it is written here rather than in a prompt file."
-            footer={
-              canWrite ? (
-                <Button
-                  loading={savingAgent.isLoading}
-                  onClick={() => {
-                    void save(
-                      'AI receptionist',
-                      () => updateAgentProfile({ organisationId, input: agent }).unwrap(),
-                      () => {
-                        const parsed = agentProfileSchema.safeParse(agent);
-                        return parsed.success
-                          ? { ok: true }
-                          : {
-                              ok: false,
-                              message: parsed.error.issues
-                                .map((issue) => `${issue.path.join('.')} ${issue.message}`)
-                                .join(' '),
-                            };
-                      },
-                    );
-                  }}
-                >
-                  Save AI receptionist
-                </Button>
-              ) : undefined
-            }
-          >
-            <Alert kind="info">
-              There is no switch that turns the agent on or off. A clinic&apos;s calls reach the
-              agent because its number is mapped to one, and that mapping is managed in the admin
-              console.
-            </Alert>
-
-            <TextAreaField
-              label="Greeting"
-              hint="The first thing a caller hears."
-              rows={2}
-              value={agent.greeting ?? ''}
-              disabled={!canWrite}
-              onChange={(event) => {
-                setAgent({ ...agent, greeting: event.target.value });
-              }}
-            />
-
-            <SelectField
-              label="Tone"
-              value={agent.tone ?? ''}
-              disabled={!canWrite}
-              options={[
-                { value: '', label: 'Not set' },
-                ...AGENT_TONES.map((tone) => ({
-                  value: tone,
-                  label: tone.charAt(0) + tone.slice(1).toLowerCase(),
-                })),
-              ]}
-              onChange={(next) => {
-                setAgent({
-                  ...agent,
-                  tone: next === '' ? null : (next as AgentProfileInput['tone']),
-                });
-              }}
-            />
-
-            <TextAreaField
-              label="What to say when fully booked"
-              rows={2}
-              value={agent.fullyBookedResponse ?? ''}
-              disabled={!canWrite}
-              onChange={(event) => {
-                setAgent({ ...agent, fullyBookedResponse: event.target.value });
-              }}
-            />
-
-            <TextAreaField
-              label="When to put a caller through to a person"
-              hint="The agent never diagnoses, prescribes or decides anything clinical. This is where a clinic adds its own escalations on top of that."
-              rows={2}
-              value={agent.escalationRules ?? ''}
-              disabled={!canWrite}
-              onChange={(event) => {
-                setAgent({ ...agent, escalationRules: event.target.value });
-              }}
-            />
           </SectionCard>
         )}
       </div>

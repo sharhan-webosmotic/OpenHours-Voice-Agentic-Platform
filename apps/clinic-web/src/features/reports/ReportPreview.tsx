@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import type { ReportDocument } from '@clinicai/api-client';
 import { groupReportSummary } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Badge, type BadgeKind } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
+import { AppointmentOverlay } from '../patients/profile';
 import { ReportKpis } from './ReportKpis';
 import { REPORT_PAGE_SIZES, ReportPager, type ReportPageSize } from './ReportPager';
 
@@ -20,7 +22,15 @@ import { REPORT_PAGE_SIZES, ReportPager, type ReportPageSize } from './ReportPag
  * The rows are shown a page at a time, because a report can hold thousands. The page is the
  * screen's alone: the PDF prints every row, and a new report starts again at page one, as the
  * page that shows it is keyed on the report.
+ *
+ * An appointments report's last column opens each row's appointment in the same sheet the
+ * patient timeline uses, over the report, so closing it leaves the period, the page and the
+ * scroll where they were. It opens by the row's id; the PDF links the same cell to the same
+ * appointment in the dashboard.
  */
+
+/** The column whose cell opens the row's appointment (the API's `OPEN_COLUMN`). */
+const OPEN_COLUMN = 'open';
 
 /**
  * The columns whose value is a tag, shown as a badge in the colour the rest of the dashboard
@@ -36,9 +46,41 @@ const Cell = ({ column, value }: { readonly column: string; readonly value: stri
   return kind === undefined ? <>{value}</> : <Badge kind={kind}>{value}</Badge>;
 };
 
-export const ReportPreview = ({ report }: { readonly report: ReportDocument }) => {
+/**
+ * Opens one row's appointment. Named by the appointment's day and time, never the patient,
+ * so a screen reader's list of buttons tells the rows apart without reading names out. 40px
+ * tall below md, as every touch target there is, where the table becomes cards.
+ */
+const OpenButton = ({
+  label,
+  name,
+  onOpen,
+}: {
+  readonly label: string;
+  readonly name: string;
+  readonly onOpen: () => void;
+}) => (
+  <button
+    type="button"
+    aria-label={name}
+    onClick={onOpen}
+    className="-my-1 inline-flex h-7 items-center gap-0.5 rounded-full px-2 font-semibold text-accent text-xs transition-colors hover:bg-accent-surface max-md:-mx-2 max-md:h-10"
+  >
+    {label}
+    <ChevronRight size={14} aria-hidden="true" />
+  </button>
+);
+
+export const ReportPreview = ({
+  report,
+  timeZone,
+}: {
+  readonly report: ReportDocument;
+  readonly timeZone: string;
+}) => {
   const [pageSize, setPageSize] = useState<ReportPageSize>(REPORT_PAGE_SIZES[0]);
   const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState<string | undefined>(undefined);
   const tableRef = useRef<HTMLDivElement>(null);
   const rows = report.rows.slice((page - 1) * pageSize, page * pageSize);
   const paged = report.rows.length > REPORT_PAGE_SIZES[0];
@@ -99,26 +141,39 @@ export const ReportPreview = ({ report }: { readonly report: ReportDocument }) =
               </tr>
             </thead>
             <tbody className="max-md:block">
-              {rows.map((row, index) => (
-                <tr
-                  // Rows have no id of their own in a report; the order is the report's.
-                  key={(page - 1) * pageSize + index}
-                  className={cn(
-                    'border-border-chrome/70 border-b last:border-b-0 max-md:block max-md:px-4 max-md:py-3',
-                    index % 2 === 1 && 'bg-surface-muted/60',
-                  )}
-                >
-                  {report.columns.map((column) => (
-                    <td
-                      key={column.key}
-                      data-label={column.label}
-                      className="px-3 py-2 align-top text-default max-md:flex max-md:gap-3 max-md:px-0 max-md:py-1 max-md:before:w-28 max-md:before:shrink-0 max-md:before:text-subtle max-md:before:content-[attr(data-label)]"
-                    >
-                      <Cell column={column.key} value={row[column.key] ?? ''} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {rows.map((row, index) => {
+                const rowId = report.rowIds?.[(page - 1) * pageSize + index];
+                return (
+                  <tr
+                    // Rows have no id of their own in a report; the order is the report's.
+                    key={(page - 1) * pageSize + index}
+                    className={cn(
+                      'border-border-chrome/70 border-b last:border-b-0 max-md:block max-md:px-4 max-md:py-3',
+                      index % 2 === 1 && 'bg-surface-muted/60',
+                    )}
+                  >
+                    {report.columns.map((column) => (
+                      <td
+                        key={column.key}
+                        data-label={column.label}
+                        className="px-3 py-2 align-top text-default max-md:flex max-md:gap-3 max-md:px-0 max-md:py-1 max-md:before:w-28 max-md:before:shrink-0 max-md:before:text-subtle max-md:before:content-[attr(data-label)]"
+                      >
+                        {column.key === OPEN_COLUMN && rowId !== undefined ? (
+                          <OpenButton
+                            label={row[column.key] ?? ''}
+                            name={`View appointment, ${row.date ?? ''} ${row.time ?? ''}`.trim()}
+                            onOpen={() => {
+                              setOpenId(rowId);
+                            }}
+                          />
+                        ) : (
+                          <Cell column={column.key} value={row[column.key] ?? ''} />
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -133,6 +188,16 @@ export const ReportPreview = ({ report }: { readonly report: ReportDocument }) =
           onPageSize={(size) => {
             setPageSize(size);
             goTo(1);
+          }}
+        />
+      )}
+
+      {openId !== undefined && (
+        <AppointmentOverlay
+          appointmentId={openId}
+          timeZone={timeZone}
+          onClose={() => {
+            setOpenId(undefined);
           }}
         />
       )}

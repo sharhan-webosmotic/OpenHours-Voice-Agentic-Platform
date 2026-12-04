@@ -7,10 +7,11 @@ import {
 } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Field } from '../../components/ui/Field';
+import { DateField } from '../../components/ui/DatePicker';
 import { Overlay } from '../../components/ui/Overlay';
 import { TextAreaField } from '../../components/ui/Input';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { useCan } from '../../lib/useCan';
 import { useClinic } from '../clinic/api';
 import { useCompleteVisitMutation, useUploadPrescriptionMutation } from './api';
@@ -84,6 +85,7 @@ export const VisitForm = ({
   const [fileError, setFileError] = useState<string | undefined>(undefined);
   const [dueError, setDueError] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  const toast = useToast();
   const [billError, setBillError] = useState<string | undefined>(undefined);
 
   const busy = uploading.isLoading || completing.isLoading;
@@ -124,11 +126,14 @@ export const VisitForm = ({
         },
       }).unwrap();
 
+      toast.success(
+        result.followUpAppointment === null ? 'Visit closed' : 'Visit closed and follow-up booked',
+      );
       onDone(
         dueOn === '' ? undefined : { day: dueOn, booked: result.followUpAppointment !== null },
       );
     } catch (error) {
-      setProblem(errorMessage(error, 'The visit was not recorded. Try again.'));
+      toast.error(errorMessage(error, 'The visit was not recorded. Try again.'));
     }
   };
 
@@ -171,16 +176,16 @@ export const VisitForm = ({
         />
 
         <div className="sm:max-w-[260px]">
-          <Field
+          <DateField
             label="Follow-up date"
             hint="Optional. Saving books the first free time that day, with the same doctor."
-            type="date"
+            today={today}
             min={today}
             value={dueOn}
             disabled={busy}
             error={dueError}
-            onChange={(event) => {
-              setDueOn(event.target.value);
+            onChange={(next) => {
+              setDueOn(next);
               setDueError(undefined);
             }}
           />

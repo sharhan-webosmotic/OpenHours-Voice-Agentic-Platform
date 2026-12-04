@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
-import { renderWith, stubClient, user, type StubRoutes } from '../../test-support/harness';
+import { renderWith, stubClient, toasts, user, type StubRoutes } from '../../test-support/harness';
 import { baseRoutes, PATIENT_ID, REPORT_ID } from '../../test-support/fixtures';
 import { PatientsPage } from './PatientsPage';
 import { PatientProfilePage } from './PatientProfilePage';
@@ -99,6 +99,9 @@ describe('attaching previous reports to a new patient', () => {
     expect(
       await screen.findByText(/The patient was saved, but 1 of 1 reports/),
     ).toBeInTheDocument();
+    expect(
+      await toasts().findByText('The patient was saved, but some reports were not uploaded.'),
+    ).toHaveTextContent(/^Error:/);
     expect(screen.getByLabelText('Full name')).toBeDisabled();
 
     routes[`POST ${reportsPath(NEW_PATIENT_ID)}`] = { status: 201, body: { reportId: REPORT_ID } };
@@ -184,7 +187,7 @@ describe('previous reports on the profile', () => {
 
     await userEvent.upload(await screen.findByLabelText('Upload reports'), file);
 
-    expect(await screen.findByText('1 report uploaded.')).toBeInTheDocument();
+    expect(await toasts().findByText('1 report uploaded')).toHaveTextContent(/^Done:/);
     expect(sent(stub, 'POST', reportsPath(PATIENT_ID)).map((request) => request.body)).toEqual([
       file,
     ]);

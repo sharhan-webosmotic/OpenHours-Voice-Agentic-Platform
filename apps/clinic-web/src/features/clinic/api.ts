@@ -1,11 +1,11 @@
 import type { ClinicDetailView } from '@clinicai/api-client';
 import type {
-  AgentProfileInput,
   BookingPolicyInput,
   ClinicHoursInput,
-  ClinicProfileInput,
   DoctorInput,
   ServiceInput,
+  UpdateClinicProfileInput,
+  UpdateDoctorInput,
 } from '@clinicai/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../app/AuthProvider';
@@ -50,14 +50,15 @@ const clinicEndpoints = api.injectEndpoints({
 
     updateProfile: build.mutation<
       void,
-      { readonly organisationId: string; readonly input: ClinicProfileInput }
+      { readonly organisationId: string; readonly input: UpdateClinicProfileInput }
     >({
       query: ({ organisationId, input }) => ({
         path: `/api/v1/organisations/${organisationId}/profile`,
         method: 'PUT',
         body: input,
       }),
-      invalidatesTags: (_r, _e, { organisationId }) => [{ type: 'Clinic', id: organisationId }],
+      invalidatesTags: (_result, error, { organisationId }) =>
+        error === undefined ? [{ type: 'Clinic', id: organisationId }] : [],
     }),
 
     replaceHours: build.mutation<
@@ -94,18 +95,6 @@ const clinicEndpoints = api.injectEndpoints({
         { type: 'Clinic', id: organisationId },
         { type: 'Availability', id: 'DAY' },
       ],
-    }),
-
-    updateAgentProfile: build.mutation<
-      void,
-      { readonly organisationId: string; readonly input: AgentProfileInput }
-    >({
-      query: ({ organisationId, input }) => ({
-        path: `/api/v1/organisations/${organisationId}/agent-profile`,
-        method: 'PUT',
-        body: input,
-      }),
-      invalidatesTags: (_r, _e, { organisationId }) => [{ type: 'Clinic', id: organisationId }],
     }),
 
     createService: build.mutation<
@@ -152,7 +141,8 @@ const clinicEndpoints = api.injectEndpoints({
         method: 'POST',
         body: input,
       }),
-      invalidatesTags: (_r, _e, { organisationId }) => [{ type: 'Clinic', id: organisationId }],
+      invalidatesTags: (_r, error, { organisationId }) =>
+        error === undefined ? [{ type: 'Clinic', id: organisationId }] : [],
     }),
 
     updateDoctor: build.mutation<
@@ -160,7 +150,7 @@ const clinicEndpoints = api.injectEndpoints({
       {
         readonly organisationId: string;
         readonly doctorId: string;
-        readonly input: Partial<DoctorInput>;
+        readonly input: UpdateDoctorInput;
       }
     >({
       query: ({ organisationId, doctorId, input }) => ({
@@ -214,7 +204,6 @@ export const {
   useUpdateProfileMutation,
   useReplaceHoursMutation,
   useUpdateBookingPolicyMutation,
-  useUpdateAgentProfileMutation,
   useCreateServiceMutation,
   useUpdateServiceMutation,
   useCreateDoctorMutation,

@@ -168,9 +168,6 @@ const seedClinicDomain = async (
       continue;
     }
     await tx.service.create({ data: { ...service, organisationId } });
-    await tx.doctorService.create({
-      data: { id: uuidV7(), organisationId, doctorId: ID.doctor, serviceId: service.id },
-    });
     out(`created service: ${service.name}`);
   }
 

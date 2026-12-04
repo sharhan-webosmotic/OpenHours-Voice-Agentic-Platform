@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import {
   Bot,
@@ -15,6 +15,7 @@ import {
 import type { OverviewRange, OverviewResult } from '@clinicai/api-client';
 import type { VoiceAgentStatus } from '@clinicai/shared';
 import { cn } from '../../components/ui/cn';
+import { formatMoney } from '../../lib/clinicTime';
 import { VOICE_AGENT_BADGE, voiceAgentSentence } from '../../lib/voiceAgentState';
 import { Sparkline } from './charts';
 
@@ -198,6 +199,44 @@ const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => 
   );
 };
 
+const REVENUE_PERIODS = [
+  ['today', 'Today'],
+  ['week', 'Week'],
+  ['month', 'Month'],
+  ['total', 'Total'],
+] as const;
+
+export const AiRevenueCard = ({ totals }: { readonly totals: OverviewResult['aiRevenue'] }) => {
+  const [period, setPeriod] = useState<(typeof REVENUE_PERIODS)[number][0]>('today');
+
+  return (
+    <section
+      aria-label="Revenue Impact"
+      className="flex min-w-0 flex-col justify-center gap-3 rounded-2xl border border-inverse/15 bg-inverse/[0.08] p-4"
+    >
+      <h2 className="m-0 font-semibold text-inverse/85 text-sm">Revenue Impact</h2>
+      <p className="m-0 font-bold text-2xl tabular-nums" aria-live="polite">
+        {totals === undefined ? '—' : formatMoney(totals[period])}
+      </p>
+      <div role="group" aria-label="AI Revenue period" className="flex flex-wrap gap-1">
+        {REVENUE_PERIODS.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={period === value}
+            onClick={() => {
+              setPeriod(value);
+            }}
+            className="min-h-8 rounded-full px-2.5 font-semibold text-inverse text-xs hover:bg-inverse/10 aria-pressed:bg-inverse/20 aria-pressed:hover:bg-inverse/25 max-sm:min-h-10"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+};
+
 /**
  * The hero: the brand gradient, the greeting, the agent's state, and today's appointments.
  *
@@ -219,6 +258,7 @@ export const HeroCard = ({
   voiceAgent,
   today,
   now,
+  revenue,
 }: {
   readonly personName: string;
   readonly timeZone: string;
@@ -226,6 +266,7 @@ export const HeroCard = ({
   readonly voiceAgent: VoiceAgentStatus | undefined;
   readonly today: TodayCounts | undefined;
   readonly now: Date;
+  readonly revenue: ReactNode;
 }) => {
   const dateLine = new Intl.DateTimeFormat('en-GB', {
     timeZone,
@@ -234,6 +275,7 @@ export const HeroCard = ({
     month: 'long',
   }).format(now);
   const state = voiceAgent?.state;
+  const hasRevenue = revenue !== null;
 
   return (
     <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] px-6 py-5 text-inverse max-sm:px-4 shadow-accent-strong">
@@ -246,7 +288,14 @@ export const HeroCard = ({
         className="pointer-events-none absolute inset-0 bg-[image:var(--ca-texture-dots)] bg-[size:var(--ca-texture-dots-size)] [mask-image:linear-gradient(90deg,transparent_10%,black_70%)]"
       />
 
-      <div className="relative grid grid-cols-1 items-center gap-5 @2xl:grid-cols-[minmax(0,1fr)_auto]">
+      <div
+        className={cn(
+          'relative grid grid-cols-1 items-center gap-5',
+          hasRevenue
+            ? '@5xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
+            : '@2xl:grid-cols-[minmax(0,1fr)_auto]',
+        )}
+      >
         <div className="flex min-w-0 flex-col">
           <p className="m-0 flex items-center gap-2 font-semibold text-inverse/80 text-sm">
             <CalendarDays size={15} aria-hidden="true" />
@@ -277,51 +326,58 @@ export const HeroCard = ({
           </span>
         </div>
 
-        {/*
-         * Today's appointments: the ring on the left, what each colour means on the right, and the
-         * next patient along the foot, which is what the desk most often needs to know.
-         */}
-        <section
-          aria-label="Today's appointments"
-          className="flex w-full flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] backdrop-blur-md @2xl:w-[330px] @4xl:w-[360px]"
+        <div
+          className={cn(
+            'grid min-w-0 auto-rows-fr grid-cols-1 gap-5',
+            hasRevenue && '@2xl:grid-cols-2',
+          )}
         >
-          <div className="flex items-center gap-5 px-5 pt-4 pb-3.5 max-sm:gap-4 max-sm:px-4">
-            <TodayRing counts={today} />
-            <dl className="m-0 flex flex-1 flex-col gap-2">
-              {(
-                [
-                  ['Completed', today?.completed, 'bg-success'],
-                  ['Pending', today?.pending, 'bg-inverse'],
-                  ['Cancelled', today?.cancelled, 'bg-danger'],
-                ] as const
-              ).map(([label, value, dot]) => (
-                <div key={label} className="flex items-center justify-between gap-3">
-                  <dt className="flex items-center gap-2 text-inverse/80 text-sm">
-                    <span aria-hidden="true" className={cn('size-2 rounded-full', dot)} />
-                    {label}
-                  </dt>
-                  <dd className="m-0 font-semibold text-sm tabular-nums">{value ?? '—'}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-
-          <p className="m-0 flex items-center gap-2 border-inverse/10 border-t px-5 py-2.5 text-xs max-sm:px-4">
-            <Clock size={13} aria-hidden="true" className="shrink-0 text-inverse/60" />
-            {today === undefined ? (
-              <span className="text-inverse/70">…</span>
-            ) : today.next === null ? (
-              <span className="text-inverse/70">No more appointments today</span>
-            ) : (
-              <span className="min-w-0 truncate text-inverse/70">
-                Next · <strong className="font-semibold text-inverse">{today.next.time}</strong>
-                {today.next.name !== null && (
-                  <span className="text-inverse/85"> · {today.next.name}</span>
-                )}
-              </span>
+          {revenue}
+          <section
+            aria-label="Today's appointments"
+            className={cn(
+              'flex min-w-0 flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] backdrop-blur-md',
+              !hasRevenue && '@2xl:w-[330px] @4xl:w-[360px]',
             )}
-          </p>
-        </section>
+          >
+            <div className="flex items-center gap-5 px-5 pt-4 pb-3.5 max-sm:gap-4 max-sm:px-4">
+              <TodayRing counts={today} />
+              <dl className="m-0 flex flex-1 flex-col gap-2">
+                {(
+                  [
+                    ['Completed', today?.completed, 'bg-success'],
+                    ['Pending', today?.pending, 'bg-inverse'],
+                    ['Cancelled', today?.cancelled, 'bg-danger'],
+                  ] as const
+                ).map(([label, value, dot]) => (
+                  <div key={label} className="flex items-center justify-between gap-3">
+                    <dt className="flex items-center gap-2 text-inverse/80 text-sm">
+                      <span aria-hidden="true" className={cn('size-2 rounded-full', dot)} />
+                      {label}
+                    </dt>
+                    <dd className="m-0 font-semibold text-sm tabular-nums">{value ?? '—'}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            <p className="m-0 mt-auto flex items-center gap-2 border-inverse/10 border-t px-5 py-2.5 text-xs max-sm:px-4">
+              <Clock size={13} aria-hidden="true" className="shrink-0 text-inverse/60" />
+              {today === undefined ? (
+                <span className="text-inverse/70">…</span>
+              ) : today.next === null ? (
+                <span className="text-inverse/70">No more appointments today</span>
+              ) : (
+                <span className="min-w-0 truncate text-inverse/70">
+                  Next · <strong className="font-semibold text-inverse">{today.next.time}</strong>
+                  {today.next.name !== null && (
+                    <span className="text-inverse/85"> · {today.next.name}</span>
+                  )}
+                </span>
+              )}
+            </p>
+          </section>
+        </div>
       </div>
     </section>
   );

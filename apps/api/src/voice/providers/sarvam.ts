@@ -236,6 +236,9 @@ const role = (value: string | undefined): CallTranscriptTurn['role'] => {
   }
 };
 
+const nonBlank = (value: string | undefined): string | undefined =>
+  value === undefined || value.trim() === '' ? undefined : value;
+
 const turns = (
   raw: readonly z.infer<typeof transcriptTurnSchema>[] | undefined,
 ): readonly CallTranscriptTurn[] =>
@@ -243,12 +246,13 @@ const turns = (
     .map((turn) => ({
       role: role(turn.role),
       /**
-       * `en_text` is the English rendering and `indic_text` the original (section 3). The
-       * English one is used because every consumer of a transcript today is a staff member
-       * reading the dashboard in English, and the fallback keeps a turn that only has the
-       * Indic text rather than dropping it.
+       * `indic_text` is what was said and `en_text` its English rendering (section 3). THE
+       * ORIGINAL IS STORED (2026-12-04): a call held in Hindi reads in Hindi, as it does in
+       * Sarvam's own call log, because the English rendering is a translation and loses what
+       * the caller actually said. English is the fallback for a turn with no original, and a
+       * turn whose original is blank falls through to it rather than being dropped.
        */
-      text: (turn.en_text ?? turn.indic_text ?? '').trim(),
+      text: (nonBlank(turn.indic_text) ?? turn.en_text ?? '').trim(),
     }))
     .filter((turn) => turn.text !== '');
 

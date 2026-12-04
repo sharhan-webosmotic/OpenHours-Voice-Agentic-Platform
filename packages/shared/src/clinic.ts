@@ -202,6 +202,13 @@ export const clinicProfileSchema = z.object({
 
 export type ClinicProfileInput = z.infer<typeof clinicProfileSchema>;
 
+// The display name belongs to the organisation, so it appears only in the write body.
+export const updateClinicProfileSchema = clinicProfileSchema.extend({
+  name: createOrganisationSchema.shape.name.optional(),
+});
+
+export type UpdateClinicProfileInput = z.infer<typeof updateClinicProfileSchema>;
+
 // ─── Opening hours, with breaks and a weekly off ────────────────────────────────
 
 export const hoursSegmentSchema = z
@@ -464,8 +471,23 @@ const serviceFields = z.object({
  * DEFAULTS ON CREATE ONLY. An update is partial, and a default there would quietly set a flag
  * the request never mentioned, so a rename would make a service bookable again.
  */
+/**
+ * The doctors who offer a service, set from the service's own form (2026-12-04): the reverse
+ * of a doctor's `serviceIds`, written to the same assignments. Omitted leaves them alone.
+ * Listing a doctor who offers every service changes nothing for them; leaving one out turns
+ * their "every service" into a fixed list without this one.
+ */
+const serviceDoctorIds = z
+  .array(z.uuid())
+  .max(200)
+  .refine((ids) => new Set(ids).size === ids.length, { message: 'select each doctor once' });
+
 export const serviceSchema = serviceFields
-  .extend({ bookable: z.boolean().default(true), priceAtVisit: z.boolean().default(false) })
+  .extend({
+    bookable: z.boolean().default(true),
+    priceAtVisit: z.boolean().default(false),
+    doctorIds: serviceDoctorIds.optional(),
+  })
   .refine((value) => !value.priceAtVisit || value.priceMinor === null, {
     message: 'a price decided at the visit has no fixed price',
     path: ['priceMinor'],
@@ -474,6 +496,7 @@ export const serviceSchema = serviceFields
 export type ServiceInput = z.infer<typeof serviceSchema>;
 
 export const updateServiceSchema = serviceFields
+  .extend({ doctorIds: serviceDoctorIds })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: 'nothing to update' });
 
@@ -488,7 +511,19 @@ export type DoctorInput = z.infer<typeof doctorSchema>;
 
 export const updateDoctorSchema = doctorSchema
   .partial()
+  .extend({
+    /** Null restores the clinic's full bookable catalogue. Omitted leaves assignments alone. */
+    serviceIds: z
+      .array(z.uuid())
+      .min(1)
+      .max(200)
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'select each service once' })
+      .nullable()
+      .optional(),
+  })
   .refine((value) => Object.keys(value).length > 0, { message: 'nothing to update' });
+
+export type UpdateDoctorInput = z.infer<typeof updateDoctorSchema>;
 
 // ─── The Sarvam mapping, entered by hand after the manual setup ─────────────────
 

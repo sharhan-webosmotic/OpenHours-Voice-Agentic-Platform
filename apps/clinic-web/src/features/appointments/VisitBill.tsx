@@ -8,6 +8,7 @@ import { TextAreaField } from '../../components/ui/Input';
 import { Overlay } from '../../components/ui/Overlay';
 import { formatMoney } from '../../lib/clinicTime';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { useCan } from '../../lib/useCan';
 import { useClinic } from '../clinic/api';
 import { useAppointmentQuery, useUpdateVisitChargesMutation } from './api';
@@ -38,6 +39,7 @@ const EditCharges = ({
   const [value, setValue] = useState<ChargesValue>(() => chargesFromBilling(appointment));
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  const toast = useToast();
 
   const submit = async (): Promise<void> => {
     const invalid = chargesProblem(value, services, appointment);
@@ -55,9 +57,10 @@ const EditCharges = ({
           reason: reason.trim() === '' ? null : reason,
         },
       }).unwrap();
+      toast.success('Charges saved');
       onClose();
     } catch (error) {
-      setProblem(errorMessage(error, 'The charges were not saved. Try again.'));
+      toast.error(errorMessage(error, 'The charges were not saved. Try again.'));
     }
   };
 

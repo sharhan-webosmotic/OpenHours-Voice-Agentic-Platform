@@ -5,6 +5,8 @@ import {
   FOLLOW_UP,
   KNOWN_CALLER,
   NEW_CALLER,
+  OPEN_COLUMN,
+  OPEN_LABEL,
   buildAppointments,
   buildCalls,
   buildPatients,
@@ -17,7 +19,7 @@ import {
   formatDuration,
   formatPhone,
 } from './reports.format.js';
-import { renderReportPdf } from './reports.pdf.js';
+import { appointmentLink, renderReportPdf } from './reports.pdf.js';
 import type { ReportDocument } from './reports.schemas.js';
 import type { callsInWindow } from './reports.repository.js';
 
@@ -179,6 +181,10 @@ describe('building the reports', () => {
     });
     expect(built.summary).toContainEqual({ label: 'First visits', value: '1' });
     expect(built.summary).toContainEqual({ label: 'Follow-ups', value: '1' });
+
+    // Each row knows its appointment by id alone, and its last cell offers to open it.
+    expect(built.rowIds).toEqual(['a1', 'a2']);
+    expect(built.rows.map((row) => row[OPEN_COLUMN])).toEqual([OPEN_LABEL, OPEN_LABEL]);
   });
 
   it('puts the appointment’s date and time and when it was booked first, with no prescription column', () => {
@@ -198,6 +204,7 @@ describe('building the reports', () => {
       'Amount',
       'Paid by',
       'Rescheduled / cancelled',
+      'Open',
     ]);
   });
 
@@ -420,6 +427,48 @@ describe('the PDF', () => {
     const pdf = await renderReportPdf(full);
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
     expect(pageCount(pdf)).toBe(1);
+  });
+
+  describe('the appointment links', () => {
+    const ids = ['018f0000-0000-7000-8000-000000000001', '018f0000-0000-7000-8000-000000000002'];
+    const linked = (): ReportDocument => ({
+      ...document(2),
+      columns: [...document(2).columns, { key: OPEN_COLUMN, label: 'Open', width: 0.7 }],
+      rows: document(2).rows.map((row) => ({ ...row, [OPEN_COLUMN]: OPEN_LABEL })),
+      rowIds: ids,
+    });
+    const rowLink = (id: string): string => appointmentLink('https://app.clinicai.test', id);
+    const uris = (pdf: Buffer): string[] =>
+      [...pdf.toString('latin1').matchAll(/\/URI \(([^)]*)\)/g)].map((match) => match[1] ?? '');
+
+    it('links each row to its appointment in the dashboard, by id alone', async () => {
+      const pdf = await renderReportPdf(linked(), rowLink);
+
+      expect(pdf.toString('latin1').match(/\/Subtype \/Link/g)).toHaveLength(2);
+      expect(uris(pdf)).toEqual(
+        ids.map((id) => `https://app.clinicai.test/appointments?open=${id}`),
+      );
+      // The rows' patient names are printed, but no link carries one.
+      expect(uris(pdf).join(' ')).not.toContain('Synthetic');
+    });
+
+    it('links nothing when it is given no way to build a link, or the report has no ids', async () => {
+      expect(uris(await renderReportPdf(linked()))).toEqual([]);
+      expect(uris(await renderReportPdf(document(2), rowLink))).toEqual([]);
+    });
+
+    it('builds the link under the dashboard address, with or without a trailing slash', () => {
+      expect(appointmentLink('https://app.clinicai.health/', 'a1')).toBe(
+        'https://app.clinicai.health/appointments?open=a1',
+      );
+      expect(appointmentLink('http://app.clinicai.localhost:5173', 'a1')).toBe(
+        'http://app.clinicai.localhost:5173/appointments?open=a1',
+      );
+      // An id is encoded, so it can never become a second parameter or a path.
+      expect(appointmentLink('https://app.clinicai.health', 'a1&b=2')).toBe(
+        'https://app.clinicai.health/appointments?open=a1%26b%3D2',
+      );
+    });
   });
 
   it('still renders a report with no rows', async () => {

@@ -49,6 +49,9 @@ const trustProxySchema = z
   })
   .transform((raw) => (raw === 'false' ? (false as const) : Number.parseInt(raw, 10)));
 
+/** The clinic dashboard's local address (docs/features/sign-in.md). */
+const LOCAL_CLINIC_WEB_URL = 'http://app.clinicai.localhost:5173';
+
 const configSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -223,6 +226,15 @@ const configSchema = z
      */
     REPORT_PDF_DELIVERY: z.enum(['inline', 'storage']).default('inline'),
 
+    /**
+     * Where the clinic dashboard is served, so a report PDF can link each appointment row to
+     * `<this>/appointments?open=<id>`. The link carries the appointment's id and nothing else.
+     *
+     * Required in production, so a deployment never ships reports whose links point at a
+     * developer's machine. Elsewhere it falls back to the local dashboard address.
+     */
+    CLINIC_WEB_URL: z.url({ protocol: /^https?$/ }).optional(),
+
     /** How many days of database dumps to keep in the backups bucket. */
     BACKUP_RETENTION_DAYS: z.coerce.number().int().positive().max(3650).default(30),
   })
@@ -288,8 +300,19 @@ const configSchema = z
           });
         }
       }
+      if (value.CLINIC_WEB_URL === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CLINIC_WEB_URL'],
+          message: 'is required in production',
+        });
+      }
     }
-  });
+  })
+  .transform((value) => ({
+    ...value,
+    CLINIC_WEB_URL: value.CLINIC_WEB_URL ?? LOCAL_CLINIC_WEB_URL,
+  }));
 
 export type Config = Readonly<z.infer<typeof configSchema>>;
 

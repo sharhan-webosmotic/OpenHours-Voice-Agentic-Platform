@@ -1,6 +1,12 @@
 import PDFDocument from 'pdfkit';
 import { groupReportSummary, type ReportKpiCard, type ReportKpiTone } from '@clinicai/shared';
-import { FIRST_VISIT, FOLLOW_UP, KNOWN_CALLER, NEW_CALLER } from './reports.documents.js';
+import {
+  FIRST_VISIT,
+  FOLLOW_UP,
+  KNOWN_CALLER,
+  NEW_CALLER,
+  OPEN_COLUMN,
+} from './reports.documents.js';
 import type { ReportDocument } from './reports.schemas.js';
 
 /**
@@ -31,6 +37,7 @@ const STRIPE = '#f8fafc';
 const FIRST_VISIT_COLOUR = '#047857';
 const FOLLOW_UP_COLOUR = '#1d4ed8';
 const NEW_CALLER_COLOUR = '#b45309';
+const LINK_COLOUR = HEADER_FILL;
 
 /** The summary dots, in the colours the dashboard gives each status. */
 const TONE_COLOURS: Readonly<Record<ReportKpiTone, string>> = {
@@ -41,6 +48,24 @@ const TONE_COLOURS: Readonly<Record<ReportKpiTone, string>> = {
 
 /** The columns whose value is a tag, printed bold in its colour. */
 const TAGGED = new Set(['visitType', 'caller']);
+
+/**
+ * The dashboard address that opens one appointment: `<dashboard>/appointments?open=<id>`, the
+ * link the dashboard's own search uses. The id is the only thing in it, never a name or a
+ * number, and the dashboard asks whoever opens it to sign in and answers another clinic's id
+ * as not found.
+ */
+export const appointmentLink = (dashboardUrl: string, appointmentId: string): string => {
+  const url = new URL(
+    'appointments',
+    dashboardUrl.endsWith('/') ? dashboardUrl : `${dashboardUrl}/`,
+  );
+  url.searchParams.set('open', appointmentId);
+  return url.toString();
+};
+
+/** Builds a row's link from its id, or none when the report has no ids. */
+export type RowLink = (rowId: string) => string;
 
 /** Each column's width in points, shared out by its relative weight. */
 const columnWidths = (document: ReportDocument, total: number): number[] => {
@@ -242,7 +267,12 @@ const TAG_COLOURS: Readonly<Record<string, string>> = {
 const cellColour = (key: string, value: string): string =>
   (TAGGED.has(key) ? TAG_COLOURS[value] : undefined) ?? INK;
 
-const drawRows = (pdf: PDFKit.PDFDocument, document: ReportDocument, widths: number[]): void => {
+const drawRows = (
+  pdf: PDFKit.PDFDocument,
+  document: ReportDocument,
+  widths: number[],
+  rowLink: RowLink | undefined,
+): void => {
   const bottom = pdf.page.height - MARGIN - 16;
 
   document.rows.forEach((row, rowIndex) => {
@@ -268,16 +298,27 @@ const drawRows = (pdf: PDFKit.PDFDocument, document: ReportDocument, widths: num
       pdf.rect(MARGIN, top, pdf.page.width - MARGIN * 2, height).fill(STRIPE);
     }
 
+    const rowId = document.rowIds?.[rowIndex];
+    const link = rowId === undefined || rowLink === undefined ? undefined : rowLink(rowId);
+
     let x = MARGIN;
     document.columns.forEach((column, index) => {
       const width = widths[index] ?? 0;
       const value = row[column.key] ?? '';
-      const highlighted = TAGGED.has(column.key) && value !== '';
+      const linked = column.key === OPEN_COLUMN && link !== undefined;
+      const highlighted = (TAGGED.has(column.key) && value !== '') || linked;
       pdf
         .font(highlighted ? BOLD : FONT)
         .fontSize(BODY_SIZE)
-        .fillColor(cellColour(column.key, value))
-        .text(value, x + CELL_PAD_X, top + CELL_PAD_Y, { width: width - CELL_PAD_X * 2 });
+        .fillColor(linked ? LINK_COLOUR : cellColour(column.key, value))
+        .text(value, x + CELL_PAD_X, top + CELL_PAD_Y, {
+          width: width - CELL_PAD_X * 2,
+          underline: linked,
+        });
+      if (linked) {
+        // The whole cell is the link, not only the word, so it is easy to hit.
+        pdf.link(x, top, width, height, link);
+      }
       x += width;
     });
 
@@ -330,7 +371,14 @@ const drawFooters = (pdf: PDFKit.PDFDocument, document: ReportDocument): void =>
   }
 };
 
-export const renderReportPdf = async (document: ReportDocument): Promise<Buffer> => {
+/**
+ * `rowLink` turns a row's id into the address its Open cell links to. Without it, or for a
+ * report with no ids, the cells are printed and nothing is linked.
+ */
+export const renderReportPdf = async (
+  document: ReportDocument,
+  rowLink?: RowLink,
+): Promise<Buffer> => {
   const pdf = new PDFDocument({
     size: 'A4',
     layout: 'landscape',
@@ -355,7 +403,7 @@ export const renderReportPdf = async (document: ReportDocument): Promise<Buffer>
   const widths = columnWidths(document, pdf.page.width - MARGIN * 2);
   drawHeading(pdf, document);
   drawTableHeader(pdf, document, widths);
-  drawRows(pdf, document, widths);
+  drawRows(pdf, document, widths, rowLink);
   drawFooters(pdf, document);
   pdf.end();
 

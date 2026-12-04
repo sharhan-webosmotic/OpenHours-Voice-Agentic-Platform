@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import {
   Activity,
@@ -16,6 +16,7 @@ import {
   PhoneCall,
   Settings,
   ShieldCheck,
+  Smartphone,
   Stethoscope,
   Users,
   X,
@@ -85,6 +86,7 @@ const ICONS: Record<string, LucideIcon> = {
   PhoneCall,
   Settings,
   ShieldCheck,
+  Smartphone,
   Stethoscope,
   Users,
 };
@@ -235,17 +237,14 @@ export const AppShell = ({
          */}
         <div
           className={cn(
-            'overflow-hidden border-r border-border-chrome bg-surface',
+            'border-r border-border-chrome bg-surface max-lg:overflow-hidden',
             'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:w-[272px] max-lg:max-w-[85vw] max-lg:shadow-modal',
             drawerOpen
               ? 'max-lg:visible max-lg:translate-x-0 max-lg:[transition:transform_200ms,visibility_0s]'
               : 'max-lg:invisible max-lg:-translate-x-full max-lg:[transition:transform_200ms,visibility_0s_200ms]',
           )}
         >
-          <aside
-            id={SIDEBAR_ID}
-            className="sticky top-0 flex h-screen flex-col overflow-x-hidden overflow-y-auto px-4 pb-4"
-          >
+          <aside id={SIDEBAR_ID} className="sticky top-0 flex h-dvh flex-col overflow-hidden px-4">
             <div
               className={cn(
                 'flex h-[76px] shrink-0 items-center',
@@ -278,7 +277,7 @@ export const AppShell = ({
             </div>
 
             {rail && (
-              <div className="flex justify-center pb-2">
+              <div className="flex shrink-0 justify-center pb-2">
                 <SidebarToggle
                   collapsed={collapsed}
                   onToggle={() => {
@@ -289,7 +288,7 @@ export const AppShell = ({
             )}
 
             {/* `aria-label` because there are two navigation landmarks on some pages. */}
-            <nav aria-label="Main" className="flex flex-col gap-5 pt-2">
+            <nav aria-label="Main" className="flex min-h-0 flex-col gap-5 overflow-y-auto pt-2">
               {groupsOf(menu).map((group, index) => (
                 <div key={group.label} className="flex flex-col gap-1">
                   {rail ? (
@@ -330,9 +329,9 @@ export const AppShell = ({
               ))}
             </nav>
 
-            <div className="flex-1" />
-
-            <TodayStamp compact={rail} />
+            <div className="mt-auto shrink-0 pt-3 pb-4">
+              <TodayStamp compact={rail} />
+            </div>
           </aside>
         </div>
 
@@ -382,6 +381,7 @@ const SETUP_PATHS: ReadonlySet<string> = new Set([
   '/services',
   '/staff',
   '/settings',
+  '/mobile-app',
   '/reminders',
 ]);
 
@@ -467,14 +467,51 @@ const PersonMenu = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
   const label = roleLabel(role);
 
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    closeButton.current?.focus();
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', dismissOutside, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside, true);
+    };
+  }, [open]);
+
   return (
-    <div className="relative">
+    <div
+      ref={menu}
+      className="relative"
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
         aria-label="Account menu"
         onClick={() => {
           setOpen((previous) => !previous);
@@ -494,79 +531,47 @@ const PersonMenu = ({
       </button>
 
       {open && (
-        <>
-          <button
-            type="button"
-            aria-label="Close the account menu"
-            className="fixed inset-0 z-40 cursor-default"
-            onClick={() => {
-              setOpen(false);
-            }}
-          />
-          {/*
-           * The reference's account card: the name and a close button across the top, then
-           * the person large and centred, then their two actions at full width, the
-           * destructive one tinted red and last.
-           */}
-          <div
-            role="dialog"
-            aria-label="Account"
-            className="absolute top-[54px] right-0 z-50 w-[320px] overflow-hidden rounded-2xl border border-border-chrome bg-surface shadow-popover"
-          >
-            <div className="flex items-center justify-between border-border-chrome border-b px-4 py-3">
-              <strong className="font-semibold text-[0.9375rem] text-default">
-                {personName ?? label}
-              </strong>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => {
-                  setOpen(false);
-                }}
-                className="grid size-7 place-items-center rounded-lg bg-background text-muted hover:text-default"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="flex flex-col items-center gap-1 px-5 pt-5 pb-5 text-center">
-              <span className="mb-2 grid size-[58px] place-items-center rounded-full bg-accent-contrast font-bold text-accent text-lg">
-                {initialsOf(personName ?? label)}
-              </span>
-              <span className="font-medium text-[0.9375rem] text-default">
-                {personName ?? label}
-              </span>
-              <span className="text-muted text-xs">{label}</span>
-
-              <div className="mt-4 flex w-full flex-col gap-2">
-                {/*
-                 * Present and inert: there is no profile screen yet. The design draws it,
-                 * and a button that went nowhere would be worse than one that says so.
-                 */}
-                <button
-                  type="button"
-                  disabled
-                  aria-disabled="true"
-                  title="A profile screen is not available yet."
-                  className="h-10 w-full cursor-not-allowed rounded-full border border-border-chrome bg-surface font-semibold text-muted text-sm"
-                >
-                  View profile
-                </button>
-                <button
-                  type="button"
-                  disabled={signingOut}
-                  onClick={() => {
-                    setSigningOut(true);
-                    onSignOut();
-                  }}
-                  className="h-10 w-full rounded-full border border-danger/20 bg-danger-surface font-semibold text-danger text-sm hover:border-danger/40 disabled:opacity-60"
-                >
-                  {signingOut ? 'Signing out…' : 'Logout'}
-                </button>
-              </div>
-            </div>
+        <div
+          id={panelId}
+          role="dialog"
+          aria-label="Account"
+          className="absolute top-[54px] right-0 z-50 w-[320px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border-chrome bg-surface shadow-popover"
+        >
+          <div className="flex items-center justify-between border-border-chrome border-b px-4 py-3">
+            <strong className="font-semibold text-[0.9375rem] text-default">
+              {personName ?? label}
+            </strong>
+            <button
+              ref={closeButton}
+              type="button"
+              aria-label="Close"
+              onClick={close}
+              className="grid size-7 place-items-center rounded-lg bg-background text-muted hover:text-default"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
           </div>
-        </>
+
+          <div className="flex flex-col items-center gap-1 px-5 pt-5 pb-5 text-center">
+            <span className="mb-2 grid size-[58px] place-items-center rounded-full bg-accent-contrast font-bold text-accent text-lg">
+              {initialsOf(personName ?? label)}
+            </span>
+            <span className="font-medium text-[0.9375rem] text-default">{personName ?? label}</span>
+            <span className="text-muted text-xs">{label}</span>
+
+            <button
+              type="button"
+              disabled={signingOut}
+              onClick={() => {
+                setSigningOut(true);
+                onSignOut();
+              }}
+              className="mt-4 h-10 w-full rounded-full border border-danger/20 bg-danger-surface font-semibold text-danger text-sm hover:border-danger/40 disabled:opacity-60"
+            >
+              {signingOut ? 'Signing out…' : 'Logout'}
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -637,6 +642,7 @@ const SUBTITLES: Readonly<Record<string, string>> = {
   '/services': 'What the clinic offers, how long it takes and what it costs',
   '/staff': 'The doctors and the team',
   '/settings': 'Hours, doctors and how the clinic runs',
+  '/mobile-app': 'Download and set up ClinicAI on Android',
   '/reminders': 'Messages sent before a visit',
   '/reports': 'Patients, appointments and calls for any period, as a PDF',
 };

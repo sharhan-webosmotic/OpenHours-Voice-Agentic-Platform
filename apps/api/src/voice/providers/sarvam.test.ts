@@ -62,6 +62,24 @@ describe('parsing the inbound call-finished webhook', () => {
     expect(event.transcript[1]?.role).toBe('CALLER');
   });
 
+  it('keeps each turn in the language it was spoken in, with English as the fallback (2026-12-04)', () => {
+    const turns = internals.turns([
+      {
+        role: 'user',
+        en_text: 'I want to meet Doctor Sudhir.',
+        indic_text: 'डॉक्टर सुधीर से मिलना है।',
+      },
+      { role: 'assistant', en_text: 'Yes, certainly.' },
+      { role: 'user', en_text: 'Tuesday works.', indic_text: '  ' },
+    ]);
+
+    expect(turns.map((turn) => turn.text)).toEqual([
+      'डॉक्टर सुधीर से मिलना है।',
+      'Yes, certainly.',
+      'Tuesday works.',
+    ]);
+  });
+
   it('tolerates a field it has never seen', () => {
     // A provider adding a field must not take a clinic's telephone line off the air. Zod's
     // default for an object is to ignore unknown keys, which is this behaviour, and the test

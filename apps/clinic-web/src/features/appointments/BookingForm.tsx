@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { bookableServicesFor } from '../clinic/bookableServices';
 import type { AvailabilityReason } from '@clinicai/api-client';
 import { APPOINTMENT_NOTES_MAX, isClinicDay, zonedTimeToUtc } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { DatePicker } from '../../components/ui/DatePicker';
 import { Overlay } from '../../components/ui/Overlay';
 import { SelectField, TextAreaField } from '../../components/ui/Input';
 import { Spinner } from '../../components/ui/Spinner';
 import { TimePicker } from '../../components/ui/TimePicker';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import {
   clinicToday,
   formatDate,
@@ -112,8 +115,9 @@ export const BookingForm = ({
 
   const [patientId, setPatientId] = useState(initialPatientId ?? '');
   const [doctorId, setDoctorId] = useState(initialSlot?.doctorId ?? initialDoctorId ?? '');
-  const [serviceId, setServiceId] = useState(initialSlot?.serviceId ?? '');
+  const [chosenServiceId, setServiceId] = useState(initialSlot?.serviceId ?? '');
   const [date, setDate] = useState(initialDate ?? '');
+  const dateId = useId();
   const [startAt, setStartAt] = useState(initialSlot?.startAt ?? '');
   /**
    * HOW THE TIME IS CHOSEN (D-026, 2026-11-30). A free slot, as the AI receptionist books; or,
@@ -125,6 +129,7 @@ export const BookingForm = ({
   const [otherTime, setOtherTime] = useState('');
   const [notes, setNotes] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  const toast = useToast();
   const [addingPatient, setAddingPatient] = useState(false);
 
   /**
@@ -146,11 +151,12 @@ export const BookingForm = ({
     () => (clinic?.doctors ?? []).filter((doctor) => doctor.active),
     [clinic],
   );
-  const services = useMemo(
-    // Bookable only (D-031): a charge such as medicines is added at the visit, never booked.
-    () => (clinic?.services ?? []).filter((service) => service.active && service.bookable),
-    [clinic],
-  );
+  const doctor = doctors.find((candidate) => candidate.id === doctorId);
+  const services = bookableServicesFor(clinic?.services ?? [], doctor);
+  const service =
+    services.find((candidate) => candidate.id === chosenServiceId) ??
+    (services.length === 1 ? services[0] : undefined);
+  const serviceId = service?.id ?? '';
 
   /**
    * Defaults, once the clinic is known: today on the clinic's own calendar, and the doctor
@@ -167,10 +173,7 @@ export const BookingForm = ({
     if (doctorId === '' && doctors.length === 1 && doctors[0] !== undefined) {
       setDoctorId(doctors[0].id);
     }
-    if (serviceId === '' && services.length === 1 && services[0] !== undefined) {
-      setServiceId(services[0].id);
-    }
-  }, [clinic, date, doctorId, doctors, serviceId, services, timeZone]);
+  }, [clinic, date, doctorId, doctors, timeZone]);
 
   const availability = useAvailabilityQuery(
     { doctorId, serviceId, date },
@@ -190,9 +193,8 @@ export const BookingForm = ({
     }
   };
 
-  const doctor = doctors.find((candidate) => candidate.id === doctorId);
-  const service = services.find((candidate) => candidate.id === serviceId);
-  const slot = availability.data?.slots.find((candidate) => candidate.startAt === startAt);
+  const available = availability.currentData;
+  const slot = available?.slots.find((candidate) => candidate.startAt === startAt);
 
   /** Any change upstream of the time invalidates the time: it was free for the old choice. */
   const resetTime = (): void => {
@@ -270,15 +272,16 @@ export const BookingForm = ({
         idempotencyKey,
       }).unwrap();
 
+      toast.success('Appointment booked');
       onBooked?.(result.appointmentId);
       onClose();
     } catch (error) {
       /**
        * A 409 is the ordinary case, not a crash: the slot was taken between the list being
-       * drawn and this click. The message says so, and the times are read again rather than
+       * drawn and this click. The toast says so, and the times are read again rather than
        * still offering the one that has gone.
        */
-      setProblem(errorMessage(error, 'The appointment was not booked.'));
+      toast.error(errorMessage(error, 'The appointment was not booked.'));
       resetTime();
       refreshTimes();
     }
@@ -374,8 +377,9 @@ export const BookingForm = ({
 
                   {services.length === 0 ? (
                     <Alert kind="warning">
-                      This clinic has no active services, so there is nothing to book. Add one under
-                      Services first.
+                      {doctor === undefined || doctor.serviceIds == null
+                        ? 'This clinic has no bookable services. Add one under Services first.'
+                        : 'This doctor has no bookable services. Choose another doctor or update their service assignments.'}
                     </Alert>
                   ) : (
                     <SelectField
@@ -393,20 +397,31 @@ export const BookingForm = ({
                     />
                   )}
 
-                  <label className="flex flex-col gap-1.5">
-                    <span className="font-semibold text-default text-xs">Appointment date</span>
-                    <input
-                      type="date"
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      id={`${dateId}-label`}
+                      htmlFor={dateId}
+                      className="font-semibold text-default text-xs"
+                    >
+                      Appointment date
+                    </label>
+                    {/* No minimum: the desk may book a past day (D-026). */}
+                    <DatePicker
+                      id={dateId}
+                      label="Appointment date"
+                      labelId={`${dateId}-label`}
                       value={date}
+                      today={clinicToday(timeZone)}
+                      clearable={false}
                       // "Walk-in now" is today, whatever was picked before.
                       disabled={timeMode === 'now'}
-                      onChange={(event) => {
-                        setDate(event.target.value);
+                      onChange={(next) => {
+                        setDate(next);
                         resetTime();
                       }}
                       className="h-10 rounded-control border border-border bg-surface px-3.5 text-default text-sm"
                     />
-                  </label>
+                  </div>
                 </div>
               </Step>
 
@@ -478,19 +493,19 @@ export const BookingForm = ({
                       </p>
                     )}
 
-                    {availability.isFetching && availability.data === undefined && <Spinner />}
+                    {availability.isFetching && available === undefined && <Spinner />}
 
-                    {availability.data !== undefined && availability.data.slots.length === 0 && (
+                    {available !== undefined && available.slots.length === 0 && (
                       <p className="m-0 text-muted text-xs">
-                        {availability.data.reason === null
+                        {available.reason === null
                           ? 'No times are free that day.'
-                          : NO_SLOTS[availability.data.reason]}
+                          : NO_SLOTS[available.reason]}
                       </p>
                     )}
 
-                    {availability.data !== undefined && availability.data.slots.length > 0 && (
+                    {available !== undefined && available.slots.length > 0 && (
                       <div className="flex flex-wrap gap-2">
-                        {availability.data.slots.map((candidate) => (
+                        {available.slots.map((candidate) => (
                           <button
                             key={candidate.startAt}
                             type="button"

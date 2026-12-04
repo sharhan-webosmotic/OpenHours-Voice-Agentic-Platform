@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReportDocument } from '@clinicai/api-client';
-import { renderWith, stubClient, user, type StubRoutes } from '../../test-support/harness';
-import { baseRoutes } from '../../test-support/fixtures';
+import { renderWith, stubClient, toasts, user, type StubRoutes } from '../../test-support/harness';
+import { APPOINTMENT_ID, baseRoutes } from '../../test-support/fixtures';
+import { clinicToday, formatShortDay } from '../../lib/clinicTime';
+import { pickDate } from '../../test-support/datePicker';
 import { ReportsPage } from './ReportsPage';
 
 /**
@@ -54,9 +56,10 @@ const routes = (extra: StubRoutes = {}): StubRoutes => ({
 const signedIn = (extra: StubRoutes = {}) =>
   stubClient({ user: user('CLINIC_OWNER'), bootSucceeds: true, routes: routes(extra) });
 
-const setRange = (from: string, to: string) => {
-  fireEvent.change(screen.getByLabelText('From'), { target: { value: from } });
-  fireEvent.change(screen.getByLabelText('To'), { target: { value: to } });
+/** The start first, because the end's calendar offers no day before the start. */
+const setRange = async (from: string, to: string): Promise<void> => {
+  await pickDate(screen.getByLabelText('From'), from);
+  await pickDate(screen.getByLabelText('To'), to);
 };
 
 afterEach(() => {
@@ -84,7 +87,7 @@ describe('the reports page', () => {
     renderWith(<ReportsPage />, stub, ['/reports']);
 
     await userEvent.click(await screen.findByRole('radio', { name: 'Appointments' }));
-    setRange('2026-11-01', '2026-11-30');
+    await setRange('2026-11-01', '2026-11-30');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
@@ -233,22 +236,33 @@ describe('the reports page', () => {
     const stub = signedIn();
     renderWith(<ReportsPage />, stub, ['/reports']);
 
-    await screen.findByRole('radio', { name: 'Patients' });
-    setRange('2026-11-30', '2026-11-01');
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    const requestCount = stub.calls.requests.filter((request) =>
+      request.path.startsWith('/api/v1/reports'),
+    ).length;
+    // The end's calendar refuses a day before the start, so the start is moved past the end.
+    await pickDate(screen.getByLabelText('From'), '2036-01-15');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(
       await screen.findByText('The end date must be on or after the start date.'),
     ).toBeInTheDocument();
-    expect(stub.calls.requests.some((request) => request.path.startsWith('/api/v1/reports'))).toBe(
-      false,
-    );
+    expect(
+      stub.calls.requests.filter((request) => request.path.startsWith('/api/v1/reports')),
+    ).toHaveLength(requestCount);
   });
 
-  it('offers the PDF only for a previewed report', async () => {
-    renderWith(<ReportsPage />, signedIn(), ['/reports']);
+  it('previews this month’s appointments and enables the PDF without clicking Preview', async () => {
+    const stub = signedIn();
+    const today = clinicToday('Asia/Kolkata');
+    renderWith(<ReportsPage />, stub, ['/reports']);
 
-    expect(await screen.findByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    expect(screen.getByRole('button', { name: 'This month', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+    expect(stub.calls.requests.map((request) => request.path)).toContain(
+      `/api/v1/reports/appointments?from=${today.slice(0, 7)}-01&to=${today}`,
+    );
   });
 
   it('downloads the previewed report as a file when the API returns it inline', async () => {
@@ -273,12 +287,38 @@ describe('the reports page', () => {
     });
     expect(createObjectURL).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:report');
+    expect(await toasts().findByText('Report downloaded')).toHaveTextContent(/^Done:/);
     expect(
       stub.calls.requests.some(
         (request) =>
           request.path === '/api/v1/reports/appointments/pdf?from=2026-11-01&to=2026-11-30',
       ),
     ).toBe(true);
+  });
+
+  it('shows why a PDF could not be made in an error toast (2026-12-03)', async () => {
+    renderWith(
+      <ReportsPage />,
+      signedIn({
+        'GET /api/v1/reports/appointments/pdf': {
+          status: 422,
+          body: {
+            type: 'about:blank',
+            title: 'Unprocessable',
+            status: 422,
+            detail: 'That period is too long for one PDF.',
+          },
+        },
+      }),
+      ['/reports?type=appointments&from=2026-11-01&to=2026-11-30'],
+    );
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+
+    expect(await toasts().findByText('That period is too long for one PDF.')).toHaveTextContent(
+      /^Error:/,
+    );
   });
 
   it('opens the link when the API stores reports and returns one', async () => {
@@ -316,7 +356,7 @@ describe('the reports page', () => {
     ]);
 
     await screen.findByRole('article', { name: 'Appointments report preview' });
-    setRange('2026-11-01', '2026-11-15');
+    await setRange('2026-11-01', '2026-11-15');
 
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
     expect(screen.getByText(/Preview again before downloading/)).toBeInTheDocument();
@@ -336,13 +376,14 @@ describe('the reports page', () => {
       'aria-pressed',
       'false',
     );
-    const from = screen.getByLabelText<HTMLInputElement>('From').value;
-    const to = screen.getByLabelText<HTMLInputElement>('To').value;
-    expect(
-      stub.calls.requests.some(
-        (request) => request.path === `/api/v1/reports/appointments?from=${from}&to=${to}`,
-      ),
-    ).toBe(true);
+    const asked = stub.calls.requests
+      .map((request) =>
+        /^\/api\/v1\/reports\/appointments\?from=([\d-]+)&to=([\d-]+)$/.exec(request.path),
+      )
+      .findLast((match) => match !== null);
+    expect(asked).toBeDefined();
+    expect(screen.getByLabelText('From')).toHaveTextContent(formatShortDay(asked?.[1] ?? ''));
+    expect(screen.getByLabelText('To')).toHaveTextContent(formatShortDay(asked?.[2] ?? ''));
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
   });
 
@@ -351,7 +392,7 @@ describe('the reports page', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Today' }));
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
-    setRange('2020-01-01', '2020-01-31');
+    await setRange('2020-01-01', '2020-01-31');
 
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'false');
   });
@@ -439,5 +480,90 @@ describe('the reports page', () => {
 
     expect(await screen.findByText('You do not have permission.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+/**
+ * The appointments report's last column opens each row's appointment over the report, by
+ * its id: the same drawer the patient timeline opens.
+ */
+describe('opening an appointment from the report', () => {
+  const OTHER_ID = '0199ff00-0000-7000-8000-000000010999';
+  const linked: ReportDocument = {
+    ...document_,
+    columns: [
+      { key: 'date', label: 'Date', width: 1 },
+      { key: 'time', label: 'Time', width: 1 },
+      { key: 'patient', label: 'Patient', width: 2 },
+      { key: 'open', label: 'Open', width: 0.7 },
+    ],
+    rows: [
+      { date: '02 Nov 2026', time: '9:00 am', patient: 'Test Patient One', open: 'View' },
+      { date: '16 Nov 2026', time: '10:30 am', patient: 'Test Patient One', open: 'View' },
+    ],
+    rowIds: [APPOINTMENT_ID, OTHER_ID],
+  };
+  const at = '/reports?type=appointments&from=2026-11-01&to=2026-11-30';
+
+  it('opens the row’s appointment over the report, and closing it leaves the report as it was', async () => {
+    const stub = signedIn({ 'GET /api/v1/reports/appointments': { body: linked } });
+    renderWith(<ReportsPage />, stub, [at]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    // Named by the day and time, never the patient.
+    await userEvent.click(
+      within(preview).getByRole('button', { name: 'View appointment, 02 Nov 2026 9:00 am' }),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Test Patient One' });
+    expect(
+      stub.calls.requests.some(
+        (request) => request.path === `/api/v1/appointments/${APPOINTMENT_ID}`,
+      ),
+    ).toBe(true);
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole('article', { name: 'Appointments report preview' }),
+    ).toBeInTheDocument();
+    // The report was not asked for again: closing the drawer is not a new report.
+    expect(
+      stub.calls.requests.filter((request) => request.path.startsWith('/api/v1/reports/')),
+    ).toHaveLength(1);
+  });
+
+  it('opens the row it is on, on a later page too', async () => {
+    const rows = Array.from({ length: 30 }, (_, index) => ({
+      date: '02 Nov 2026',
+      time: `${String(index + 1)}:00`,
+      patient: `Test Patient ${String(index + 1)}`,
+      open: 'View',
+    }));
+    const ids = rows.map((_, index) => (index === 26 ? APPOINTMENT_ID : `other-${String(index)}`));
+    const stub = signedIn({
+      'GET /api/v1/reports/appointments': {
+        body: { ...linked, rows, rowIds: ids, rowCount: rows.length },
+      },
+    });
+    renderWith(<ReportsPage />, stub, [at]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(within(preview).getByRole('button', { name: 'Next' }));
+    // The 27th row is the second on page two.
+    await userEvent.click(
+      within(preview).getByRole('button', { name: 'View appointment, 02 Nov 2026 27:00' }),
+    );
+
+    expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
+  });
+
+  it('offers no way in on a report without appointment ids', async () => {
+    renderWith(<ReportsPage />, signedIn(), [at]);
+
+    const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+    expect(within(preview).queryByRole('button', { name: /View appointment/ })).toBeNull();
   });
 });

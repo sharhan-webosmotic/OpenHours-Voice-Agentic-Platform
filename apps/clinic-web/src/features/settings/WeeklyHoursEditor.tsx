@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { WEEKDAYS, type Weekday } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
+import { useToast } from '../../components/ui/Toast';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
@@ -200,6 +201,7 @@ export const WeeklyHoursEditor = ({
   canWrite,
   saving,
   noun,
+  savedMessage,
   onSave,
 }: {
   readonly week: WeekHours;
@@ -207,13 +209,15 @@ export const WeeklyHoursEditor = ({
   readonly saving: boolean;
   /** Whose hours, for the sentences: "the clinic", "Dr Priya Sharma". */
   readonly noun: string;
-  /** Resolves with an error message to show, or undefined when saved. */
+  /** The success toast, naming whose week without naming a person: "Opening hours saved". */
+  readonly savedMessage: string;
+  /** Resolves with the reason it was not saved, shown as an error toast, or undefined when saved. */
   readonly onSave: (days: WeekHours) => Promise<string | undefined>;
 }) => {
   const [drafts, setDrafts] = useState(() => draftsFrom(week));
   const [selected, setSelected] = useState<Weekday>('MONDAY');
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const [saved, setSaved] = useState(false);
+  const toast = useToast();
 
   // A different week arriving (another doctor chosen, or a save refetched) replaces the draft.
   useEffect(() => {
@@ -233,7 +237,6 @@ export const WeeklyHoursEditor = ({
   const dirty = JSON.stringify(toWeek()) !== JSON.stringify(baseline);
 
   const update = (weekday: Weekday, change: Partial<DayDraft>): void => {
-    setSaved(false);
     setProblem(undefined);
     setDrafts((current) => ({ ...current, [weekday]: { ...current[weekday], ...change } }));
   };
@@ -270,9 +273,13 @@ export const WeeklyHoursEditor = ({
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-[17rem_minmax(0,1fr)]">
-        <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Days of the week">
+    // A container query, not a viewport one: on Doctor availability this editor sits in the
+    // middle of three columns, so the window's width says nothing about the room it has.
+    <div className="@container flex flex-1 flex-col gap-4">
+      {/* Fixed 17rem days at middling widths. In a wide container the days take a third, so
+          the list does not look thin beside an editor stretched across the rest. */}
+      <div className="grid flex-1 grid-cols-1 gap-4 @3xl:grid-cols-[17rem_minmax(0,1fr)] @6xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Days of the week">
           {ORDER.map((weekday) => {
             const draft = drafts[weekday];
             const isSelected = weekday === selected;
@@ -293,7 +300,7 @@ export const WeeklyHoursEditor = ({
                     }
                   }}
                   className={cn(
-                    'flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors',
+                    'flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2 transition-colors',
                     isSelected
                       ? 'border-border-strong bg-surface shadow-card'
                       : 'border-transparent bg-surface-muted hover:border-border-chrome hover:bg-surface',
@@ -348,7 +355,9 @@ export const WeeklyHoursEditor = ({
               <ol className="m-0 flex list-none flex-col gap-2.5 p-0" aria-label={`${name} hours`}>
                 {day.ranges.map((range, index) => (
                   <li key={range.key} className="flex items-end gap-3">
-                    <div className="grid flex-1 grid-cols-2 gap-3">
+                    {/* Capped: a time is five characters, and a 700px field for it reads as
+                        broken rather than generous. */}
+                    <div className="grid max-w-xl flex-1 grid-cols-2 gap-3">
                       <TimeField
                         label={index === 0 ? 'From' : `From (${String(index + 1)})`}
                         value={range.start}
@@ -409,7 +418,6 @@ export const WeeklyHoursEditor = ({
       </div>
 
       {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
-      {saved && <Alert kind="success">Weekly schedule saved.</Alert>}
 
       {canWrite && (
         <div className="flex items-center justify-end gap-3 border-border-chrome border-t pt-4">
@@ -434,9 +442,13 @@ export const WeeklyHoursEditor = ({
               if (invalid !== undefined) {
                 return;
               }
+              // A range refused here stays beside the days above. What the save says is a toast.
               void onSave(toWeek()).then((message) => {
-                setProblem(message);
-                setSaved(message === undefined);
+                if (message === undefined) {
+                  toast.success(savedMessage);
+                } else {
+                  toast.error(message);
+                }
               });
             }}
           >

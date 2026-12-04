@@ -222,7 +222,8 @@ describe('processing a stored webhook event', () => {
     expect(turns[0]).toMatchObject({ turnIndex: 0, role: 'AGENT' });
     expect(turns[1]?.role).toBe('CALLER');
     // The plain text stays as well, which is what an export or a search reads.
-    expect(call?.transcript).toContain('Caller: I need an appointment on Tuesday.');
+    // In the language it was spoken in, not Sarvam's English rendering of it (2026-12-04).
+    expect(call?.transcript).toContain('Caller: मुझे मंगलवार को अपॉइंटमेंट चाहिए।');
   });
 
   it('is idempotent: the same event twice leaves one call and one transcript', async () => {

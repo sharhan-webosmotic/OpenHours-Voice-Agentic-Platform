@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { cn } from './cn';
+import { DatePicker } from './DatePicker';
 import { Select } from './Select';
 
 /**
@@ -110,25 +111,32 @@ export const FilterSelect = ({
   );
 };
 
-/** A labelled date input, used by the agenda and the booking form. */
+/** A labelled date filter, used by the agenda, the call history and the reschedule sheet. */
 export const DateInput = ({
   label,
   value,
   onChange,
+  today,
   min,
+  clearable = true,
   hideLabel = false,
 }: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  /** Today on the clinic's calendar, which the picker marks. */
+  readonly today: string;
   readonly min?: string | undefined;
+  readonly clearable?: boolean | undefined;
   readonly hideLabel?: boolean | undefined;
 }) => {
   const id = useId();
+  const labelId = `${id}-label`;
 
   return (
     <div className="flex flex-col gap-1.5">
       <label
+        id={labelId}
         htmlFor={id}
         className={cn(
           hideLabel
@@ -138,15 +146,17 @@ export const DateInput = ({
       >
         {label}
       </label>
-      <input
+      <DatePicker
         id={id}
-        type="date"
+        label={label}
+        labelId={labelId}
         value={value}
+        today={today}
         min={min}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-        className="h-10 rounded-full border border-border-chrome bg-surface px-4 text-sm text-default shadow-control"
+        clearable={clearable}
+        placeholder="Any date"
+        onChange={onChange}
+        className="h-10 min-w-[160px] rounded-full border border-border-chrome bg-surface px-4 text-sm text-default shadow-control"
       />
     </div>
   );

@@ -1,22 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link } from 'react-router';
-import { chooseOption, renderWith, stubClient, user } from '../../test-support/harness';
+import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
+import { pickDate } from '../../test-support/datePicker';
 import {
   APPOINTMENT_ID,
   agenda,
   appointment,
   availability,
   baseRoutes,
+  clinic,
   DOCTOR_ID,
   MEDICINE_SERVICE_ID,
+  ORGANISATION_ID,
   PATIENT_ID,
   SERVICE_ID,
   appointmentList,
 } from '../../test-support/fixtures';
 import { AppointmentDetail } from './AppointmentDetail';
 import { AppointmentsPage } from './AppointmentsPage';
+import { RescheduleForm } from './RescheduleForm';
 import { RowOutcome, VisitOutcome } from './VisitOutcome';
 
 /**
@@ -85,7 +89,7 @@ describe('the appointment list', () => {
     renderWith(<AppointmentsPage />, stub);
     await screen.findByText('No appointments yet');
 
-    await userEvent.type(screen.getByLabelText('Date'), '2026-11-17');
+    await pickDate(screen.getByLabelText('Date'), '2026-11-17');
 
     // The two need different next actions: one offers a booking, the other offers to clear
     // the filter that is hiding everything.
@@ -98,7 +102,7 @@ describe('the appointment list', () => {
     renderWith(<AppointmentsPage />, stub);
     await screen.findByRole('row', { name: /Test Patient One/ });
 
-    await userEvent.type(screen.getByLabelText('Date'), '2026-11-16');
+    await pickDate(screen.getByLabelText('Date'), '2026-11-16');
 
     await waitFor(() => {
       const asked = stub.calls.requests.filter((request) => request.path.includes('from='));
@@ -210,6 +214,7 @@ describe('the appointment detail drawer', () => {
       const sent = stub.calls.requests.find((request) => request.path.includes('/cancel'));
       expect(sent?.body).toEqual({ reason: 'Patient called to cancel.' });
     });
+    expect(await toasts().findByText('Appointment cancelled')).toBeInTheDocument();
   });
 
   it('stays open and explains when the server refuses', async () => {
@@ -234,10 +239,10 @@ describe('the appointment detail drawer', () => {
 
     // Closing on failure would leave the user with no idea what happened to their click.
     expect(
-      await screen.findByText(
+      await toasts().findByText(
         'That appointment was changed by someone else. Reload and try again.',
       ),
-    ).toBeInTheDocument();
+    ).toHaveTextContent(/^Error:/);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
@@ -257,6 +262,31 @@ describe('the appointment detail drawer', () => {
 });
 
 describe('the drawer reads a visit (2026-11-30)', () => {
+  it('marks the booked doctor as active or inactive beside their name (2026-12-04)', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={appointment}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn({
+        ...baseRoutes,
+        [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+          body: {
+            ...clinic,
+            doctors: clinic.doctors.map((doctor) => ({ ...doctor, active: false })),
+          },
+        },
+      }),
+    );
+
+    const row = (await screen.findByText('Assigned doctor')).parentElement;
+    expect(row).not.toBeNull();
+    expect(await within(row as HTMLElement).findByText('Inactive')).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByText(appointment.doctor.fullName)).toBeInTheDocument();
+  });
+
   it('shows a completed visit’s record, and says what it does not have', async () => {
     renderWith(
       <AppointmentDetail
@@ -423,6 +453,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
       const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
       expect(sent?.body).toEqual({ status: 'CONFIRMED' });
     });
+    expect(await toasts().findByText('Appointment confirmed')).toBeInTheDocument();
   });
 
   it('offers no Confirm to a booking already confirmed', async () => {
@@ -452,6 +483,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
       const sent = stub.calls.requests.find((request) => request.path.endsWith('/status'));
       expect(sent?.body).toEqual({ status: 'NO_SHOW' });
     });
+    expect(await toasts().findByText('Appointment marked as not visited')).toBeInTheDocument();
   });
 
   it('records the visit with its prescription and follow-up, then opens the follow-up booking', async () => {
@@ -475,7 +507,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
 
     const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
     await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
-    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
+    await pickDate(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
     await userEvent.type(within(visit).getByLabelText('Follow-up note'), 'Review the ECG.');
     // The booked service is already on the bill (D-031); only how it was paid is asked.
     await userEvent.click(within(visit).getByRole('button', { name: 'Cash' }));
@@ -495,11 +527,12 @@ describe('the visit outcome from the row (2026-11-30)', () => {
     expect(uploaded?.body).toBe(photo);
     // D-024: never the plain status route.
     expect(stub.calls.requests.some((request) => request.path.endsWith('/status'))).toBe(false);
+    expect(await toasts().findByText('Visit closed')).toBeInTheDocument();
 
     // A follow-up date is a booking to make: the sheet opens on that day.
     expect(await screen.findByText('FOLLOW-UP APPOINTMENT')).toBeInTheDocument();
     // Awaited: the sheet's fields appear once the clinic has loaded behind its heading.
-    expect(await screen.findByLabelText('Appointment date')).toHaveValue('2026-11-23');
+    expect(await screen.findByLabelText('Appointment date')).toHaveTextContent('23 Nov 2026');
   });
 
   it('books the follow-up by itself when the server found a time, and opens no sheet', async () => {
@@ -526,7 +559,7 @@ describe('the visit outcome from the row (2026-11-30)', () => {
     const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
     const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'rx.jpg', { type: 'image/jpeg' });
     await userEvent.upload(within(visit).getByLabelText('Prescription'), photo);
-    await userEvent.type(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
+    await pickDate(within(visit).getByLabelText('Follow-up date'), '2026-11-23');
     await userEvent.click(within(visit).getByRole('button', { name: 'Cash' }));
     await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
 
@@ -729,6 +762,7 @@ describe('the booking sheet', () => {
         startAt: '2026-11-16T03:30:00.000Z',
       });
     });
+    expect(await toasts().findByText('Appointment booked')).toBeInTheDocument();
   });
 
   it('offers only active services', async () => {
@@ -781,10 +815,10 @@ describe('the booking sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
     expect(
-      await screen.findByText(
+      await toasts().findByText(
         'That time was just taken by another booking. Please choose another.',
       ),
-    ).toBeInTheDocument();
+    ).toHaveTextContent(/^Error:/);
     expect(await screen.findByRole('button', { name: '9:30 am' })).toBeInTheDocument();
     await waitFor(() => {
       expect(
@@ -926,7 +960,7 @@ describe('the calendar views', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Book an appointment' }));
 
     // The sheet opens on the day that was being looked at, not on today.
-    expect(await screen.findByLabelText('Appointment date')).toHaveValue('2030-11-19');
+    expect(await screen.findByLabelText('Appointment date')).toHaveTextContent('19 Nov 2030');
   });
 
   it('does not offer a booking into a day that has passed', async () => {
@@ -981,7 +1015,7 @@ describe('the calendar views', () => {
       await screen.findByRole('button', { name: 'Add an appointment on 2026-11-17' }),
     );
 
-    expect(await screen.findByLabelText('Appointment date')).toHaveValue('2026-11-17');
+    expect(await screen.findByLabelText('Appointment date')).toHaveTextContent('17 Nov 2026');
   });
 
   it('lays the day out hour by hour, with the appointment in its hour', async () => {
@@ -1039,7 +1073,7 @@ describe('booking from a free slot on the overview (2026-11-27)', () => {
     expect(await within(dialog).findByLabelText('Select service')).toHaveTextContent(
       'Consultation',
     );
-    expect(within(dialog).getByLabelText('Appointment date')).toHaveValue('2026-11-16');
+    expect(within(dialog).getByLabelText('Appointment date')).toHaveTextContent('16 Nov 2026');
     // The chosen time is already selected once the free times arrive.
     expect(await within(dialog).findByRole('button', { name: '9:00 am' })).toHaveAttribute(
       'aria-pressed',
@@ -1168,10 +1202,8 @@ describe('the desk books any time (D-026, 2026-11-30)', () => {
     const stub = await openWithPatient();
 
     await userEvent.click(screen.getByRole('button', { name: 'Other time' }));
-    // jsdom's date input takes no typing, so the value is set as a picker would set it.
-    fireEvent.change(screen.getByLabelText('Appointment date'), {
-      target: { value: '2026-11-02' },
-    });
+    // A past day: the desk may book one (D-026).
+    await pickDate(screen.getByLabelText('Appointment date'), '2026-11-02');
     await userEvent.click(screen.getByRole('button', { name: 'Time of the visit' }));
     await userEvent.click(screen.getByRole('button', { name: 'PM' }));
     await userEvent.click(screen.getByRole('button', { name: "1 o'clock" }));
@@ -1415,6 +1447,7 @@ describe('the visit bill (D-031)', () => {
         reason: 'Paid by card, not UPI',
       });
     });
+    expect(await toasts().findByText('Charges saved')).toBeInTheDocument();
   });
 
   it('opens the patient’s profile from the top of the drawer', async () => {
@@ -1563,5 +1596,59 @@ describe('the charges history (D-033)', () => {
 
     expect(dialog).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit charges' })).toBeNull();
+  });
+});
+
+describe('rescheduling', () => {
+  const moveTo930 = async (route: { readonly status: number; readonly body?: unknown }) => {
+    const moved = vi.fn();
+    renderWith(
+      <RescheduleForm
+        appointment={appointment}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onMoved={moved}
+      />,
+      signedIn({
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/reschedule`]: route,
+      }),
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '9:30 am' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move appointment' }));
+    return moved;
+  };
+
+  it('says the appointment was rescheduled, without naming the patient (2026-12-03)', async () => {
+    const moved = await moveTo930({
+      status: 201,
+      body: { appointmentId: APPOINTMENT_ID, replayed: false },
+    });
+
+    const toast = await toasts().findByText('Appointment rescheduled');
+    expect(toast).toHaveTextContent(/^Done:/);
+    expect(toast).not.toHaveTextContent('Test Patient One');
+    expect(moved).toHaveBeenCalledWith(APPOINTMENT_ID);
+  });
+
+  it('shows the server’s reason in an error toast and stays open when it is refused', async () => {
+    const moved = await moveTo930({
+      status: 409,
+      body: {
+        type: 'about:blank',
+        title: 'Conflict',
+        status: 409,
+        detail: 'That time was just taken by another booking. Please choose another.',
+      },
+    });
+
+    expect(
+      await toasts().findByText(
+        'That time was just taken by another booking. Please choose another.',
+      ),
+    ).toHaveTextContent(/^Error:/);
+    expect(screen.getByRole('dialog', { name: 'Reschedule appointment' })).toBeInTheDocument();
+    expect(moved).not.toHaveBeenCalled();
   });
 });

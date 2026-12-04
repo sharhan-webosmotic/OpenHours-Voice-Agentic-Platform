@@ -62,7 +62,11 @@ export const findAgentBySecretHash = async (
 };
 
 export type ResolvableTargets = {
-  readonly doctors: readonly { readonly id: string; readonly fullName: string }[];
+  readonly doctors: readonly {
+    readonly id: string;
+    readonly fullName: string;
+    readonly serviceIds: readonly string[] | null;
+  }[];
   readonly services: readonly {
     readonly id: string;
     readonly name: string;
@@ -86,7 +90,11 @@ export const resolvableTargets = async (
   const [doctors, services] = await db.$transaction([
     db.doctor.findMany({
       where: { organisationId, active: true, deletedAt: null },
-      select: { id: true, fullName: true },
+      select: {
+        id: true,
+        fullName: true,
+        services: { where: { organisationId }, select: { serviceId: true } },
+      },
       orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
       take: 50,
     }),
@@ -99,7 +107,13 @@ export const resolvableTargets = async (
     }),
   ]);
 
-  return { doctors, services };
+  return {
+    doctors: doctors.map(({ services: links, ...doctor }) => ({
+      ...doctor,
+      serviceIds: links.length === 0 ? null : links.map(({ serviceId }) => serviceId),
+    })),
+    services,
+  };
 };
 
 export type ClinicInformation = {

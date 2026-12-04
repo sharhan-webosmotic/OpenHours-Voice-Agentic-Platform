@@ -11,6 +11,7 @@ import { Badge } from '../../components/ui/Table';
 import { errorMessage } from '../../lib/problem';
 import { formatDuration } from '../../lib/clinicTime';
 import { useClinic } from '../clinic/api';
+import { bookableServicesFor } from '../clinic/bookableServices';
 
 /**
  * Doctors and staff, from `docs/prototype/laptop-11-staff.png`.
@@ -61,7 +62,7 @@ export const StaffPage = () => {
 
   const doctor = clinic.doctors.find((candidate) => candidate.active) ?? clinic.doctors[0];
 
-  const bookable = clinic.services.filter((service) => service.active && service.bookable);
+  const bookable = bookableServicesFor(clinic.services, doctor);
 
   return (
     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[24rem_minmax(0,1fr)]">
@@ -70,7 +71,7 @@ export const StaffPage = () => {
           <div className="p-6">
             <EmptyState
               title="No doctor yet"
-              body="A clinic needs a doctor before anything can be booked: the slot engine answers per doctor. A platform administrator adds one in the admin console."
+              body="Add a doctor in Clinic Settings before taking bookings."
             />
           </div>
         ) : (
@@ -123,18 +124,26 @@ export const StaffPage = () => {
                   </ul>
                 )}
               </div>
-
-              <Alert kind="info">
-                This clinic is configured for one doctor, so every appointment is assigned to{' '}
-                {doctor.fullName}. A second doctor needs a column in the appointment list, a step in
-                the booking form and a filter, which is recorded in the feature document.
-              </Alert>
             </div>
           </>
         )}
       </Card>
 
       <div className="flex flex-col gap-5">
+        <Card className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="m-0 font-semibold text-default text-sm">Doctor availability</h2>
+            <p className="m-0 mt-1 text-muted text-sm">
+              Manage the clinic’s doctors, working hours and bookable services.
+            </p>
+          </div>
+          <Link
+            to="/settings?section=doctors"
+            className="inline-flex h-10 items-center rounded-full border border-border-chrome px-4 font-semibold text-default text-sm hover:border-border-strong"
+          >
+            Open doctor availability
+          </Link>
+        </Card>
         <Card className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <span

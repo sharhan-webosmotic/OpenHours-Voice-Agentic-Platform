@@ -291,6 +291,11 @@ export type ReportDocument = {
   readonly summary: readonly { readonly label: string; readonly value: string }[];
   readonly columns: readonly ReportColumn[];
   readonly rows: readonly Readonly<Record<string, string>>[];
+  /**
+   * The appointment each row is, in the rows' order, for its link. Ids only. The appointments
+   * report alone has them.
+   */
+  readonly rowIds?: readonly string[];
   readonly rowCount: number;
   /** True when the period held more rows than one report takes. */
   readonly truncated: boolean;
@@ -544,6 +549,8 @@ export type OverviewRange = (typeof OVERVIEW_RANGES)[number];
 
 export type OverviewMetric = { readonly value: number; readonly previous: number };
 
+export type AiRevenue = Readonly<Record<'today' | 'week' | 'month' | 'total', number>>;
+
 /**
  * The overview's cards and charts: counts and sums, nothing that names a person.
  *
@@ -556,6 +563,7 @@ export type OverviewResult = {
   readonly to: string;
   readonly timeZone: string;
   readonly currency: string;
+  readonly aiRevenue?: AiRevenue;
   readonly kpis: {
     readonly callsAnswered: OverviewMetric;
     readonly aiBookings: OverviewMetric;

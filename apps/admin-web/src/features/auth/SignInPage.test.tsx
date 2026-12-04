@@ -8,7 +8,10 @@ import {
   FORBIDDEN_TYPE,
 } from '@clinicai/api-client';
 import { problem, renderWith, stubClient, user } from '../../test-support/harness';
+import { Route, Routes, useLocation } from 'react-router';
 import { AppRoutes } from '../../app/routes';
+import { RequireSession } from '../../app/RequireSession';
+import { SignInPage } from './SignInPage';
 
 /**
  * The console's copy of these tests.
@@ -139,6 +142,31 @@ describe('where it goes next', () => {
     await signIn('super.admin@clinicai.test', 'password');
 
     expect(await screen.findByRole('heading', { name: 'Monitoring' })).toBeInTheDocument();
+  });
+
+  it('keeps the query of the page they asked for', async () => {
+    const Probe = () => {
+      const location = useLocation();
+      return <p>{`At ${location.pathname}${location.search}`}</p>;
+    };
+    const stub = stubClient({ user: user('SUPER_ADMIN') });
+    renderWith(
+      <Routes>
+        <Route path="/sign-in" element={<SignInPage audienceNote="Test" />} />
+        <Route element={<RequireSession />}>
+          <Route path="/somewhere" element={<Probe />} />
+        </Route>
+      </Routes>,
+      stub,
+      ['/somewhere?open=0199ff00-0000-7000-8000-000000010555'],
+    );
+
+    await screen.findByRole('button', { name: 'Sign in' });
+    await signIn('super.admin@clinicai.test', 'password');
+
+    expect(
+      await screen.findByText('At /somewhere?open=0199ff00-0000-7000-8000-000000010555'),
+    ).toBeInTheDocument();
   });
 
   it('sends a user with a temporary password to the change screen, not to the dashboard', async () => {

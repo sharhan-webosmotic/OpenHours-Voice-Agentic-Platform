@@ -19,7 +19,7 @@ const AUTHENTICATED: readonly RequestHandler[] = [
 registerRoute({
   method: 'get',
   path: '/api/v1/analytics/overview',
-  summary: 'The overview cards: calls, AI bookings, requests and attention',
+  summary: 'The dashboard figures for calls, bookings, requests, attention and billed AI visits',
   query: schemas.overviewQuerySchema,
   response: schemas.overviewResponseSchema,
   permission: 'analytics:read',

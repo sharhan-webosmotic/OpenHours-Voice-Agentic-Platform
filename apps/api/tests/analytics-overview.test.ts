@@ -238,10 +238,70 @@ describe('the overview, last 7 days', () => {
     expect(result.kpis.bookingRequests).toEqual({ value: 2, today: 1 });
   });
 
-  it('returns no revenue figure while one is not agreed (D-023)', async () => {
-    const result = await overview(owner, undefined, '7d', NOW);
+  it('totals current bills for completed AI visits by clinic day, including rescheduled visits', async () => {
+    await asPlatform(ownerClient(), async (tx) => {
+      const visit = async (
+        graph: OrganisationGraph,
+        start: string,
+        amounts: readonly number[],
+        options: {
+          source?: 'VOICE_AGENT' | 'DASHBOARD';
+          status?: 'COMPLETED' | 'NO_SHOW' | 'CANCELLED';
+          rescheduledFromId?: string;
+        } = {},
+      ) => {
+        const startAt = new Date(start);
+        const id = uuidV7();
+        const serviceId = graph.ids.services ?? '';
+        await tx.appointment.create({
+          data: {
+            id,
+            organisationId: graph.organisationId,
+            patientId: graph.ids.patients ?? '',
+            doctorId: graph.ids.doctors ?? '',
+            serviceId,
+            startAt,
+            endAt: new Date(startAt.getTime() + 30 * 60_000),
+            status: options.status ?? 'COMPLETED',
+            source: options.source ?? 'VOICE_AGENT',
+            rescheduledFromId: options.rescheduledFromId ?? null,
+            priceMinor: 50_000,
+            paymentMode: amounts.length === 0 ? null : 'CASH',
+            createdAt: new Date('2025-01-01T00:00:00Z'),
+          },
+        });
+        await tx.visitCharge.createMany({
+          data: amounts.map((amountMinor) => ({
+            id: uuidV7(),
+            organisationId: graph.organisationId,
+            appointmentId: id,
+            serviceId,
+            name: 'Visit service',
+            amountMinor,
+          })),
+        });
+        return id;
+      };
 
-    expect('revenue' in result).toBe(false);
+      const original = await visit(clinic, '2026-11-01T05:30:00Z', [], { status: 'CANCELLED' });
+      // 19:00 UTC on 2 November is 00:30 on 3 November in Kolkata.
+      await visit(clinic, '2026-11-02T19:00:00Z', [20_000, 5_050], { rescheduledFromId: original });
+      await visit(clinic, '2026-11-02T05:30:00Z', [10_000]);
+      await visit(clinic, '2026-11-01T05:30:00Z', [30_000]);
+      await visit(clinic, '2026-10-01T05:30:00Z', [40_000]);
+      await visit(clinic, '2026-11-03T03:30:00Z', [8_000], { source: 'DASHBOARD' });
+      await visit(clinic, '2026-11-03T04:30:00Z', [], { status: 'NO_SHOW' });
+      await visit(clinic, '2026-11-03T05:30:00Z', []);
+      await visit(other, '2026-11-03T05:30:00Z', [9_000]);
+    });
+
+    const result = await overview(owner, undefined, 'today', NOW);
+    expect(result.aiRevenue).toEqual({
+      today: 25_050,
+      week: 35_050,
+      month: 65_050,
+      total: 105_050,
+    });
   });
 
   it('does not count a rescheduled AI booking as a second booking, whoever moved it', async () => {
@@ -297,5 +357,6 @@ describe('a doctor reads only their own', () => {
      */
     expect(result.kpis.callsAnswered.value).toBe(0);
     expect(result.kpis.aiBookings.value).toBe(0);
+    expect(result.aiRevenue).toEqual({ today: 0, week: 0, month: 0, total: 0 });
   });
 });

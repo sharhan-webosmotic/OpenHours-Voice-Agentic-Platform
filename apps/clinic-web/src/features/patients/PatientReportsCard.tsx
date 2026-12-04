@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { Spinner } from '../../components/ui/Spinner';
 import { errorMessage } from '../../lib/problem';
+import { useToast } from '../../components/ui/Toast';
 import { formatDate } from '../../lib/clinicTime';
 import { useCan } from '../../lib/useCan';
 import { usePatientReportFileUrlMutation, usePatientReportsQuery } from './api';
@@ -77,7 +78,7 @@ export const PatientReportsCard = ({
   const { uploadAll, progress } = useReportUploads();
   const [openingId, setOpeningId] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const toast = useToast();
 
   const open = async (reportId: string): Promise<void> => {
     setProblem(undefined);
@@ -86,7 +87,7 @@ export const PatientReportsCard = ({
       const { url } = await mintFileUrl(reportId).unwrap();
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (error) {
-      setProblem(errorMessage(error, 'The report could not be opened. Try again.'));
+      toast.error(errorMessage(error, 'The report could not be opened. Try again.'));
     } finally {
       setOpeningId(undefined);
     }
@@ -94,7 +95,6 @@ export const PatientReportsCard = ({
 
   const upload = async (chosen: readonly File[]): Promise<void> => {
     setProblem(undefined);
-    setNotice(undefined);
     const { files, problem: rejected } = addReportFiles([], chosen);
 
     if (files.length === 0) {
@@ -104,14 +104,16 @@ export const PatientReportsCard = ({
 
     const outcome = await uploadAll(patientId, files);
     const sent = files.length - outcome.failed.length;
-    setNotice(sent === 0 ? undefined : `${String(sent)} report${sent === 1 ? '' : 's'} uploaded.`);
-    const failures = [
-      rejected,
-      outcome.failed.length === 0
-        ? undefined
-        : `${String(outcome.failed.length)} could not be uploaded. ${outcome.problem ?? ''}`,
-    ].filter((part) => part !== undefined);
-    setProblem(failures.length === 0 ? undefined : failures.join(' '));
+    if (sent > 0) {
+      toast.success(`${String(sent)} report${sent === 1 ? '' : 's'} uploaded`);
+    }
+    if (outcome.failed.length > 0) {
+      toast.error(
+        `${String(outcome.failed.length)} could not be uploaded. ${outcome.problem ?? ''}`.trim(),
+      );
+    }
+    // A file refused before sending (wrong type, too large) stays beside the upload control.
+    setProblem(rejected);
   };
 
   const items = reports.data?.items ?? [];
@@ -154,7 +156,6 @@ export const PatientReportsCard = ({
           Uploading report {progress.done + 1} of {progress.total}…
         </p>
       )}
-      {notice !== undefined && <Alert kind="success">{notice}</Alert>}
       {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
 
       {reports.isLoading ? (
