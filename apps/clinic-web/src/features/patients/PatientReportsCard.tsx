@@ -3,6 +3,7 @@ import { FileText, Image as ImageIcon, Upload } from 'lucide-react';
 import type { PatientReport } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { DocumentViewer, documentKind } from '../../components/document-viewer/DocumentViewer';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { Spinner } from '../../components/ui/Spinner';
 import { errorMessage } from '../../lib/problem';
@@ -19,8 +20,8 @@ import {
 
 /**
  * The profile's previous medical reports (D-028): the list, a way to open each, and a way to
- * add more. Opened as a prescription is, from a link that expires in minutes and is fetched
- * at the click, so it is never stale and never cached.
+ * add more. Opened as a prescription is, in the document viewer, from a link that expires in
+ * minutes and is fetched at the click, so it is never stale and never cached.
  *
  * Rendered only for a role that may read reports; the upload button only for one that may
  * add them. Both are cosmetic, and the API answers the same way whatever this shows.
@@ -77,15 +78,19 @@ export const PatientReportsCard = ({
   const [mintFileUrl] = usePatientReportFileUrlMutation();
   const { uploadAll, progress } = useReportUploads();
   const [openingId, setOpeningId] = useState<string | undefined>(undefined);
+  const [viewing, setViewing] = useState<{
+    readonly report: PatientReport;
+    readonly url: string;
+  }>();
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const toast = useToast();
 
-  const open = async (reportId: string): Promise<void> => {
+  const open = async (report: PatientReport): Promise<void> => {
     setProblem(undefined);
-    setOpeningId(reportId);
+    setOpeningId(report.id);
     try {
-      const { url } = await mintFileUrl(reportId).unwrap();
-      window.open(url, '_blank', 'noopener,noreferrer');
+      const { url } = await mintFileUrl(report.id).unwrap();
+      setViewing({ report, url });
     } catch (error) {
       toast.error(errorMessage(error, 'The report could not be opened. Try again.'));
     } finally {
@@ -182,10 +187,26 @@ export const PatientReportsCard = ({
               report={report}
               timeZone={timeZone}
               opening={openingId === report.id}
-              onOpen={() => void open(report.id)}
+              onOpen={() => void open(report)}
             />
           ))}
         </ul>
+      )}
+
+      {viewing !== undefined && (
+        <DocumentViewer
+          url={viewing.url}
+          kind={documentKind(viewing.report.contentType)}
+          title={kindLabel(viewing.report)}
+          subtitle={
+            <span className="text-muted text-xs">
+              Added {formatDate(viewing.report.createdAt, timeZone)}
+            </span>
+          }
+          onClose={() => {
+            setViewing(undefined);
+          }}
+        />
       )}
     </Card>
   );

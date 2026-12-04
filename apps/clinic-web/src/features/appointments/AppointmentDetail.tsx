@@ -5,6 +5,7 @@ import type { AppointmentView } from '@clinicai/api-client';
 import { CallRecording } from '../calls/CallRecording';
 import { canTransition } from '@clinicai/shared';
 import { Button } from '../../components/ui/Button';
+import { DocumentViewer, documentKind } from '../../components/document-viewer/DocumentViewer';
 import { Overlay } from '../../components/ui/Overlay';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
@@ -96,19 +97,20 @@ export const AppointmentDetail = ({
 
   const [confirming, setConfirming] = useState(false);
   const [mintFileUrl, minting] = usePrescriptionFileUrlMutation();
+  const [viewingUrl, setViewingUrl] = useState<string>();
   const [reason, setReason] = useState('');
   const toast = useToast();
 
   const busy = cancelling.isLoading || changing.isLoading;
 
   /**
-   * Opens the prescription in a new tab from a link that expires in minutes, fetched at the
-   * click so it is never stale and never cached.
+   * Opens the prescription in the document viewer, over this drawer, from a link that expires
+   * in minutes, fetched at the click so it is never stale and never cached.
    */
   const openPrescription = async (prescriptionId: string): Promise<void> => {
     try {
       const { url } = await mintFileUrl(prescriptionId).unwrap();
-      window.open(url, '_blank', 'noopener,noreferrer');
+      setViewingUrl(url);
     } catch (error) {
       toast.error(errorMessage(error, 'The prescription could not be opened. Try again.'));
     }
@@ -450,6 +452,24 @@ export const AppointmentDetail = ({
             }}
           />
         </div>
+      )}
+
+      {viewingUrl !== undefined && appointment.prescription !== null && (
+        <DocumentViewer
+          url={viewingUrl}
+          kind={documentKind(appointment.prescription.contentType)}
+          title="Prescription"
+          subtitle={
+            appointment.prescription.issuedAt !== null && (
+              <span className="text-muted text-xs">
+                {formatLongDate(appointment.prescription.issuedAt, timeZone)}
+              </span>
+            )
+          }
+          onClose={() => {
+            setViewingUrl(undefined);
+          }}
+        />
       )}
     </Overlay>
   );

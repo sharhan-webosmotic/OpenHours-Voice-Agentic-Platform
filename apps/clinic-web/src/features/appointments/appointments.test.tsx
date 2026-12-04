@@ -309,7 +309,7 @@ describe('the drawer reads a visit (2026-11-30)', () => {
     expect(within(dialog).queryByText('Visit outcome')).not.toBeInTheDocument();
   });
 
-  it('opens a recorded prescription from a link fetched at the click', async () => {
+  it('opens a recorded prescription in the viewer, from a link fetched at the click', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const stub = signedIn({
       ...baseRoutes,
@@ -340,13 +340,20 @@ describe('the drawer reads a visit (2026-11-30)', () => {
     expect(within(dialog).getByText('Mon, 23 Nov 2026')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'View prescription' }));
 
+    const viewer = await screen.findByRole('dialog', { name: 'Prescription' });
+    expect(within(viewer).getByRole('img', { name: 'Prescription' })).toHaveAttribute(
+      'src',
+      'https://storage.example.test/rx?signed',
+    );
+    // In the dashboard, not a new tab.
+    expect(open).not.toHaveBeenCalled();
+
+    // Escape closes the viewer alone: the drawer it opened over stays.
+    await userEvent.keyboard('{Escape}');
     await waitFor(() => {
-      expect(open).toHaveBeenCalledWith(
-        'https://storage.example.test/rx?signed',
-        '_blank',
-        'noopener,noreferrer',
-      );
+      expect(screen.queryByRole('dialog', { name: 'Prescription' })).not.toBeInTheDocument();
     });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     open.mockRestore();
   });
 

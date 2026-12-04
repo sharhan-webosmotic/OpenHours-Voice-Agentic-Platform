@@ -59,8 +59,14 @@ export type OverlayProps = {
    * WIDER, SO LESS SCROLLS (2026-11-26). At 880px and 576px the booking sheet and the patient
    * form scrolled on a laptop screen. The forms now lay their sections side by side at this
    * width, so they need less height.
+   *
+   * `full` (2026-12-04) for the document viewer: most of the screen, a single compact header
+   * row that carries `actions` beside the title, and a body with no padding and no scroll of
+   * its own, because the viewer scrolls its pages itself.
    */
-  readonly size?: 'standard' | 'wide' | undefined;
+  readonly size?: 'standard' | 'wide' | 'full' | undefined;
+  /** Controls in the header row, between the title and the close button. */
+  readonly actions?: ReactNode | undefined;
   /**
    * `columns`: the body does not scroll and the content's own columns do, so a record's
    * facts stay put while a long transcript beside them scrolls (from md up; a narrow screen
@@ -79,6 +85,7 @@ export const Overlay = ({
   onClose,
   children,
   footer,
+  actions,
   size = 'standard',
   scroll = 'body',
   placement = 'center',
@@ -167,6 +174,7 @@ export const Overlay = ({
   }, [onClose]);
 
   const drawer = placement === 'drawer';
+  const full = size === 'full';
 
   return createPortal(
     <div
@@ -186,11 +194,13 @@ export const Overlay = ({
           'flex w-full flex-col overflow-hidden bg-surface shadow-modal outline-none',
           drawer
             ? 'h-full max-w-[620px] rounded-l-[24px]'
-            : cn(
-                'max-h-[min(92vh,900px)] rounded-[20px]',
-                size === 'wide' ? 'max-w-[1120px]' : 'max-w-2xl',
-                scroll === 'columns' && 'md:h-[min(92vh,900px)]',
-              ),
+            : full
+              ? 'h-[min(calc(100dvh-6rem),760px)] max-w-[1080px] rounded-[20px]'
+              : cn(
+                  'max-h-[min(92vh,900px)] rounded-[20px]',
+                  size === 'wide' ? 'max-w-[1120px]' : 'max-w-2xl',
+                  scroll === 'columns' && 'md:h-[min(92vh,900px)]',
+                ),
         )}
         // A click inside the panel must not reach the backdrop's dismiss handler.
         onClick={(event) => {
@@ -201,16 +211,37 @@ export const Overlay = ({
          * The reference's header: a 12px accent eyebrow with wide tracking, a 22px bold
          * title, and a 34px close button on the chrome border.
          */}
-        <div className="flex items-start justify-between gap-4 border-border-chrome border-b px-7 pt-6 pb-5">
-          <div className="flex flex-col gap-1.5">
+        <div
+          className={cn(
+            'flex justify-between border-border-chrome border-b',
+            full
+              ? 'flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3'
+              : 'items-start gap-4 px-7 pt-6 pb-5',
+          )}
+        >
+          <div className={cn('flex min-w-0 flex-col', full ? 'gap-0.5' : 'gap-1.5')}>
             {eyebrow !== undefined && (
               <span className="font-bold text-accent text-xs uppercase tracking-[1px]">
                 {eyebrow}
               </span>
             )}
-            <h2 className="m-0 font-bold text-xl text-default tracking-[-0.4px]">{title}</h2>
+            <h2
+              className={cn(
+                'm-0 font-bold text-default',
+                full ? 'truncate text-base' : 'text-xl tracking-[-0.4px]',
+              )}
+            >
+              {title}
+            </h2>
             {subtitle}
           </div>
+
+          {actions !== undefined && (
+            // Its own line under the title on a narrow screen, beside it from md up.
+            <div className="order-last flex w-full justify-center md:order-none md:ml-auto md:w-auto">
+              {actions}
+            </div>
+          )}
 
           <button
             type="button"
@@ -223,10 +254,14 @@ export const Overlay = ({
         </div>
 
         <div
-          className={cn(
-            'min-h-0 flex-1 overflow-y-auto px-7',
-            scroll === 'columns' ? 'py-6 md:overflow-hidden md:py-0' : 'py-6',
-          )}
+          className={
+            size === 'full'
+              ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+              : cn(
+                  'min-h-0 flex-1 overflow-y-auto px-7',
+                  scroll === 'columns' ? 'py-6 md:overflow-hidden md:py-0' : 'py-6',
+                )
+          }
         >
           {children}
         </div>
