@@ -195,8 +195,11 @@ describe('the session ending on its own', () => {
     // stand and the screen explains itself.
     stub.bus.emit();
 
-    const note = await screen.findByRole('status');
-    expect(note).toHaveTextContent('Your session has ended');
+    // Waited for rather than found: the page loader is a `status` region too, and it shows
+    // first while the sign-in screen loads.
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('Your session has ended');
+    });
     // `status`, not `alert`. An expiry is the product behaving normally, not the user
     // making a mistake, so it must not interrupt a screen reader.
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

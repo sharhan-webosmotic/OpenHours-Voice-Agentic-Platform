@@ -1,7 +1,7 @@
-import { lazy, Suspense, type ReactElement } from 'react';
+import { lazy, Suspense, useEffect, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import type { Action, Resource } from '@clinicai/shared';
-import { Spinner } from '../components/ui/Spinner';
+import { DelayedLoading } from '../components/ui/Loading';
 import { ChangePasswordPage } from '../features/auth/ChangePasswordPage';
 import { NoAccessPage } from '../features/auth/NoAccessPage';
 import { SignInPage } from '../features/auth/SignInPage';
@@ -153,7 +153,7 @@ const NotFound = () => {
   return <Navigate to="/" replace state={{ unknownPath: location.pathname }} />;
 };
 
-export const AppRoutes = () => (
+const AppRouteTable = () => (
   <Routes>
     <Route path="/sign-in" element={<SignInPage audienceNote="ClinicAI admin console" />} />
     <Route path="/change-password" element={<ChangePasswordPage />} />
@@ -171,7 +171,9 @@ export const AppRoutes = () => (
                 action={route.action}
                 fallback={<NoAccessPage />}
               >
-                <Suspense fallback={<Spinner />}>{route.element}</Suspense>
+                <Suspense fallback={<DelayedLoading label="Loading the page" />}>
+                  {route.element}
+                </Suspense>
               </RequirePermission>
             }
           />
@@ -186,7 +188,9 @@ export const AppRoutes = () => (
                 action={item.action}
                 fallback={<NoAccessPage />}
               >
-                <Suspense fallback={<Spinner />}>{ELEMENTS[item.path]}</Suspense>
+                <Suspense fallback={<DelayedLoading label="Loading the page" />}>
+                  {ELEMENTS[item.path]}
+                </Suspense>
               </RequirePermission>
             }
           />
@@ -196,3 +200,27 @@ export const AppRoutes = () => (
     </Route>
   </Routes>
 );
+
+/**
+ * Fetches every screen while the session is still being restored (2026-12-04), so moving
+ * between screens never waits on a download. Kept identical to the clinic dashboard's (D-009).
+ *
+ * A failed prefetch is dropped on purpose: it changes nothing a user sees, and the same
+ * import runs again when the screen is opened, where a real failure reaches the error
+ * boundary.
+ */
+const usePrefetchScreens = (): void => {
+  const { status } = useAuth();
+  const wanted = status !== 'signed-out';
+
+  useEffect(() => {
+    if (wanted) {
+      preloadPages().catch(() => undefined);
+    }
+  }, [wanted]);
+};
+
+export const AppRoutes = () => {
+  usePrefetchScreens();
+  return <AppRouteTable />;
+};
