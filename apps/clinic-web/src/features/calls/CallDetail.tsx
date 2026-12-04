@@ -4,7 +4,7 @@ import { Bot, UserRound } from 'lucide-react';
 import type { CallView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Overlay } from '../../components/ui/Overlay';
-import { Spinner } from '../../components/ui/Spinner';
+import { ListSkeleton } from '../../components/ui/Skeleton';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
@@ -224,7 +224,7 @@ export const CallDetail = ({
             )}
           </div>
 
-          {detail.isLoading && <Spinner />}
+          {detail.isLoading && <ListSkeleton label="Loading the call" rows={5} />}
 
           {detail.isError && (
             <Alert kind="danger">
