@@ -5,7 +5,7 @@ import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader, Chip } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Spinner } from '../../components/ui/Spinner';
+import { PageSkeleton } from '../../components/ui/Skeleton';
 import { MetricRow } from '../../components/ui/Stat';
 import { Badge } from '../../components/ui/Table';
 import { errorMessage } from '../../lib/problem';
@@ -37,7 +37,7 @@ export const StaffPage = () => {
   const { data: clinic, isLoading, isError, error, refetch } = useClinic();
 
   if (isLoading) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the staff" cards={1} />;
   }
 
   if (isError) {
@@ -57,7 +57,7 @@ export const StaffPage = () => {
   }
 
   if (clinic === undefined) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the staff" cards={1} />;
   }
 
   const doctor = clinic.doctors.find((candidate) => candidate.active) ?? clinic.doctors[0];

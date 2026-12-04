@@ -6,7 +6,7 @@ import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { SexIcon } from '../../components/ui/SexIcon';
-import { Spinner } from '../../components/ui/Spinner';
+import { PageSkeleton } from '../../components/ui/Skeleton';
 import { cn } from '../../components/ui/cn';
 import type { PatientSex } from '@clinicai/shared';
 import { useCan } from '../../lib/useCan';
@@ -75,7 +75,7 @@ export const PatientProfilePage = () => {
   });
 
   if (isLoading || clinicLoading) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the patient" cards={3} />;
   }
 
   if (isError) {
@@ -106,7 +106,7 @@ export const PatientProfilePage = () => {
   }
 
   if (patient === undefined) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the patient" cards={3} />;
   }
 
   const facts: readonly { readonly label: string; readonly value: string }[] = [

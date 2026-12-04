@@ -4,7 +4,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Spinner } from '../../components/ui/Spinner';
+import { PageSkeleton } from '../../components/ui/Skeleton';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
@@ -44,7 +44,7 @@ export const ServicesPage = () => {
   const toast = useToast();
 
   if (isLoading) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the services" cards={1} />;
   }
 
   if (isError) {
@@ -64,7 +64,7 @@ export const ServicesPage = () => {
   }
 
   if (clinic === undefined) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the services" cards={1} />;
   }
 
   const toggle = async (service: ServiceView): Promise<void> => {

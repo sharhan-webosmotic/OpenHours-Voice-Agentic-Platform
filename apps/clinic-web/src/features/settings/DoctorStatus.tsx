@@ -4,7 +4,7 @@ import { SLOT_HOLDING_STATUSES } from '@clinicai/shared';
 import type { DoctorView } from '@clinicai/api-client';
 import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
-import { Spinner } from '../../components/ui/Spinner';
+import { Loading } from '../../components/ui/Loading';
 import { useToast } from '../../components/ui/Toast';
 import { errorMessage } from '../../lib/problem';
 import { useAppointmentsQuery } from '../appointments/api';
@@ -33,7 +33,7 @@ const UpcomingCount = ({
   });
 
   if (upcoming.isLoading) {
-    return <Spinner />;
+    return <Loading label="Counting their upcoming appointments" className="py-4" />;
   }
   if (upcoming.data === undefined) {
     return (
