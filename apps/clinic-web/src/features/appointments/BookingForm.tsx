@@ -7,7 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { DatePicker } from '../../components/ui/DatePicker';
 import { Overlay } from '../../components/ui/Overlay';
 import { SelectField, TextAreaField } from '../../components/ui/Input';
-import { Spinner } from '../../components/ui/Spinner';
+import { Loading } from '../../components/ui/Loading';
 import { TimePicker } from '../../components/ui/TimePicker';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
@@ -312,7 +312,7 @@ export const BookingForm = ({
           </>
         }
       >
-        {clinicLoading && <Spinner />}
+        {clinicLoading && <Loading label="Loading the clinic" />}
 
         {!clinicLoading && (
           /*
@@ -493,7 +493,9 @@ export const BookingForm = ({
                       </p>
                     )}
 
-                    {availability.isFetching && available === undefined && <Spinner />}
+                    {availability.isFetching && available === undefined && (
+                      <Loading label="Loading the free times" />
+                    )}
 
                     {available !== undefined && available.slots.length === 0 && (
                       <p className="m-0 text-muted text-xs">

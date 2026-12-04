@@ -3,7 +3,7 @@ import { Clock, Moon, Sun, Sunrise } from 'lucide-react';
 import type { AvailabilityReason, AvailabilitySlot } from '@clinicai/api-client';
 import { CardHeader, Chip } from '../../components/ui/Card';
 import { Select } from '../../components/ui/Select';
-import { Spinner } from '../../components/ui/Spinner';
+import { Skeleton, SkeletonRegion } from '../../components/ui/Skeleton';
 import { cn } from '../../components/ui/cn';
 import { formatTime } from '../../lib/clinicTime';
 import { isClinicDay } from '@clinicai/shared';
@@ -154,7 +154,16 @@ export const FreeSlotsCard = ({
         </p>
       )}
 
-      {slots.isFetching && slots.currentData === undefined && <Spinner />}
+      {slots.isFetching && slots.currentData === undefined && (
+        <SkeletonRegion
+          label="Loading the free times"
+          className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 py-2"
+        >
+          {Array.from({ length: 12 }, (_, slot) => (
+            <Skeleton key={slot} className="h-9 rounded-lg" />
+          ))}
+        </SkeletonRegion>
+      )}
 
       {slots.isError && (
         <p className="m-0 py-6 text-center text-muted text-xs">

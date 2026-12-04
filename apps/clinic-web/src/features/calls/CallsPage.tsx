@@ -16,7 +16,7 @@ import { Button } from '../../components/ui/Button';
 import { Avatar } from '../../components/ui/Avatar';
 import { cn } from '../../components/ui/cn';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Spinner } from '../../components/ui/Spinner';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 import { Badge, Cell, Row, Table } from '../../components/ui/Table';
 import { DateInput, Pager, SearchInput } from '../../components/ui/Toolbar';
 import { errorMessage } from '../../lib/problem';
@@ -301,7 +301,7 @@ export const CallsPage = () => {
         </div>
       </div>
 
-      {(isLoading || clinicLoading) && <Spinner />}
+      {(isLoading || clinicLoading) && <TableSkeleton label="Loading the calls" columns={6} />}
 
       {isError && (
         <div className="flex flex-col items-start gap-3">

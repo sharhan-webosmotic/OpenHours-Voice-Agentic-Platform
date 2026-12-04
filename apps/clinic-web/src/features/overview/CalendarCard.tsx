@@ -5,7 +5,7 @@ import type { AppointmentView } from '@clinicai/api-client';
 import { addDays, isClinicDay, weekdayOf, type AppointmentStatus } from '@clinicai/shared';
 import { Button } from '../../components/ui/Button';
 import { CardHeader, Chip } from '../../components/ui/Card';
-import { Spinner } from '../../components/ui/Spinner';
+import { ListSkeleton } from '../../components/ui/Skeleton';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 import { clinicDay, formatTime } from '../../lib/clinicTime';
@@ -302,9 +302,7 @@ export const CalendarCard = ({
         </div>
 
         {day.isFetching && day.data === undefined && (
-          <div className="py-4">
-            <Spinner />
-          </div>
+          <ListSkeleton label="Loading the day" rows={3} className="py-4" />
         )}
 
         {day.data !== undefined && appointments.length === 0 && (

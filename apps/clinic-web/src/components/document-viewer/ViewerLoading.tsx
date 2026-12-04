@@ -1,11 +1,4 @@
-import { Spinner } from '../ui/Spinner';
+import { Loading } from '../ui/Loading';
 
-/** The wait while a file downloads, announced once by its region rather than by the spinner. */
-export const ViewerLoading = () => (
-  <div role="status" className="grid h-full min-h-40 place-items-center text-muted text-sm">
-    <span className="flex items-center gap-2">
-      <Spinner />
-      Loading the file
-    </span>
-  </div>
-);
+/** The wait while a file downloads, centred in the area the file will fill. */
+export const ViewerLoading = () => <Loading label="Loading the file" className="h-full" />;

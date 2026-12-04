@@ -12,7 +12,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
 import { Overlay } from '../../components/ui/Overlay';
-import { Spinner } from '../../components/ui/Spinner';
+import { Loading } from '../../components/ui/Loading';
 import { formatDateTime, formatMoney } from '../../lib/clinicTime';
 import { errorMessage } from '../../lib/problem';
 import { useVisitChargesHistoryQuery } from './api';
@@ -205,10 +205,7 @@ export const ChargesHistory = ({
   return (
     <Overlay eyebrow="VISIT CHARGES" title="Charges history" onClose={onClose}>
       {history.isLoading ? (
-        <div className="flex items-center justify-center py-6 text-muted">
-          <Spinner className="animate-spin" />
-          <span className="sr-only">Loading the charges history</span>
-        </div>
+        <Loading label="Loading the charges history" />
       ) : history.isError ? (
         <div className="flex flex-col items-start gap-3">
           <Alert kind="danger">

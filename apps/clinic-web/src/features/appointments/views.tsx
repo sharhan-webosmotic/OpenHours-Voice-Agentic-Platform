@@ -10,7 +10,8 @@ import {
 } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Card } from '../../components/ui/Card';
-import { Spinner } from '../../components/ui/Spinner';
+import { Loading } from '../../components/ui/Loading';
+import { ListSkeleton } from '../../components/ui/Skeleton';
 import { Badge } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
@@ -317,7 +318,9 @@ export const MonthView = ({
         </div>
 
         <div className="mt-4">
-          {day.isFetching && day.data === undefined && <Spinner />}
+          {day.isFetching && day.data === undefined && (
+            <ListSkeleton label="Loading the day" rows={4} />
+          )}
           {day.data !== undefined && appointments.length === 0 && (
             <FreeDay day={anchor} today={today} hours={hours} onBook={onBook} />
           )}
@@ -413,7 +416,7 @@ export const WeekView = ({ anchor, today, timeZone, onOpen, onBook }: ViewProps)
                 </span>
               </div>
 
-              {week.isLoading && <Spinner />}
+              {week.isLoading && <Loading label="Loading the week" />}
 
               {items.map((appointment) => (
                 <button
@@ -545,7 +548,9 @@ export const DayView = ({
         )}
       </div>
 
-      {day.isFetching && day.data === undefined && <Spinner />}
+      {day.isFetching && day.data === undefined && (
+        <ListSkeleton label="Loading the day" rows={4} />
+      )}
 
       <ol className="m-0 list-none p-0" aria-label="Appointments by hour">
         {rows.map((hour) => {

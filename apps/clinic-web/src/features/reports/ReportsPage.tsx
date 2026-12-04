@@ -6,7 +6,7 @@ import { REPORT_TYPES, addDays, reportRangeSchema } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
-import { Spinner } from '../../components/ui/Spinner';
+import { PageSkeleton, TableSkeleton } from '../../components/ui/Skeleton';
 import { DateInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { clinicToday } from '../../lib/clinicTime';
@@ -67,7 +67,7 @@ export const ReportsPage = () => {
   const { data: clinic, isLoading } = useClinic();
 
   if (isLoading) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading reports" cards={2} />;
   }
 
   return <ReportsContent timeZone={clinic?.organisation.timezone ?? 'UTC'} />;
@@ -225,7 +225,7 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
       </Card>
 
       {report.isFetching && report.currentData === undefined ? (
-        <Spinner />
+        <TableSkeleton label="Loading the report" columns={8} rows={8} />
       ) : report.isError ? (
         <div className="flex flex-col items-start gap-3">
           <Alert kind="danger">{errorMessage(report.error, 'The report could not be made.')}</Alert>

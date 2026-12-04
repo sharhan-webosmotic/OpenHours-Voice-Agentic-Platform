@@ -6,7 +6,8 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { CardHeader } from '../../components/ui/Card';
 import { cn } from '../../components/ui/cn';
-import { Spinner } from '../../components/ui/Spinner';
+import { ListSkeleton } from '../../components/ui/Skeleton';
+import { OverviewSkeleton } from './OverviewSkeleton';
 import { Badge } from '../../components/ui/Table';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
@@ -98,7 +99,7 @@ export const OverviewPage = () => {
   const counts = todayCounts(todayAgenda.data?.appointments, now, timeZone);
 
   if (clinicLoading || today === '') {
-    return <Spinner />;
+    return <OverviewSkeleton />;
   }
 
   return (
@@ -222,7 +223,7 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
         aside={<ViewAll to="/calls" label="View all calls" />}
       />
 
-      {isLoading && <Spinner />}
+      {isLoading && <ListSkeleton label="Loading the calls" rows={5} className="py-2" />}
 
       {data !== undefined && data.items.length === 0 && (
         <p className="m-0 py-6 text-center text-muted text-xs">

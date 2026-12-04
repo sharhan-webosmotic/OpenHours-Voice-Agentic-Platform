@@ -5,7 +5,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { DocumentViewer, documentKind } from '../../components/document-viewer/DocumentViewer';
 import { Card, CardHeader } from '../../components/ui/Card';
-import { Spinner } from '../../components/ui/Spinner';
+import { ListSkeleton } from '../../components/ui/Skeleton';
 import { errorMessage } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
 import { formatDate } from '../../lib/clinicTime';
@@ -164,7 +164,7 @@ export const PatientReportsCard = ({
       {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
 
       {reports.isLoading ? (
-        <Spinner />
+        <ListSkeleton label="Loading the reports" rows={2} />
       ) : reports.isError ? (
         <div className="flex flex-col items-start gap-3">
           <Alert kind="danger">

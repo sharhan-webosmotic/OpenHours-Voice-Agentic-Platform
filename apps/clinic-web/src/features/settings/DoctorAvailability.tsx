@@ -6,7 +6,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
-import { Spinner } from '../../components/ui/Spinner';
+import { Loading } from '../../components/ui/Loading';
 import { errorMessage } from '../../lib/problem';
 import { useCan } from '../../lib/useCan';
 import { useDoctorHoursQuery, useReplaceDoctorHoursMutation } from '../clinic/api';
@@ -156,7 +156,7 @@ export const DoctorAvailability = ({
       )}
 
       <div className="flex min-w-0 flex-col gap-4 2xl:min-h-0 2xl:overflow-y-auto">
-        {doctor === undefined && selected !== undefined && <Spinner />}
+        {doctor === undefined && selected !== undefined && <Loading label="Loading the doctor" />}
 
         {doctor !== undefined && (
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -193,7 +193,9 @@ export const DoctorAvailability = ({
             </Button>
           </div>
         )}
-        {hours.isFetching && hours.currentData === undefined && <Spinner />}
+        {hours.isFetching && hours.currentData === undefined && (
+          <Loading label="Loading the hours" />
+        )}
 
         {hours.currentData !== undefined && doctor !== undefined && (
           <WeeklyHoursEditor
