@@ -28,7 +28,11 @@ export const inboundCallFinished = {
   metadata: { clinic_id: '00000000-0000-0000-0000-000000000000' },
   interaction_transcript: [
     { role: 'assistant', en_text: 'Good morning, this is the clinic. How can I help?' },
-    { role: 'user', en_text: 'I need an appointment on Tuesday.', indic_text: '...' },
+    {
+      role: 'user',
+      en_text: 'I need an appointment on Tuesday.',
+      indic_text: 'मुझे मंगलवार को अपॉइंटमेंट चाहिए।',
+    },
     { role: 'assistant', en_text: 'There is ten thirty. Shall I book that?' },
     { role: 'user', en_text: 'Yes please.' },
   ],
