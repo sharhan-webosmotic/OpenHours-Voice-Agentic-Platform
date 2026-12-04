@@ -26,14 +26,15 @@ export type ParsedRow =
     };
 
 /**
- * A heading as compared. Only its first non-empty line counts, because the template puts an
- * example on a second line of the heading cell. A trailing `*` is the template's mark for a
- * required column, not part of the heading.
+ * A heading as compared. Only its first non-empty line counts, because the older template put
+ * an example on a second line of the heading cell. A trailing `*` (the mark for a required
+ * column) and a trailing hint in brackets, such as "Date of birth (DD/MM/YYYY)" in the current
+ * template, are not part of the heading.
  */
 const normaliseHeader = (value: string): string =>
   (value.split(/\r?\n/).find((line) => line.trim() !== '') ?? '')
     .trim()
-    .replace(/\s*\*+$/, '')
+    .replace(/(\s*(\*+|\([^()]*\)))+$/, '')
     .toLowerCase()
     .replace(/\s+/g, ' ');
 
@@ -254,6 +255,13 @@ const findHeadings = (
 };
 
 /**
+ * The template's example row, recognised by its name alone (2026-12-04). A clinic that types a
+ * real patient over the name has made it a real row, whatever is left of the example beside it.
+ */
+const isTemplateSample = (cells: Partial<Record<PatientImportField, string>>): boolean =>
+  (cells.fullName ?? '').toLowerCase() === TEMPLATE_SAMPLE_NAME.toLowerCase();
+
+/**
  * The first sheet's patients: every row below the heading row, with the headings deciding the
  * columns. Row numbers are the sheet's own, so a problem points at the row a person sees.
  */
@@ -300,7 +308,7 @@ export const parseWorkbook = async (bytes: Uint8Array): Promise<readonly ParsedR
       cells[field] = text;
       empty &&= text === '';
     }
-    if (!empty) {
+    if (!empty && !isTemplateSample(cells)) {
       rows.push(parseRow(rowNumber, cells));
     }
   });
@@ -321,14 +329,21 @@ export const parseWorkbook = async (bytes: Uint8Array): Promise<readonly ParsedR
   return rows;
 };
 
-/** The template's heading row. Row 1 is one line of guidance, and patients go below this. */
+/** The template's heading row. Row 1 is one line of guidance. */
 export const TEMPLATE_HEADING_ROW = 2;
+
+/** The example under the headings, never imported. Patients start on the row after it. */
+export const TEMPLATE_SAMPLE_ROW = TEMPLATE_HEADING_ROW + 1;
+
+/** The example's name, which is what marks the row as the example when a file comes back. */
+export const TEMPLATE_SAMPLE_NAME = 'Example: Asha Sharma';
 
 /**
  * What the template shows for each column. Kept short on purpose: the people filling it in
- * should not have to read a paragraph. The example sits under the heading in the same cell,
- * and the tip appears only when a cell in the column is clicked. Both follow the rules a row is
- * actually held to: `patientSchema`, `phoneSchema`, and `dayOf` and `sexOf` above.
+ * should not have to read a paragraph. Each column's `sample` is its cell in the example row
+ * under the headings, which shows how to fill it in at a glance instead of a tip on every cell
+ * (2026-12-04). The samples follow the rules a row is actually held to: `patientSchema`,
+ * `phoneSchema`, and `dayOf` and `sexOf` above.
  *
  * `numFmt` is the column's cell format.
  *
@@ -346,72 +361,70 @@ const TEMPLATE_GUIDE: Readonly<
     PatientImportField,
     {
       readonly width: number;
-      readonly example: string;
-      readonly tip: string;
+      /** The format, in brackets after the heading, only where the value has one to follow. */
+      readonly hint?: string;
+      /** This column's cell in the example row. Synthetic, as all template data must be. */
+      readonly sample: string;
       readonly numFmt?: string;
     }
   >
 > = {
   fullName: {
-    width: 24,
-    example: 'e.g. Asha Rao',
-    tip: 'The patient’s name.',
+    width: 26,
+    sample: TEMPLATE_SAMPLE_NAME,
   },
   phone: {
-    width: 20,
-    example: 'e.g. 9876543210',
-    tip: 'Like 98765 43210 or +91 98765 43210. Spaces are fine.',
+    width: 18,
+    sample: '98765 43210',
     numFmt: '0',
   },
   dateOfBirth: {
-    width: 26,
-    example: 'e.g. 14/05/1990 or 1990-05-14',
-    tip: 'Like 14/05/1990 (day/month/year) or 1990-05-14.',
+    width: 28,
+    hint: 'DD/MM/YYYY',
+    sample: '14/05/1990',
     numFmt: '@',
   },
   sex: {
-    width: 16,
-    example: 'Female / Male (or F / M)',
-    tip: 'Type Female or Male (F or M also work).',
+    width: 26,
+    hint: 'Female/Male or F/M',
+    sample: 'Female',
   },
   email: {
-    width: 26,
-    example: 'e.g. asha@example.com',
-    tip: 'Like asha@example.com.',
+    width: 28,
+    sample: 'asha@example.com',
   },
   contactPhone: {
-    width: 20,
-    example: 'e.g. 9876543211',
-    tip: 'A second number to reach the patient on, written like Phone.',
+    width: 18,
+    sample: '98765 43211',
     numFmt: '0',
   },
   notes: {
-    width: 32,
-    example: 'e.g. Comes mornings',
-    tip: 'Anything the desk should know, up to 2,000 letters.',
+    width: 36,
+    sample: 'Prefers morning visits',
   },
 };
 
-const GUIDANCE_FILL: ExcelJS.Fill = {
-  type: 'pattern',
-  pattern: 'solid',
-  fgColor: { argb: 'FFFEF9C3' },
+/** What a heading cell reads: the name, then its format hint, then `*` if it must be filled. */
+export const templateHeading = (column: (typeof PATIENT_IMPORT_COLUMNS)[number]): string => {
+  const hint = TEMPLATE_GUIDE[column.field].hint;
+  return [column.header, hint === undefined ? '' : `(${hint})`, column.required ? '*' : '']
+    .filter((part) => part !== '')
+    .join(' ');
 };
+
 /**
- * Required and optional headings are told apart three ways, never by colour alone: the fill
- * (blue against grey), the `*`, and the word in the tip's title. White text passes contrast
- * on both fills.
+ * Required and optional headings are told apart two ways, never by colour alone: the fill
+ * (light blue against light grey) and the `*`, which the key in row 1 explains. Light fills with
+ * dark text (2026-12-04): the earlier navy and slate blocks read as heavy, and the grey example
+ * text squeezed under each heading was hard to read on them.
  */
-const REQUIRED_HEADING_FILL: ExcelJS.Fill = {
-  type: 'pattern',
-  pattern: 'solid',
-  fgColor: { argb: 'FF1E3A8A' },
-};
-const OPTIONAL_HEADING_FILL: ExcelJS.Fill = {
-  type: 'pattern',
-  pattern: 'solid',
-  fgColor: { argb: 'FF4B5563' },
-};
+const REQUIRED_HEADING = { fill: 'FFDBEAFE', text: 'FF1E3A8A', rule: 'FF1E3A8A' } as const;
+const OPTIONAL_HEADING = { fill: 'FFF3F4F6', text: 'FF374151', rule: 'FF9CA3AF' } as const;
+
+const MUTED_TEXT = 'FF6B7280';
+const MISSING_TEXT = 'FFB91C1C';
+const REPEAT_TEXT = 'FFB45309';
+const SAMPLE_FILL = 'FFF9FAFB';
 
 const MISSING_FILL: ExcelJS.Fill = {
   type: 'pattern',
@@ -476,25 +489,27 @@ const addRowChecks = (sheet: ExcelJS.Worksheet, firstRow: number, lastRow: numbe
 };
 
 /**
- * The template: one sheet, with as little to read as possible. Row 1 is one line saying how
- * to fill it in and what the colours mean. Row 2 is the headings, each with an example under
- * it in the same cell, frozen so they stay in view. Patients go from row 3 down. The parser
- * reads only the first line of a heading cell, so the example is never taken for a heading or
- * a patient, and it reads only below the heading row, so row 1 is never imported.
+ * The template: one sheet, with as little to read as possible (reworked 2026-12-04). Row 1 is
+ * a short key: what `*` means and what the two row colours mean, each colour word in its own
+ * colour. Row 2 is the headings on one line, frozen so they stay in view, with the format in
+ * brackets only where there is one to follow ("Date of birth (DD/MM/YYYY)"). Row 3 is one
+ * example patient in grey italics, frozen with the headings, and patients go from row 4 down.
+ * The parser ignores the bracketed hint and the `*` when matching a heading, reads only below
+ * the heading row, and skips the example by its name, so neither row 1 nor row 3 is imported.
  */
 export const buildTemplate = async (): Promise<Buffer> => {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'ClinicAI';
 
   const lastColumn = PATIENT_IMPORT_COLUMNS.length;
-  const firstDataRow = TEMPLATE_HEADING_ROW + 1;
-  const lastDataRow = TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS;
+  const firstDataRow = TEMPLATE_SAMPLE_ROW + 1;
+  const lastDataRow = TEMPLATE_SAMPLE_ROW + PATIENT_IMPORT_MAX_ROWS;
   const firstDataCell = `A${String(firstDataRow)}`;
   const sheet = workbook.addWorksheet('Patients', {
     views: [
       {
         state: 'frozen',
-        ySplit: TEMPLATE_HEADING_ROW,
+        ySplit: TEMPLATE_SAMPLE_ROW,
         topLeftCell: firstDataCell,
         activeCell: firstDataCell,
       },
@@ -503,13 +518,24 @@ export const buildTemplate = async (): Promise<Buffer> => {
 
   sheet.mergeCells(1, 1, 1, lastColumn);
   const guidance = sheet.getCell(1, 1);
-  guidance.value =
-    `Type one patient in each row, from row ${String(firstDataRow)}.   Blue heading with * = must fill.   ` +
-    'Red row = name or phone missing.   Yellow row = same patient twice.';
-  guidance.font = { bold: true, size: 12 };
-  guidance.fill = GUIDANCE_FILL;
-  guidance.alignment = { vertical: 'middle' };
-  sheet.getRow(1).height = 26;
+  const key = (text: string, color: string, bold = false): ExcelJS.RichText => ({
+    text,
+    font: { size: 10, bold, color: { argb: color } },
+  });
+  guidance.value = {
+    richText: [
+      key('* ', REQUIRED_HEADING.text, true),
+      key('Required', MUTED_TEXT),
+      key('      Red row ', MISSING_TEXT, true),
+      key('Name or phone missing', MUTED_TEXT),
+      key('      Yellow row ', REPEAT_TEXT, true),
+      key('Patient already listed', MUTED_TEXT),
+      key('      Grey row ', MUTED_TEXT, true),
+      key('Example, not imported', MUTED_TEXT),
+    ],
+  };
+  guidance.alignment = { vertical: 'middle', indent: 1 };
+  sheet.getRow(1).height = 22;
 
   PATIENT_IMPORT_COLUMNS.forEach((column, index) => {
     const guide = TEMPLATE_GUIDE[column.field];
@@ -521,38 +547,22 @@ export const buildTemplate = async (): Promise<Buffer> => {
       sheetColumn.numFmt = guide.numFmt;
     }
 
+    const look = column.required ? REQUIRED_HEADING : OPTIONAL_HEADING;
     const heading = sheet.getCell(TEMPLATE_HEADING_ROW, columnNumber);
-    heading.value = {
-      richText: [
-        {
-          text: column.required ? `${column.header} *` : column.header,
-          font: { bold: true, size: 11, color: { argb: 'FFFFFFFF' } },
-        },
-        {
-          text: `\n${guide.example}`,
-          font: { italic: true, size: 9, color: { argb: 'FFD1D5DB' } },
-        },
-      ],
-    };
-    heading.fill = column.required ? REQUIRED_HEADING_FILL : OPTIONAL_HEADING_FILL;
-    heading.alignment = { vertical: 'middle', wrapText: true };
+    heading.value = templateHeading(column);
+    heading.font = { bold: true, size: 11, color: { argb: look.text } };
+    heading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: look.fill } };
+    heading.border = { bottom: { style: 'medium', color: { argb: look.rule } } };
+    heading.alignment = { vertical: 'middle', indent: 1 };
 
-    // The tip shows when a cell is clicked. Every column is typed into, Sex included: the clinic
-    // asked for no dropdown, and the import's own check catches a value it cannot read.
-    const validation: ExcelJS.DataValidation = {
-      showInputMessage: true,
-      // The title is the tip's only bold line, so it carries whether the column must be filled.
-      promptTitle: `${column.header} (${column.required ? 'REQUIRED' : 'optional'})`,
-      prompt: guide.tip,
-      type: 'custom',
-      allowBlank: true,
-      formulae: ['TRUE'],
-    };
-    for (let row = firstDataRow; row <= lastDataRow; row += 1) {
-      sheet.getCell(row, columnNumber).dataValidation = validation;
-    }
+    const sample = sheet.getCell(TEMPLATE_SAMPLE_ROW, columnNumber);
+    sample.value = guide.sample;
+    sample.font = { italic: true, size: 10, color: { argb: MUTED_TEXT } };
+    sample.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SAMPLE_FILL } };
+    sample.alignment = { vertical: 'middle', indent: 1 };
   });
-  sheet.getRow(TEMPLATE_HEADING_ROW).height = 34;
+  sheet.getRow(TEMPLATE_HEADING_ROW).height = 26;
+  sheet.getRow(TEMPLATE_SAMPLE_ROW).height = 20;
 
   addRowChecks(sheet, firstDataRow, lastDataRow);
 

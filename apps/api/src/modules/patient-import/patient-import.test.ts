@@ -5,6 +5,8 @@ import { ValidationError } from '../../common/errors.js';
 import {
   HEADING_SEARCH_ROWS,
   TEMPLATE_HEADING_ROW,
+  TEMPLATE_SAMPLE_NAME,
+  TEMPLATE_SAMPLE_ROW,
   buildTemplate,
   parseWorkbook,
 } from './patient-import.parse.js';
@@ -33,14 +35,14 @@ const okRows = async (bytes: Uint8Array) => {
 };
 
 describe('reading the columns', () => {
-  it('imports a filled-in template from the first row under its headings', async () => {
+  it('imports a filled-in template from the first row under its example', async () => {
     const book = new ExcelJS.Workbook();
     await book.xlsx.load((await buildTemplate()) as unknown as ExcelJS.Buffer);
     const [sheet] = book.worksheets;
     if (sheet === undefined) {
       throw new Error('the template has no sheet');
     }
-    sheet.getRow(TEMPLATE_HEADING_ROW + 1).values = [
+    sheet.getRow(TEMPLATE_SAMPLE_ROW + 1).values = [
       'Synthetic Patient',
       '9876543210',
       '14/05/1990',
@@ -49,20 +51,36 @@ describe('reading the columns', () => {
       '+91 9876543211',
       '',
     ];
-    sheet.getRow(TEMPLATE_HEADING_ROW + 2).values = ['Second Synthetic', '98765 43212'];
+    sheet.getRow(TEMPLATE_SAMPLE_ROW + 2).values = ['Second Synthetic', '98765 43212'];
     const bytes = new Uint8Array(await book.xlsx.writeBuffer());
 
+    // The example row left in place is not a patient.
     expect(await parseWorkbook(bytes)).toHaveLength(2);
     expect(await okRows(bytes)).toEqual([
       expect.objectContaining({
-        row: 3,
+        row: 4,
         fullName: 'Synthetic Patient',
         phone: '+919876543210',
         contactPhone: '+919876543211',
         dateOfBirth: '1990-05-14',
         sex: 'FEMALE',
       }),
-      expect.objectContaining({ row: 4, phone: '+919876543212' }),
+      expect.objectContaining({ row: 5, phone: '+919876543212' }),
+    ]);
+  });
+
+  it('imports the example row once a real name is typed over it (2026-12-04)', async () => {
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load((await buildTemplate()) as unknown as ExcelJS.Buffer);
+    const [sheet] = book.worksheets;
+    if (sheet === undefined) {
+      throw new Error('the template has no sheet');
+    }
+    sheet.getCell(TEMPLATE_SAMPLE_ROW, 1).value = 'Synthetic Patient';
+    const bytes = new Uint8Array(await book.xlsx.writeBuffer());
+
+    expect(await okRows(bytes)).toEqual([
+      expect.objectContaining({ row: TEMPLATE_SAMPLE_ROW, fullName: 'Synthetic Patient' }),
     ]);
   });
 
@@ -74,6 +92,17 @@ describe('reading the columns', () => {
 
     expect(await okRows(bytes)).toEqual([
       expect.objectContaining({ row: 2, fullName: 'Synthetic Patient' }),
+    ]);
+  });
+
+  it('ignores a format hint in brackets after a heading, with or without the *', async () => {
+    const bytes = await workbook(
+      ['Full name *', 'Phone *', 'Date of birth (DD/MM/YYYY)', 'Sex (F/M) *'],
+      [['Synthetic Patient', '9876543210', '14/05/1990', 'F']],
+    );
+
+    expect(await okRows(bytes)).toEqual([
+      expect.objectContaining({ row: 2, dateOfBirth: '1990-05-14', sex: 'FEMALE' }),
     ]);
   });
 
@@ -308,89 +337,75 @@ describe('the template', () => {
     return sheet;
   };
 
-  it('is one short line of guidance, then headings with an example under each', async () => {
+  it('is a short key, then one-line headings with the format only where there is one (2026-12-04)', async () => {
     const sheet = await template();
 
     expect(TEMPLATE_HEADING_ROW).toBe(2);
     expect(sheet.getCell(1, 1).text).toBe(
-      'Type one patient in each row, from row 3.   Blue heading with * = must fill.   ' +
-        'Red row = name or phone missing.   Yellow row = same patient twice.',
+      '* Required      Red row Name or phone missing      Yellow row Patient already listed      Grey row Example, not imported',
     );
-    const headings = PATIENT_IMPORT_COLUMNS.map(
-      (_, index) => sheet.getCell(TEMPLATE_HEADING_ROW, index + 1).text,
-    );
-    expect(headings.map((text) => text.split('\n')[0])).toEqual(
-      PATIENT_IMPORT_COLUMNS.map((column) =>
-        column.required ? `${column.header} *` : column.header,
-      ),
-    );
-    expect(headings[1]).toBe('Phone *\ne.g. 9876543210');
-    expect(headings[2]).toBe('Date of birth\ne.g. 14/05/1990 or 1990-05-14');
+    expect(
+      PATIENT_IMPORT_COLUMNS.map((_, index) => sheet.getCell(TEMPLATE_HEADING_ROW, index + 1).text),
+    ).toEqual([
+      'Full name *',
+      'Phone *',
+      'Date of birth (DD/MM/YYYY)',
+      'Sex (Female/Male or F/M)',
+      'Email',
+      'Contact number',
+      'Notes',
+    ]);
   });
 
-  it('fills required headings blue and optional ones grey', async () => {
+  it('fills required headings light blue and optional ones light grey, with dark text', async () => {
     const sheet = await template();
 
     for (const [index, column] of PATIENT_IMPORT_COLUMNS.entries()) {
-      expect(sheet.getCell(TEMPLATE_HEADING_ROW, index + 1).fill).toMatchObject({
-        fgColor: { argb: column.required ? 'FF1E3A8A' : 'FF4B5563' },
+      const heading = sheet.getCell(TEMPLATE_HEADING_ROW, index + 1);
+      expect(heading.fill).toMatchObject({
+        fgColor: { argb: column.required ? 'FFDBEAFE' : 'FFF3F4F6' },
+      });
+      expect(heading.font).toMatchObject({
+        bold: true,
+        color: { argb: column.required ? 'FF1E3A8A' : 'FF374151' },
       });
     }
   });
 
-  it('keeps the headings in view and starts the cursor on the first patient row', async () => {
+  it('keeps the headings and the example in view and starts the cursor under them', async () => {
     const sheet = await template();
 
+    expect(TEMPLATE_SAMPLE_ROW).toBe(3);
     expect(sheet.views[0]).toMatchObject({
       state: 'frozen',
-      ySplit: TEMPLATE_HEADING_ROW,
-      topLeftCell: 'A3',
+      ySplit: TEMPLATE_SAMPLE_ROW,
+      topLeftCell: 'A4',
     });
   });
 
-  it('shows one short tip when a patient cell is clicked, and nothing more', async () => {
+  it('shows how to fill each column in one grey example row, with no tip on any cell (2026-12-04)', async () => {
     const sheet = await template();
 
-    const tips = PATIENT_IMPORT_COLUMNS.map(
-      (_, index) => sheet.getCell(TEMPLATE_HEADING_ROW + 1, index + 1).dataValidation.prompt,
-    );
-    expect(tips).toEqual([
-      'The patient’s name.',
-      'Like 98765 43210 or +91 98765 43210. Spaces are fine.',
-      'Like 14/05/1990 (day/month/year) or 1990-05-14.',
-      'Type Female or Male (F or M also work).',
-      'Like asha@example.com.',
-      'A second number to reach the patient on, written like Phone.',
-      'Anything the desk should know, up to 2,000 letters.',
-    ]);
-    // The bold title line says whether the column must be filled.
     expect(
-      PATIENT_IMPORT_COLUMNS.map(
-        (_, index) => sheet.getCell(TEMPLATE_HEADING_ROW + 1, index + 1).dataValidation.promptTitle,
-      ),
+      PATIENT_IMPORT_COLUMNS.map((_, index) => sheet.getCell(TEMPLATE_SAMPLE_ROW, index + 1).text),
     ).toEqual([
-      'Full name (REQUIRED)',
-      'Phone (REQUIRED)',
-      'Date of birth (optional)',
-      'Sex (optional)',
-      'Email (optional)',
-      'Contact number (optional)',
-      'Notes (optional)',
+      TEMPLATE_SAMPLE_NAME,
+      '98765 43210',
+      '14/05/1990',
+      'Female',
+      'asha@example.com',
+      '98765 43211',
+      'Prefers morning visits',
     ]);
-    for (const [index, column] of PATIENT_IMPORT_COLUMNS.entries()) {
-      const tip = sheet.getCell(
-        TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS,
-        index + 1,
-      ).dataValidation;
-      expect(tip).toMatchObject({ showInputMessage: true });
-      expect(String(tip.promptTitle)).toContain(column.header);
-      // Excel refuses an input message longer than 255 characters or a title over 32.
-      expect(String(tip.prompt).length).toBeLessThanOrEqual(255);
-      expect(String(tip.promptTitle).length).toBeLessThanOrEqual(32);
+    for (const index of PATIENT_IMPORT_COLUMNS.keys()) {
+      expect(sheet.getCell(TEMPLATE_SAMPLE_ROW, index + 1).font).toMatchObject({ italic: true });
+      for (const row of [TEMPLATE_SAMPLE_ROW + 1, TEMPLATE_SAMPLE_ROW + PATIENT_IMPORT_MAX_ROWS]) {
+        expect(sheet.getCell(row, index + 1).dataValidation).toBeUndefined();
+      }
     }
   });
 
-  it('holds phones as whole numbers and the date as text, and Sex is typed, not picked', async () => {
+  it('holds phones as whole numbers and the date as text', async () => {
     const sheet = await template();
     const columnOf = (field: string): number =>
       PATIENT_IMPORT_COLUMNS.findIndex((column) => column.field === field) + 1;
@@ -399,9 +414,6 @@ describe('the template', () => {
     expect(sheet.getColumn(columnOf('phone')).numFmt).toBe('0');
     expect(sheet.getColumn(columnOf('contactPhone')).numFmt).toBe('0');
     expect(sheet.getColumn(columnOf('dateOfBirth')).numFmt).toBe('@');
-    for (const row of [TEMPLATE_HEADING_ROW + 1, TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS]) {
-      expect(sheet.getCell(row, columnOf('sex')).dataValidation.type).not.toBe('list');
-    }
   });
 
   it('reads Female, Male, F and M typed into the template’s Sex column', async () => {
@@ -411,10 +423,10 @@ describe('the template', () => {
     if (sheet === undefined) {
       throw new Error('the template has no sheet');
     }
-    sheet.getRow(3).values = ['First Synthetic', '9876543210', '', 'F'];
-    sheet.getRow(4).values = ['Second Synthetic', '9876543211', '', 'm'];
-    sheet.getRow(5).values = ['Third Synthetic', '9876543212', '', 'Female'];
-    sheet.getRow(6).values = ['Fourth Synthetic', '9876543213', '', 'male'];
+    sheet.getRow(4).values = ['First Synthetic', '9876543210', '', 'F'];
+    sheet.getRow(5).values = ['Second Synthetic', '9876543211', '', 'm'];
+    sheet.getRow(6).values = ['Third Synthetic', '9876543212', '', 'Female'];
+    sheet.getRow(7).values = ['Fourth Synthetic', '9876543213', '', 'male'];
     const bytes = new Uint8Array(await book.xlsx.writeBuffer());
 
     expect((await okRows(bytes)).map((row) => row.sex)).toEqual([
@@ -427,24 +439,25 @@ describe('the template', () => {
 
   it('colours a row missing a required value red, and a repeated name and phone yellow', async () => {
     const sheet = await template();
-    const lastRow = String(TEMPLATE_HEADING_ROW + PATIENT_IMPORT_MAX_ROWS);
+    const lastRow = String(TEMPLATE_SAMPLE_ROW + PATIENT_IMPORT_MAX_ROWS);
 
     // exceljs reads the rules back but leaves this property out of its typings.
     const { conditionalFormattings } = sheet as unknown as { conditionalFormattings: unknown };
     expect(conditionalFormattings).toEqual([
       expect.objectContaining({
-        ref: `A3:G${lastRow}`,
+        // From the first patient row: the example is never checked or counted as a repeat.
+        ref: `A4:G${lastRow}`,
         rules: [
           expect.objectContaining({
             type: 'expression',
             formulae: [
-              'AND(SUMPRODUCT(LEN(TRIM($A3:$G3)))>0,OR(LEN(TRIM($A3))=0,LEN(TRIM($B3))=0))',
+              'AND(SUMPRODUCT(LEN(TRIM($A4:$G4)))>0,OR(LEN(TRIM($A4))=0,LEN(TRIM($B4))=0))',
             ],
           }),
           expect.objectContaining({
             type: 'expression',
             formulae: [
-              'AND(LEN(TRIM($A3))>0,LEN(TRIM($B3))>0,COUNTIFS($A$3:$A3,$A3,$B$3:$B3,$B3)>1)',
+              'AND(LEN(TRIM($A4))>0,LEN(TRIM($B4))>0,COUNTIFS($A$4:$A4,$A4,$B$4:$B4,$B4)>1)',
             ],
           }),
         ],
@@ -452,7 +465,7 @@ describe('the template', () => {
     ]);
   });
 
-  it('refuses the empty template as having no patients, never reading its guidance', async () => {
+  it('refuses the empty template as having no patients, never reading its guidance or example', async () => {
     await expect(parseWorkbook(new Uint8Array(await buildTemplate()))).rejects.toMatchObject({
       detail: 'There are no patients in this file. Type them under the headings, one in each row.',
     });
