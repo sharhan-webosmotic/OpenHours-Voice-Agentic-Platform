@@ -62,9 +62,9 @@ const PAGE = 10;
 const TYPEAHEAD_MS = 500;
 
 /** Where the list sits. Measured geometry, not design values, hence an inline style. */
-type Place = CSSProperties & { readonly ready: boolean };
+export type Place = CSSProperties & { readonly ready: boolean };
 
-const measure = (trigger: HTMLElement, list: HTMLElement): Place => {
+export const measure = (trigger: HTMLElement, list: HTMLElement): Place => {
   const anchor = trigger.getBoundingClientRect();
   const below = window.innerHeight - anchor.bottom - GAP - EDGE;
   const above = anchor.top - GAP - EDGE;
