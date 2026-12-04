@@ -146,6 +146,7 @@ export const ServicesPage = () => {
         <ServiceForm
           organisationId={clinic.organisation.id}
           service={editing}
+          doctors={clinic.doctors}
           onClose={() => {
             setAdding(false);
             setEditing(undefined);

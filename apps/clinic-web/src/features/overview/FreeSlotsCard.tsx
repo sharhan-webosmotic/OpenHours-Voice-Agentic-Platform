@@ -10,6 +10,7 @@ import { isClinicDay } from '@clinicai/shared';
 import { useAvailabilityQuery } from '../appointments/api';
 import { useBooking } from '../appointments/BookingProvider';
 import { useClinic } from '../clinic/api';
+import { bookableServicesFor } from '../clinic/bookableServices';
 import { Panel } from './cards';
 
 /**
@@ -85,18 +86,18 @@ export const FreeSlotsCard = ({
 }) => {
   const { data: clinic } = useClinic();
   const doctors = (clinic?.doctors ?? []).filter((row) => row.active);
-  const services = (clinic?.services ?? []).filter((row) => row.active && row.bookable);
 
   const [doctorId, setDoctorId] = useState('');
   const [serviceId, setServiceId] = useState('');
   const doctor = doctors.find((row) => row.id === doctorId) ?? doctors[0];
+  const services = bookableServicesFor(clinic?.services ?? [], doctor);
   const service = services.find((row) => row.id === serviceId) ?? services[0];
 
   const slots = useAvailabilityQuery(
     { doctorId: doctor?.id ?? '', serviceId: service?.id ?? '', date: today },
     { skip: doctor === undefined || service === undefined, pollingInterval: REFRESH_MS },
   );
-  const free = slots.data?.slots ?? [];
+  const free = slots.currentData?.slots ?? [];
 
   const openBooking = useBooking();
   /** Opens the booking sheet on this time, over the overview, so only the patient is left. */
@@ -119,7 +120,9 @@ export const FreeSlotsCard = ({
             ? 'Times the clinic can still book'
             : `${service.name} · ${String(service.durationMinutes)} min each. Tap a time to book it.`
         }
-        aside={slots.data !== undefined ? <Chip>{`${String(free.length)} free`}</Chip> : undefined}
+        aside={
+          slots.currentData !== undefined ? <Chip>{`${String(free.length)} free`}</Chip> : undefined
+        }
       />
 
       {(doctors.length > 1 || services.length > 1) && (
@@ -145,11 +148,13 @@ export const FreeSlotsCard = ({
 
       {(doctor === undefined || service === undefined) && clinic !== undefined && (
         <p className="m-0 py-6 text-center text-muted text-xs">
-          Add a doctor and a service to see free times here.
+          {doctor === undefined
+            ? 'Add a doctor and a service to see free times here.'
+            : 'No bookable services are available for this doctor.'}
         </p>
       )}
 
-      {slots.isLoading && <Spinner />}
+      {slots.isFetching && slots.currentData === undefined && <Spinner />}
 
       {slots.isError && (
         <p className="m-0 py-6 text-center text-muted text-xs">
@@ -157,9 +162,11 @@ export const FreeSlotsCard = ({
         </p>
       )}
 
-      {slots.data !== undefined && free.length === 0 && (
+      {slots.currentData !== undefined && free.length === 0 && (
         <p className="m-0 py-6 text-center text-muted text-xs">
-          {slots.data.reason === null ? 'No more free slots today.' : NO_SLOTS[slots.data.reason]}
+          {slots.currentData.reason === null
+            ? 'No more free slots today.'
+            : NO_SLOTS[slots.currentData.reason]}
         </p>
       )}
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Bot, ChevronRight, FileText, UserRound } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
@@ -17,6 +17,26 @@ import { formatPhone } from '../../lib/phone';
 import { useCancelMutation, useChangeStatusMutation, usePrescriptionFileUrlMutation } from './api';
 import { sourceLabel, statusBadge, statusLabel } from './status';
 import { VisitBill } from './VisitBill';
+import { useClinic } from '../clinic/api';
+import { DoctorStatusBadge } from '../clinic/DoctorStatusBadge';
+
+/**
+ * The booked doctor with their status chip (2026-12-04), looked up in the clinic data the
+ * screen already holds. No chip while that is loading, or for a role it is not returned to.
+ */
+const AssignedDoctor = ({
+  doctor,
+}: {
+  readonly doctor: { readonly id: string; readonly fullName: string };
+}) => {
+  const active = useClinic().data?.doctors.find(({ id }) => id === doctor.id)?.active;
+  return (
+    <span className="inline-flex flex-wrap items-center justify-end gap-2">
+      {doctor.fullName}
+      {active !== undefined && <DoctorStatusBadge active={active} />}
+    </span>
+  );
+};
 
 /**
  * One appointment, in a wide modal (the 2026-11-25 redesign; it was the drawer from
@@ -169,12 +189,12 @@ export const AppointmentDetail = ({
     new Date(appointment.startAt),
   );
 
-  const details: readonly (readonly [string, string])[] = [
+  const details: readonly (readonly [string, ReactNode])[] = [
     [
       'Patient contact',
       appointment.patient.phone === null ? 'Hidden' : formatPhone(appointment.patient.phone),
     ],
-    ['Assigned doctor', appointment.doctor.fullName],
+    ['Assigned doctor', <AssignedDoctor key="doctor" doctor={appointment.doctor} />],
     [
       'Duration',
       appointment.service === null ? '—' : `${String(appointment.service.durationMinutes)} minutes`,

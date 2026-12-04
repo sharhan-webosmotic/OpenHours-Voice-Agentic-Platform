@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { bookableServicesFor } from '../clinic/bookableServices';
 import type { AvailabilityReason } from '@clinicai/api-client';
 import { APPOINTMENT_NOTES_MAX, isClinicDay, zonedTimeToUtc } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -114,7 +115,7 @@ export const BookingForm = ({
 
   const [patientId, setPatientId] = useState(initialPatientId ?? '');
   const [doctorId, setDoctorId] = useState(initialSlot?.doctorId ?? initialDoctorId ?? '');
-  const [serviceId, setServiceId] = useState(initialSlot?.serviceId ?? '');
+  const [chosenServiceId, setServiceId] = useState(initialSlot?.serviceId ?? '');
   const [date, setDate] = useState(initialDate ?? '');
   const dateId = useId();
   const [startAt, setStartAt] = useState(initialSlot?.startAt ?? '');
@@ -150,11 +151,12 @@ export const BookingForm = ({
     () => (clinic?.doctors ?? []).filter((doctor) => doctor.active),
     [clinic],
   );
-  const services = useMemo(
-    // Bookable only (D-031): a charge such as medicines is added at the visit, never booked.
-    () => (clinic?.services ?? []).filter((service) => service.active && service.bookable),
-    [clinic],
-  );
+  const doctor = doctors.find((candidate) => candidate.id === doctorId);
+  const services = bookableServicesFor(clinic?.services ?? [], doctor);
+  const service =
+    services.find((candidate) => candidate.id === chosenServiceId) ??
+    (services.length === 1 ? services[0] : undefined);
+  const serviceId = service?.id ?? '';
 
   /**
    * Defaults, once the clinic is known: today on the clinic's own calendar, and the doctor
@@ -171,10 +173,7 @@ export const BookingForm = ({
     if (doctorId === '' && doctors.length === 1 && doctors[0] !== undefined) {
       setDoctorId(doctors[0].id);
     }
-    if (serviceId === '' && services.length === 1 && services[0] !== undefined) {
-      setServiceId(services[0].id);
-    }
-  }, [clinic, date, doctorId, doctors, serviceId, services, timeZone]);
+  }, [clinic, date, doctorId, doctors, timeZone]);
 
   const availability = useAvailabilityQuery(
     { doctorId, serviceId, date },
@@ -194,9 +193,8 @@ export const BookingForm = ({
     }
   };
 
-  const doctor = doctors.find((candidate) => candidate.id === doctorId);
-  const service = services.find((candidate) => candidate.id === serviceId);
-  const slot = availability.data?.slots.find((candidate) => candidate.startAt === startAt);
+  const available = availability.currentData;
+  const slot = available?.slots.find((candidate) => candidate.startAt === startAt);
 
   /** Any change upstream of the time invalidates the time: it was free for the old choice. */
   const resetTime = (): void => {
@@ -379,8 +377,9 @@ export const BookingForm = ({
 
                   {services.length === 0 ? (
                     <Alert kind="warning">
-                      This clinic has no active services, so there is nothing to book. Add one under
-                      Services first.
+                      {doctor === undefined || doctor.serviceIds == null
+                        ? 'This clinic has no bookable services. Add one under Services first.'
+                        : 'This doctor has no bookable services. Choose another doctor or update their service assignments.'}
                     </Alert>
                   ) : (
                     <SelectField
@@ -494,19 +493,19 @@ export const BookingForm = ({
                       </p>
                     )}
 
-                    {availability.isFetching && availability.data === undefined && <Spinner />}
+                    {availability.isFetching && available === undefined && <Spinner />}
 
-                    {availability.data !== undefined && availability.data.slots.length === 0 && (
+                    {available !== undefined && available.slots.length === 0 && (
                       <p className="m-0 text-muted text-xs">
-                        {availability.data.reason === null
+                        {available.reason === null
                           ? 'No times are free that day.'
-                          : NO_SLOTS[availability.data.reason]}
+                          : NO_SLOTS[available.reason]}
                       </p>
                     )}
 
-                    {availability.data !== undefined && availability.data.slots.length > 0 && (
+                    {available !== undefined && available.slots.length > 0 && (
                       <div className="flex flex-wrap gap-2">
-                        {availability.data.slots.map((candidate) => (
+                        {available.slots.map((candidate) => (
                           <button
                             key={candidate.startAt}
                             type="button"

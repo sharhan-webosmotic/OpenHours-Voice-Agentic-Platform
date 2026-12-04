@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useForm, type UseFormRegister } from 'react-hook-form';
 import { serviceSchema, type ServiceInput } from '@clinicai/shared';
-import type { ServiceView } from '@clinicai/api-client';
+import type { DoctorView, ServiceView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { MultiSelect } from '../../components/ui/MultiSelect';
 import { Overlay } from '../../components/ui/Overlay';
+import { Toggle } from '../../components/ui/Toggle';
 import { applyServerErrors } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
 import { useCreateServiceMutation, useUpdateServiceMutation } from '../clinic/api';
@@ -30,18 +32,22 @@ import { useCreateServiceMutation, useUpdateServiceMutation } from '../clinic/ap
  * clinic uses the service at all. "Bookable" is its own flag, so a charge such as medicines can
  * be in use at a visit without ever being offered for booking. "Price decided at the visit"
  * takes the fixed price away: the desk enters the amount when it closes the visit.
+ *
+ * ACTIVE IS NO LONGER ASKED HERE (2026-12-04). A new service is active, and an edit keeps the
+ * service's current state: the card's Deactivate and Activate button is the one place it
+ * changes, so the form and the card cannot disagree about it.
  */
 
 /**
- * One yes-or-no setting as a single compact line (2026-12-01): a checkbox and its label, set
+ * One yes-or-no setting as a single compact line (2026-12-01): a toggle and its label, set
  * just above the field it governs, rather than a panel of its own.
  */
-const InlineCheck = ({
+const InlineToggle = ({
   label,
   ...input
 }: { readonly label: string } & ReturnType<UseFormRegister<ServiceFormValues>>) => (
   <label className="inline-flex w-fit cursor-pointer items-center gap-2 font-semibold text-default text-xs">
-    <input type="checkbox" className="size-4 accent-accent" {...input} />
+    <Toggle {...input} />
     {label}
   </label>
 );
@@ -54,11 +60,23 @@ const InlineCheck = ({
 const unbookedDuration = (typed: number, service: ServiceView | undefined): number =>
   Number.isInteger(typed) && typed >= 5 && typed <= 480 ? typed : (service?.durationMinutes ?? 15);
 
+/**
+ * Whether a doctor offers this service, the reverse of the doctor's own list (2026-12-04). A
+ * doctor with no list offers every bookable service, so they start selected, a new service
+ * included: that is what the clinic gets if nobody touches the dropdown.
+ */
+const offersService = (doctor: DoctorView, service: ServiceView | undefined): boolean =>
+  doctor.serviceIds === null ||
+  doctor.serviceIds === undefined ||
+  (service !== undefined && doctor.serviceIds.includes(service.id));
+
+const sameMembers = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((id) => b.includes(id));
+
 type ServiceFormValues = {
   readonly name: string;
   readonly durationMinutes: number;
   readonly priceRupees: string;
-  readonly active: boolean;
   readonly bookable: boolean;
   readonly priceAtVisit: boolean;
 };
@@ -66,13 +84,21 @@ type ServiceFormValues = {
 export const ServiceForm = ({
   organisationId,
   service,
+  doctors: allDoctors,
   onClose,
 }: {
   readonly organisationId: string;
   /** Absent for a new service. */
   readonly service?: ServiceView | undefined;
+  readonly doctors: readonly DoctorView[];
   readonly onClose: () => void;
 }) => {
+  // An inactive doctor gets no services (2026-12-04), so is not offered here; the API refuses it.
+  const activeDoctors = allDoctors.filter((doctor) => doctor.active);
+  const [initialDoctors] = useState(() =>
+    activeDoctors.filter((doctor) => offersService(doctor, service)).map((doctor) => doctor.id),
+  );
+  const [doctorIds, setDoctorIds] = useState<readonly string[]>(initialDoctors);
   const [createService, creating] = useCreateServiceMutation();
   const [updateService, updating] = useUpdateServiceMutation();
   const [formError, setFormError] = useState<string | undefined>(undefined);
@@ -92,18 +118,30 @@ export const ServiceForm = ({
         service?.priceMinor === null || service?.priceMinor === undefined
           ? ''
           : String(service.priceMinor / 100),
-      active: service?.active ?? true,
       bookable: service?.bookable ?? true,
       priceAtVisit: service?.priceAtVisit ?? false,
     },
   });
   const priceAtVisit = watch('priceAtVisit');
   const bookable = watch('bookable');
+  // Only a service that is in use and bookable is offered by doctors; the API refuses the rest.
+  const assignable = bookable && (service?.active ?? true);
+  const doctorsId = useId();
+  /*
+   * ONE DOCTOR, NO CHOICE (2026-12-04). With a single active doctor there is nobody else to give the
+   * service to, so the dropdown is not shown and every bookable service is that doctor's.
+   */
+  const onlyDoctor = activeDoctors.length === 1 ? activeDoctors[0] : undefined;
+  const chosenDoctors = onlyDoctor === undefined ? doctorIds : [onlyDoctor.id];
 
   const submit = handleSubmit(async (values) => {
     setFormError(undefined);
 
+    // Sent only when the selection changed, so a rename does not rewrite every doctor's list.
+    const assignDoctors = assignable && !sameMembers(chosenDoctors, initialDoctors);
+
     const input: ServiceInput = {
+      ...(assignDoctors ? { doctorIds: [...chosenDoctors] } : {}),
       name: values.name.trim(),
       durationMinutes: values.bookable
         ? Number(values.durationMinutes)
@@ -114,7 +152,7 @@ export const ServiceForm = ({
         values.priceAtVisit || (values.priceRupees ?? '').trim() === ''
           ? null
           : Math.round(Number(values.priceRupees) * 100),
-      active: values.active,
+      active: service?.active ?? true,
       bookable: values.bookable,
       priceAtVisit: values.priceAtVisit,
     };
@@ -195,12 +233,12 @@ export const ServiceForm = ({
 
         {/*
          * A FIXED HEIGHT (2026-12-01). Each field is always there and is disabled when its
-         * checkbox says it does not apply, so the modal never grows or shrinks as one is ticked.
-         * Each checkbox sits on the line above the field it governs.
+         * toggle says it does not apply, so the modal never grows or shrinks as one is switched.
+         * Each toggle sits on the line above the field it governs.
          */}
         <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2.5">
-            <InlineCheck label="Price decided at the visit" {...register('priceAtVisit')} />
+            <InlineToggle label="Price decided at the visit" {...register('priceAtVisit')} />
             <Field
               label="Price in rupees"
               hint={
@@ -219,7 +257,7 @@ export const ServiceForm = ({
           </div>
 
           <div className="flex flex-col gap-2.5">
-            <InlineCheck label="Bookable" {...register('bookable')} />
+            <InlineToggle label="Bookable" {...register('bookable')} />
             <Field
               label="Duration in minutes"
               hint={
@@ -238,12 +276,33 @@ export const ServiceForm = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 border-border-chrome border-t pt-4">
-          <InlineCheck label="Active" {...register('active')} />
-          <span className="text-muted text-xs">
-            In use at the clinic. An inactive service is not booked or charged.
-          </span>
-        </div>
+        {onlyDoctor === undefined && (
+          <div className="flex flex-col gap-1.5 border-border-chrome border-t pt-4">
+            <label htmlFor={doctorsId} className="font-semibold text-default text-xs">
+              Doctors
+            </label>
+            <MultiSelect
+              id={doctorsId}
+              describedBy={`${doctorsId}-hint`}
+              values={doctorIds}
+              onChange={setDoctorIds}
+              allLabel="All doctors"
+              placeholder={
+                activeDoctors.length === 0 ? 'No active doctors yet' : 'No doctor offers it'
+              }
+              disabled={!assignable || activeDoctors.length === 0}
+              options={activeDoctors.map((doctor) => ({
+                value: doctor.id,
+                label: doctor.fullName,
+              }))}
+            />
+            <small id={`${doctorsId}-hint`} className="text-muted text-xs">
+              {assignable
+                ? 'Who can be booked for it. A doctor who offers every service starts selected. Taking one off gives them a fixed list without this service.'
+                : 'Only an active, bookable service is offered by doctors.'}
+            </small>
+          </div>
+        )}
       </form>
     </Overlay>
   );

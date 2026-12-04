@@ -10,8 +10,10 @@ import {
   appointment,
   availability,
   baseRoutes,
+  clinic,
   DOCTOR_ID,
   MEDICINE_SERVICE_ID,
+  ORGANISATION_ID,
   PATIENT_ID,
   SERVICE_ID,
   appointmentList,
@@ -260,6 +262,31 @@ describe('the appointment detail drawer', () => {
 });
 
 describe('the drawer reads a visit (2026-11-30)', () => {
+  it('marks the booked doctor as active or inactive beside their name (2026-12-04)', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={appointment}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn({
+        ...baseRoutes,
+        [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+          body: {
+            ...clinic,
+            doctors: clinic.doctors.map((doctor) => ({ ...doctor, active: false })),
+          },
+        },
+      }),
+    );
+
+    const row = (await screen.findByText('Assigned doctor')).parentElement;
+    expect(row).not.toBeNull();
+    expect(await within(row as HTMLElement).findByText('Inactive')).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByText(appointment.doctor.fullName)).toBeInTheDocument();
+  });
+
   it('shows a completed visit’s record, and says what it does not have', async () => {
     renderWith(
       <AppointmentDetail
