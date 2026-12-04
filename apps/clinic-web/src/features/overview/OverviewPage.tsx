@@ -8,7 +8,6 @@ import { CardHeader } from '../../components/ui/Card';
 import { cn } from '../../components/ui/cn';
 import { Spinner } from '../../components/ui/Spinner';
 import { Badge } from '../../components/ui/Table';
-import { useAuth } from '../../app/AuthProvider';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { useCan } from '../../lib/useCan';
@@ -81,12 +80,8 @@ const todayCounts = (
   };
 };
 
-/** The first name, as a greeting uses it: "Priya Shah" greets Priya. */
-const firstName = (fullName: string): string => fullName.trim().split(/\s+/)[0] ?? fullName;
-
 export const OverviewPage = () => {
   const canReadRevenue = useCan('visit_charges', 'read');
-  const { user } = useAuth();
   const { data: clinic, isLoading: clinicLoading } = useClinic();
   const now = new Date();
 
@@ -124,7 +119,6 @@ export const OverviewPage = () => {
         <div className="@container flex min-w-0 flex-col gap-5">
           <div>
             <HeroCard
-              personName={firstName(user?.fullName ?? '')}
               timeZone={timeZone}
               voiceAgent={clinic?.voiceAgent}
               today={counts}
