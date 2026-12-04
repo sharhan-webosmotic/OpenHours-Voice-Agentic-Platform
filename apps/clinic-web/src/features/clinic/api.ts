@@ -5,6 +5,7 @@ import type {
   DoctorInput,
   ServiceInput,
   UpdateClinicProfileInput,
+  UpdateDoctorInput,
 } from '@clinicai/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../app/AuthProvider';
@@ -140,7 +141,8 @@ const clinicEndpoints = api.injectEndpoints({
         method: 'POST',
         body: input,
       }),
-      invalidatesTags: (_r, _e, { organisationId }) => [{ type: 'Clinic', id: organisationId }],
+      invalidatesTags: (_r, error, { organisationId }) =>
+        error === undefined ? [{ type: 'Clinic', id: organisationId }] : [],
     }),
 
     updateDoctor: build.mutation<
@@ -148,7 +150,7 @@ const clinicEndpoints = api.injectEndpoints({
       {
         readonly organisationId: string;
         readonly doctorId: string;
-        readonly input: Partial<DoctorInput>;
+        readonly input: UpdateDoctorInput;
       }
     >({
       query: ({ organisationId, doctorId, input }) => ({

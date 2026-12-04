@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { Building2, CalendarClock, Clock, Stethoscope } from 'lucide-react';
 import {
   MAX_PER_SLOT_SUPPORTED,
   bookingPolicySchema,
@@ -14,7 +13,6 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Field } from '../../components/ui/Field';
 import { Spinner } from '../../components/ui/Spinner';
-import { cn } from '../../components/ui/cn';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
@@ -25,10 +23,11 @@ import {
   useUpdateProfileMutation,
 } from '../clinic/api';
 import { DoctorAvailability } from './DoctorAvailability';
+import { SECTIONS, SettingsTabs, isSection, panelId, tabId, type SectionId } from './SettingsTabs';
 import { WeeklyHoursEditor, type WeekHours } from './WeeklyHoursEditor';
 
 /**
- * Clinic settings: a section index on the left and ONE section on the right at a time, held
+ * Clinic settings: a tab bar across the top and ONE section below it at a time, held
  * in the URL (`?section=hours`) so a link or a reload lands on the same panel. Each section is
  * a card with its heading, a sentence under it, its fields, and its own save.
  *
@@ -62,12 +61,12 @@ const SectionCard = ({
   readonly children: ReactNode;
   readonly footer?: ReactNode | undefined;
 }) => {
-  // The section's own icon, the one beside it in the list, so the two read as the same thing.
+  // The section's own icon, the one on its tab, so the two read as the same thing.
   const Icon = SECTIONS.find((section) => section.label === title)?.Icon;
 
   return (
     <Card padded={false} className="flex flex-col">
-      <div className="flex items-start gap-4 border-border-chrome border-b px-6 py-5">
+      <div className="flex items-start gap-4 border-border-chrome border-b px-6 py-4">
         {Icon !== undefined && (
           <span
             aria-hidden="true"
@@ -82,7 +81,7 @@ const SectionCard = ({
         </div>
       </div>
 
-      <div className="flex flex-col gap-6 px-6 py-6">{children}</div>
+      <div className="flex flex-col gap-6 px-6 py-5">{children}</div>
 
       {footer !== undefined && (
         <div className="flex items-center justify-end gap-3 border-border-chrome border-t px-6 py-4">
@@ -105,31 +104,9 @@ const FieldGroup = ({
     <legend className="mb-3 p-0 font-semibold text-muted text-xs uppercase tracking-[0.6px]">
       {title}
     </legend>
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">{children}</div>
   </fieldset>
 );
-
-const SECTIONS = [
-  { id: 'profile', label: 'Clinic profile', hint: 'Name, contact and address', Icon: Building2 },
-  { id: 'hours', label: 'Opening hours', hint: 'When patients can book', Icon: Clock },
-  {
-    id: 'doctors',
-    label: 'Doctor availability',
-    hint: "Each doctor's working week",
-    Icon: Stethoscope,
-  },
-  {
-    id: 'booking',
-    label: 'Booking preferences',
-    hint: 'Notice, grid and limits',
-    Icon: CalendarClock,
-  },
-] as const;
-
-type SectionId = (typeof SECTIONS)[number]['id'];
-
-const isSection = (value: string | null): value is SectionId =>
-  SECTIONS.some((section) => section.id === value);
 
 const toWeekInput = (week: WeekHours) => ({
   days: week.map((day) => ({ weekday: day.weekday, segments: [...day.segments] })),
@@ -247,50 +224,21 @@ export const SettingsPage = () => {
   };
 
   return (
-    <div className="grid max-w-[1200px] grid-cols-1 items-start gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <Card padded={false} className="p-2 lg:sticky lg:top-[92px]">
-        <nav aria-label="Settings sections" className="flex flex-col gap-1">
-          {SECTIONS.map(({ id, label, hint, Icon }) => {
-            const current = id === section;
+    <div className="flex flex-col gap-4">
+      <SettingsTabs
+        current={section}
+        onSelect={(id) => {
+          setProblem(undefined);
+          setParams({ section: id }, { replace: true });
+        }}
+      />
 
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-current={current ? 'page' : undefined}
-                onClick={() => {
-                  setProblem(undefined);
-                  setParams({ section: id }, { replace: true });
-                }}
-                className={cn(
-                  'flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors',
-                  current ? 'bg-surface-muted' : 'hover:bg-surface-muted',
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'grid size-9 shrink-0 place-items-center rounded-[10px] transition-colors',
-                    current ? 'bg-ink text-inverse shadow-control' : 'bg-surface-muted text-muted',
-                  )}
-                >
-                  <Icon size={16} />
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span
-                    className={cn('font-semibold text-sm', current ? 'text-default' : 'text-muted')}
-                  >
-                    {label}
-                  </span>
-                  <span className="truncate text-muted text-xs">{hint}</span>
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-      </Card>
-
-      <div className="flex min-w-0 flex-col gap-4">
+      <div
+        role="tabpanel"
+        id={panelId(section)}
+        aria-labelledby={tabId(section)}
+        className="flex min-w-0 flex-col gap-4"
+      >
         {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
 
         {section === 'profile' && (
@@ -464,9 +412,13 @@ export const SettingsPage = () => {
         {section === 'doctors' && (
           <SectionCard
             title="Doctor availability"
-            description="Each doctor's working week and breaks. Patients are offered a doctor's times only inside these hours and the clinic's opening hours."
+            description="Add doctors and manage their working hours, breaks and bookable services."
           >
-            <DoctorAvailability organisationId={organisationId} doctors={clinic.doctors} />
+            <DoctorAvailability
+              organisationId={organisationId}
+              doctors={clinic.doctors}
+              services={clinic.services}
+            />
           </SectionCard>
         )}
 
@@ -510,7 +462,7 @@ export const SettingsPage = () => {
               ) : undefined
             }
           >
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               <Field
                 label="Slot grid, in minutes"
                 hint="Times are offered on this grid: 15 gives 09:00, 09:15, 09:30."
