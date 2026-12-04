@@ -115,6 +115,7 @@ export const presentClinicDetail = (detail: ClinicDetail) => ({
     specialty: doctor.specialty,
     bufferMinutes: doctor.bufferMinutes,
     active: doctor.active,
+    serviceIds: doctor.serviceIds,
   })),
   sarvamMapping:
     detail.sarvamMapping === null

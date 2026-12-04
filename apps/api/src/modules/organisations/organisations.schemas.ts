@@ -176,6 +176,7 @@ export const clinicDetailResponseSchema = z.object({
       specialty: z.string().nullable(),
       bufferMinutes: z.number().int(),
       active: z.boolean(),
+      serviceIds: z.array(z.uuid()).nullable(),
     }),
   ),
   sarvamMapping: sarvamMappingResponseSchema.nullable(),

@@ -119,8 +119,16 @@ const configuration = (overrides: Partial<ClinicConfiguration> = {}): ClinicConf
       specialty: 'Orthodontics',
       bufferMinutes: 5,
       active: true,
+      serviceIds: null,
     },
-    { id: 'd2', fullName: 'Dr Retired', specialty: null, bufferMinutes: 0, active: false },
+    {
+      id: 'd2',
+      fullName: 'Dr Retired',
+      specialty: null,
+      bufferMinutes: 0,
+      active: false,
+      serviceIds: null,
+    },
   ],
   sarvamMapping: {
     sarvamAppId: 'app_123',

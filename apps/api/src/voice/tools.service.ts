@@ -237,6 +237,28 @@ const resolveTarget = <T extends { readonly id: string }>(
   return { ok: false, ask: rows.length === 0 ? asked.none(all) : asked.many(all) };
 };
 
+const resolveDoctorService = (
+  targets: repository.ResolvableTargets,
+  doctor: Resolved<repository.ResolvableTargets['doctors'][number]>,
+  input: { readonly serviceId?: string | undefined; readonly serviceName?: string | undefined },
+): Resolved<repository.ResolvableTargets['services'][number]> => {
+  const ids = doctor.ok ? doctor.value.serviceIds : null;
+  const services =
+    ids === null ? targets.services : targets.services.filter(({ id }) => ids.includes(id));
+  if (ids !== null && services.length === 0) {
+    return {
+      ok: false,
+      ask: 'There are no bookable services for that doctor. Would you like another doctor?',
+    };
+  }
+  return resolveTarget(
+    services,
+    (row) => row.name,
+    { id: input.serviceId, name: input.serviceName },
+    SERVICE_ASK,
+  );
+};
+
 const minuteOfDay = (time: string): number => {
   const [hours, minutes] = time.split(':').map(Number) as [number, number];
   return hours * 60 + minutes;
@@ -736,23 +758,19 @@ export const checkAvailability = async (
     async (db) => {
       const targets = await repository.resolvableTargets(db, organisationId);
       const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
+      const doctor = resolveTarget(
+        targets.doctors,
+        (row) => row.fullName,
+        { id: body.doctorId, name: body.doctorName },
+        DOCTOR_ASK,
+      );
 
       return {
         day: readDay(body.date, clinicDayOf(now, timeZone)),
         today: clinicDayOf(now, timeZone),
         clock: clinicClock(now, timeZone),
-        doctor: resolveTarget(
-          targets.doctors,
-          (row) => row.fullName,
-          { id: body.doctorId, name: body.doctorName },
-          DOCTOR_ASK,
-        ),
-        service: resolveTarget(
-          targets.services,
-          (row) => row.name,
-          { id: body.serviceId, name: body.serviceName },
-          SERVICE_ASK,
-        ),
+        doctor,
+        service: resolveDoctorService(targets, doctor, body),
       };
     },
   );
@@ -1035,17 +1053,11 @@ export const book = async (
         { id: body.doctorId, name: body.doctorName },
         DOCTOR_ASK,
       );
-      const service = resolveTarget(
-        targets.services,
-        (row) => row.name,
-        { id: body.serviceId, name: body.serviceName },
-        SERVICE_ASK,
-      );
-
       if (!doctor.ok) {
         return { ok: false as const, ask: doctor.ask };
       }
 
+      const service = resolveDoctorService(targets, doctor, body);
       if (!service.ok) {
         return { ok: false as const, ask: service.ask };
       }

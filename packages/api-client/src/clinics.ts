@@ -100,6 +100,8 @@ export type DoctorView = {
   readonly specialty: string | null;
   readonly bufferMinutes: number;
   readonly active: boolean;
+  /** Null or absent means the doctor offers all bookable clinic services. */
+  readonly serviceIds?: readonly string[] | null;
 };
 
 /** Note what is absent: no secret, and no hash of one. See the API's presenter. */

@@ -14,6 +14,7 @@ import {
   type ServiceInput,
   type TelephonyInput,
   type UpdateClinicProfileInput,
+  type UpdateDoctorInput,
   type UpdateOrganisationInput,
   type VoiceAgentStatus,
   type Weekday,
@@ -22,6 +23,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../../common/erro
 import { uuidV7 } from '../../common/uuid.js';
 import { generateOpaqueToken, hashToken } from '../../common/tokens.js';
 import { requirePermission, type Principal } from '../../common/permissions.js';
+import { lockDoctorTimeline } from '../../db/advisory-lock.js';
 import { withClinicScope, withPrincipalScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
 import { logger } from '../../common/logger.js';
@@ -578,24 +580,120 @@ export const replaceFaqs = async (
   });
 };
 
+/**
+ * Sets which doctors offer one service, from the service's side (2026-12-04), in the caller's
+ * transaction so the service and its doctors are saved together or not at all.
+ *
+ * ─── "EVERY SERVICE" IS NO ROWS, SO LEAVING SUCH A DOCTOR OUT WRITES A LIST ───────
+ *
+ * A doctor with no assignment rows offers every bookable service. Listing them changes
+ * nothing. Leaving them out cannot delete a row that does not exist, so their "every service"
+ * becomes a fixed list of every bookable service but this one. The reverse holds too: a
+ * doctor's LAST assigned service cannot be taken away here, because no rows would read as
+ * every service, the opposite of what was asked. Both refuse rather than guess.
+ *
+ * Each doctor whose assignments change is locked as the doctor-side save locks it, in id
+ * order, so a booking checking that doctor's services cannot interleave with the change.
+ *
+ * AN INACTIVE DOCTOR IS LEFT ALONE (2026-12-04). Naming one is refused, and one left out keeps
+ * the list they had, so activating them again brings back exactly what they offered.
+ */
+const applyServiceDoctors = async (
+  db: TenantDb,
+  organisationId: string,
+  serviceId: string,
+  doctorIds: readonly string[],
+): Promise<void> => {
+  if (!(await repository.isOfferableService(db, organisationId, serviceId))) {
+    throw new ValidationError(
+      `doctors assigned to service ${serviceId} that is not active and bookable`,
+      'Only an active, bookable service can be assigned to doctors.',
+      [{ field: 'body.doctorIds', message: 'the service must be active and bookable' }],
+    );
+  }
+
+  const doctors = await repository.doctorAssignments(db, organisationId);
+  const known = new Set(doctors.map(({ id }) => id));
+  if (doctorIds.some((id) => !known.has(id))) {
+    // Unknown and another clinic's doctor are the same answer, by rule 7.
+    throw new NotFoundError(
+      `one or more doctors not found in organisation ${organisationId}`,
+      'One or more selected doctors were not found.',
+    );
+  }
+  const inactive = new Set(doctors.filter(({ active }) => !active).map(({ id }) => id));
+  if (doctorIds.some((id) => inactive.has(id))) {
+    throw inactiveDoctorRefusal('body.doctorIds');
+  }
+
+  const wanted = new Set(doctorIds);
+  const offerable = await repository.offerableServiceIds(db, organisationId);
+
+  for (const doctor of doctors.filter(({ active }) => active)) {
+    const offersAll = doctor.serviceIds.length === 0;
+    const assigned = doctor.serviceIds.includes(serviceId);
+    const keep = wanted.has(doctor.id);
+
+    if (offersAll && !keep) {
+      const rest = offerable.filter((id) => id !== serviceId);
+      if (rest.length === 0) {
+        throw lastServiceRefusal(doctor.id);
+      }
+      await lockDoctorTimeline(db, organisationId, doctor.id);
+      await repository.replaceDoctorServices(db, organisationId, doctor.id, rest);
+    } else if (!offersAll && keep && !assigned) {
+      await lockDoctorTimeline(db, organisationId, doctor.id);
+      await repository.addDoctorService(db, organisationId, doctor.id, serviceId);
+    } else if (!offersAll && !keep && assigned) {
+      if (doctor.serviceIds.length === 1) {
+        throw lastServiceRefusal(doctor.id);
+      }
+      await lockDoctorTimeline(db, organisationId, doctor.id);
+      await repository.removeDoctorService(db, organisationId, doctor.id, serviceId);
+    }
+  }
+};
+
+const lastServiceRefusal = (doctorId: string): ValidationError =>
+  new ValidationError(
+    `doctor ${doctorId} would be left with no service`,
+    'Every doctor needs at least one service. Give the doctor another service first, then remove this one.',
+    [{ field: 'body.doctorIds', message: 'a doctor would be left with no service' }],
+  );
+
+/** A deactivated doctor is kept for the record and is not bookable, so it gets no services. */
+const inactiveDoctorRefusal = (field: string): ValidationError =>
+  new ValidationError(
+    'services assigned to an inactive doctor',
+    'An inactive doctor cannot be given services. Activate the doctor first.',
+    [{ field, message: 'the doctor is inactive' }],
+  );
+
 export const createService = async (
   principal: Principal,
   organisationId: string,
   input: ServiceInput,
 ): Promise<{ readonly serviceId: string }> => {
+  const { doctorIds, ...fields } = input;
+
   const serviceId = await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
     auditAction: 'service.created',
     changedFields: Object.keys(input),
     apply: async (db) => {
+      let id: string;
       try {
-        return await repository.createService(db, organisationId, input);
+        id = await repository.createService(db, organisationId, fields);
       } catch (error) {
         if (repository.uniqueViolationTarget(error) !== undefined) {
           throw duplicateServiceName();
         }
         throw error;
       }
+      if (doctorIds !== undefined) {
+        await applyServiceDoctors(db, organisationId, id, doctorIds);
+      }
+      return id;
     },
   });
 
@@ -641,6 +739,7 @@ export const updateService = async (
   input: Partial<ServiceInput>,
 ): Promise<void> => {
   const changes = normalisedPricing(input);
+  const { doctorIds, ...fields } = changes;
 
   await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
@@ -649,7 +748,7 @@ export const updateService = async (
     apply: async (db) => {
       let updated: boolean;
       try {
-        updated = await repository.updateService(db, organisationId, serviceId, changes);
+        updated = await repository.updateService(db, organisationId, serviceId, fields);
       } catch (error) {
         if (repository.uniqueViolationTarget(error) !== undefined) {
           throw duplicateServiceName();
@@ -663,6 +762,10 @@ export const updateService = async (
           `service ${serviceId} not found in organisation ${organisationId}`,
           'That service was not found.',
         );
+      }
+      // After the update, so a request that makes the service bookable can also give it doctors.
+      if (doctorIds !== undefined) {
+        await applyServiceDoctors(db, organisationId, serviceId, doctorIds);
       }
     },
   });
@@ -687,19 +790,42 @@ export const updateDoctor = async (
   principal: Principal,
   organisationId: string,
   doctorId: string,
-  input: Partial<DoctorInput>,
+  input: UpdateDoctorInput,
 ): Promise<void> => {
+  const { serviceIds, fullName, specialty, bufferMinutes, active } = input;
+
   await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
     auditAction: 'doctor.updated',
     changedFields: Object.keys(input),
     apply: async (db) => {
-      const updated = await repository.updateDoctor(db, organisationId, doctorId, input);
+      if (serviceIds !== undefined) {
+        await lockDoctorTimeline(db, organisationId, doctorId);
+      }
+      const updated = await repository.updateDoctor(db, organisationId, doctorId, {
+        ...(fullName === undefined ? {} : { fullName }),
+        ...(specialty === undefined ? {} : { specialty }),
+        ...(bufferMinutes === undefined ? {} : { bufferMinutes }),
+        ...(active === undefined ? {} : { active }),
+      });
 
       if (!updated) {
+        throw doctorNotFound(doctorId, organisationId);
+      }
+      // Checked after the update, so one request may activate the doctor and set their services.
+      if (
+        serviceIds !== undefined &&
+        !(await repository.isActiveDoctor(db, organisationId, doctorId))
+      ) {
+        throw inactiveDoctorRefusal('body.serviceIds');
+      }
+      if (
+        serviceIds !== undefined &&
+        !(await repository.replaceDoctorServices(db, organisationId, doctorId, serviceIds ?? []))
+      ) {
         throw new NotFoundError(
-          `doctor ${doctorId} not found in organisation ${organisationId}`,
-          'That doctor was not found.',
+          `one or more selected services are not bookable in organisation ${organisationId}`,
+          'One or more selected services are unavailable. Choose from the clinic’s bookable services.',
         );
       }
     },
@@ -777,6 +903,7 @@ export const replaceDoctorHours = async (
     // The doctor and a count, as the clinic's hours record a count: never the schedule.
     changedFields: [`doctor:${doctorId}`, `segments:${String(segments.length)}`],
     apply: async (db) => {
+      await lockDoctorTimeline(db, organisationId, doctorId);
       if (!(await repository.replaceDoctorHours(db, organisationId, doctorId, segments))) {
         throw doctorNotFound(doctorId, organisationId);
       }

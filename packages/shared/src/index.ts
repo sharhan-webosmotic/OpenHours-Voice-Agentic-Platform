@@ -197,6 +197,7 @@ export {
   type ServiceInput,
   type TelephonyInput,
   type UpdateClinicProfileInput,
+  type UpdateDoctorInput,
   type UpdateOrganisationInput,
   type Weekday,
 } from './clinic.js';

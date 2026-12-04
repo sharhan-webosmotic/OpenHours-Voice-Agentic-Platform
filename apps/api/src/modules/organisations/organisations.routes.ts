@@ -12,6 +12,7 @@ import type {
   ServiceInput,
   TelephonyInput,
   UpdateClinicProfileInput,
+  UpdateDoctorInput,
   UpdateOrganisationInput,
 } from '@clinicai/shared';
 import { registerRoute } from '../../common/route-registry.js';
@@ -267,7 +268,7 @@ registerRoute({
 registerRoute({
   method: 'patch',
   path: `${BASE}/:organisationId/doctors/:doctorId`,
-  summary: 'Change a doctor, including switching them off',
+  summary: "Change a doctor's profile, status or bookable services",
   params: schemas.doctorParamsSchema,
   body: schemas.updateDoctorSchema,
   permission: 'doctors_services_hours:write',
@@ -532,7 +533,7 @@ export const organisationsRouter = (): Router => {
       const { params, body } = validatedData<
         { organisationId: string; doctorId: string },
         unknown,
-        Partial<DoctorInput>
+        UpdateDoctorInput
       >(req);
 
       await service.updateDoctor(currentPrincipal(), params.organisationId, params.doctorId, body);

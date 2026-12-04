@@ -200,6 +200,7 @@ export type DoctorRow = {
   readonly specialty: string | null;
   readonly bufferMinutes: number;
   readonly active: boolean;
+  readonly serviceIds: readonly string[] | null;
 };
 
 /**
@@ -332,7 +333,14 @@ export const findClinicConfiguration = async (
       },
       doctors: {
         where: { deletedAt: null },
-        select: { id: true, fullName: true, specialty: true, bufferMinutes: true, active: true },
+        select: {
+          id: true,
+          fullName: true,
+          specialty: true,
+          bufferMinutes: true,
+          active: true,
+          services: { where: { organisationId }, select: { serviceId: true } },
+        },
         orderBy: { fullName: 'asc' },
       },
       voiceAgents: {
@@ -381,7 +389,10 @@ export const findClinicConfiguration = async (
     telephony: row.clinicTelephony,
     faqs: row.clinicFaqs,
     services: row.services,
-    doctors: row.doctors,
+    doctors: row.doctors.map(({ services, ...doctor }) => ({
+      ...doctor,
+      serviceIds: services.length === 0 ? null : services.map(({ serviceId }) => serviceId),
+    })),
     sarvamMapping:
       agent === undefined
         ? null
@@ -645,11 +656,95 @@ export const updateService = async (
     readonly priceAtVisit?: boolean;
   },
 ): Promise<boolean> => {
-  const result = await db.service.updateMany({
-    where: { id: serviceId, organisationId, deletedAt: null },
-    data,
-  });
+  const where = { id: serviceId, organisationId, deletedAt: null };
+  // An update that only changes the service's doctors writes no column, but still has to
+  // answer whether the service exists.
+  if (Object.keys(data).length === 0) {
+    return (await db.service.count({ where })) === 1;
+  }
+  const result = await db.service.updateMany({ where, data });
   return result.count === 1;
+};
+
+/** Whether a service can be offered by doctors: in use, bookable and not removed. */
+export const isOfferableService = async (
+  db: TenantDb,
+  organisationId: string,
+  serviceId: string,
+): Promise<boolean> =>
+  (await db.service.count({
+    where: { id: serviceId, organisationId, active: true, bookable: true, deletedAt: null },
+  })) === 1;
+
+/** The ids of every service a doctor can offer, for turning "every service" into a list. */
+export const offerableServiceIds = async (
+  db: TenantDb,
+  organisationId: string,
+): Promise<readonly string[]> =>
+  (
+    await db.service.findMany({
+      where: { organisationId, active: true, bookable: true, deletedAt: null },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    })
+  ).map(({ id }) => id);
+
+/**
+ * Every doctor in the clinic with the services assigned to them, in id order so the locks the
+ * caller takes always come in the same order. An empty list means "every service".
+ */
+export const doctorAssignments = async (
+  db: TenantDb,
+  organisationId: string,
+): Promise<
+  readonly {
+    readonly id: string;
+    readonly active: boolean;
+    readonly serviceIds: readonly string[];
+  }[]
+> =>
+  (
+    await db.doctor.findMany({
+      where: { organisationId, deletedAt: null },
+      select: {
+        id: true,
+        active: true,
+        services: { where: { organisationId }, select: { serviceId: true } },
+      },
+      orderBy: { id: 'asc' },
+    })
+  ).map(({ id, active, services }) => ({
+    id,
+    active,
+    serviceIds: services.map(({ serviceId }) => serviceId),
+  }));
+
+/** Whether a doctor in this clinic is active; false for an unknown or removed one too. */
+export const isActiveDoctor = async (
+  db: TenantDb,
+  organisationId: string,
+  doctorId: string,
+): Promise<boolean> =>
+  (await db.doctor.count({
+    where: { id: doctorId, organisationId, active: true, deletedAt: null },
+  })) === 1;
+
+export const addDoctorService = async (
+  db: TenantDb,
+  organisationId: string,
+  doctorId: string,
+  serviceId: string,
+): Promise<void> => {
+  await db.doctorService.create({ data: { id: uuidV7(), organisationId, doctorId, serviceId } });
+};
+
+export const removeDoctorService = async (
+  db: TenantDb,
+  organisationId: string,
+  doctorId: string,
+  serviceId: string,
+): Promise<void> => {
+  await db.doctorService.deleteMany({ where: { organisationId, doctorId, serviceId } });
 };
 
 export const createDoctor = async (
@@ -678,11 +773,46 @@ export const updateDoctor = async (
     readonly active?: boolean;
   },
 ): Promise<boolean> => {
+  const where = { id: doctorId, organisationId, deletedAt: null };
+  if (Object.keys(data).length === 0) {
+    return (await db.doctor.count({ where })) === 1;
+  }
   const result = await db.doctor.updateMany({
-    where: { id: doctorId, organisationId, deletedAt: null },
+    where,
     data,
   });
   return result.count === 1;
+};
+
+/** Replaces the assignments for a doctor already checked by the service, in the same transaction. */
+export const replaceDoctorServices = async (
+  db: TenantDb,
+  organisationId: string,
+  doctorId: string,
+  serviceIds: readonly string[],
+): Promise<boolean> => {
+  if (serviceIds.length > 0) {
+    const count = await db.service.count({
+      where: {
+        organisationId,
+        id: { in: [...serviceIds] },
+        active: true,
+        bookable: true,
+        deletedAt: null,
+      },
+    });
+    if (count !== serviceIds.length) {
+      return false;
+    }
+  }
+
+  await db.doctorService.deleteMany({ where: { organisationId, doctorId } });
+  if (serviceIds.length > 0) {
+    await db.doctorService.createMany({
+      data: serviceIds.map((serviceId) => ({ id: uuidV7(), organisationId, doctorId, serviceId })),
+    });
+  }
+  return true;
 };
 
 /**
