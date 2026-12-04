@@ -6,6 +6,11 @@ import { renderWith, stubClient, toasts, user, type StubRoutes } from '../../tes
 import { baseRoutes, PATIENT_ID, REPORT_ID } from '../../test-support/fixtures';
 import { PatientsPage } from './PatientsPage';
 import { PatientProfilePage } from './PatientProfilePage';
+import type { PDFDocumentLoadingTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { openPdf } from '../../components/document-viewer/pdf';
+
+// pdf.js has no canvas to draw on in jsdom; the viewer's own tests cover the drawing side.
+vi.mock('../../components/document-viewer/pdf', () => ({ openPdf: vi.fn() }));
 
 /**
  * Previous medical reports (D-028) and the contact number, which a new patient is no longer
@@ -155,8 +160,23 @@ describe('previous reports on the profile', () => {
     expect(within(list).getByText(/Added 2 Nov 2026 by Test Owner · 240 KB/)).toBeInTheDocument();
   });
 
-  it('opens a report from a link fetched at the click', async () => {
+  it('opens a report in the viewer, from a link fetched at the click', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(openPdf).mockReturnValue(
+      // Only what the viewer touches: a one-page document whose page draws at once.
+      {
+        promise: Promise.resolve({
+          numPages: 1,
+          getPage: () =>
+            Promise.resolve({
+              rotate: 0,
+              getViewport: () => ({ width: 600, height: 800 }),
+              render: () => ({ promise: Promise.resolve(), cancel: () => undefined }),
+            }),
+        }),
+        destroy: () => Promise.resolve(),
+      } as unknown as PDFDocumentLoadingTask,
+    );
     const stub = signedIn({
       ...baseRoutes,
       [`GET /api/v1/patient-reports/${REPORT_ID}/file-url`]: {
@@ -168,13 +188,12 @@ describe('previous reports on the profile', () => {
     const list = await screen.findByRole('list', { name: 'Previous reports' });
     await userEvent.click(within(list).getByRole('button', { name: 'View' }));
 
-    await waitFor(() => {
-      expect(open).toHaveBeenCalledWith(
-        'https://storage.test/report.pdf?signature=stub',
-        '_blank',
-        'noopener,noreferrer',
-      );
-    });
+    const viewer = await screen.findByRole('dialog', { name: 'PDF report' });
+    expect(await within(viewer).findByRole('img', { name: 'Page 1 of 1' })).toBeInTheDocument();
+    expect(openPdf).toHaveBeenCalledWith('https://storage.test/report.pdf?signature=stub');
+    // In the dashboard, not a new tab.
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
   });
 
   it('uploads more reports from the profile', async () => {
