@@ -2,15 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReportDocument } from '@clinicai/api-client';
-import {
-  renderWith,
-  stubClient,
-  toasts,
-  user,
-  type StubRoutes,
-} from '../../test-support/harness';
+import { renderWith, stubClient, toasts, user, type StubRoutes } from '../../test-support/harness';
 import { APPOINTMENT_ID, baseRoutes } from '../../test-support/fixtures';
-import { formatShortDay } from '../../lib/clinicTime';
+import { clinicToday, formatShortDay } from '../../lib/clinicTime';
 import { pickDate } from '../../test-support/datePicker';
 import { ReportsPage } from './ReportsPage';
 
@@ -242,7 +236,10 @@ describe('the reports page', () => {
     const stub = signedIn();
     renderWith(<ReportsPage />, stub, ['/reports']);
 
-    await screen.findByRole('radio', { name: 'Patients' });
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    const requestCount = stub.calls.requests.filter((request) =>
+      request.path.startsWith('/api/v1/reports'),
+    ).length;
     // The end's calendar refuses a day before the start, so the start is moved past the end.
     await pickDate(screen.getByLabelText('From'), '2036-01-15');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
@@ -250,15 +247,22 @@ describe('the reports page', () => {
     expect(
       await screen.findByText('The end date must be on or after the start date.'),
     ).toBeInTheDocument();
-    expect(stub.calls.requests.some((request) => request.path.startsWith('/api/v1/reports'))).toBe(
-      false,
-    );
+    expect(
+      stub.calls.requests.filter((request) => request.path.startsWith('/api/v1/reports')),
+    ).toHaveLength(requestCount);
   });
 
-  it('offers the PDF only for a previewed report', async () => {
-    renderWith(<ReportsPage />, signedIn(), ['/reports']);
+  it('previews this month’s appointments and enables the PDF without clicking Preview', async () => {
+    const stub = signedIn();
+    const today = clinicToday('Asia/Kolkata');
+    renderWith(<ReportsPage />, stub, ['/reports']);
 
-    expect(await screen.findByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    expect(screen.getByRole('button', { name: 'This month', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+    expect(stub.calls.requests.map((request) => request.path)).toContain(
+      `/api/v1/reports/appointments?from=${today.slice(0, 7)}-01&to=${today}`,
+    );
   });
 
   it('downloads the previewed report as a file when the API returns it inline', async () => {
@@ -376,7 +380,7 @@ describe('the reports page', () => {
       .map((request) =>
         /^\/api\/v1\/reports\/appointments\?from=([\d-]+)&to=([\d-]+)$/.exec(request.path),
       )
-      .find((match) => match !== null);
+      .findLast((match) => match !== null);
     expect(asked).toBeDefined();
     expect(screen.getByLabelText('From')).toHaveTextContent(formatShortDay(asked?.[1] ?? ''));
     expect(screen.getByLabelText('To')).toHaveTextContent(formatShortDay(asked?.[2] ?? ''));

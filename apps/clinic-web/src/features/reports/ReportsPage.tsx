@@ -12,7 +12,7 @@ import { cn } from '../../components/ui/cn';
 import { clinicToday } from '../../lib/clinicTime';
 import { errorMessage } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
-import { useClinicTimeZone } from '../clinic/api';
+import { useClinic } from '../clinic/api';
 import { useReportPdfMutation, useReportQuery } from './api';
 import { saveReportPdf } from './download';
 import { ReportPreview } from './ReportPreview';
@@ -24,7 +24,8 @@ import { ReportPreview } from './ReportPreview';
  * do, so a reload or a shared link shows the same report. Days and a report type only, never
  * patient data.
  *
- * ONE CLICK SHOWS A REPORT. Choosing a report or a quick period previews it at once, and the
+ * Appointments for this month preview when the page opens. Choosing a report or a quick period
+ * previews it at once, and the
  * quick period in use is shown as chosen. Dates typed by hand stay a draft until "Preview" is
  * pressed, so a half-typed date does not ask for a report on every keystroke.
  *
@@ -63,7 +64,16 @@ const presets = (today: string): readonly { readonly label: string; readonly ran
 };
 
 export const ReportsPage = () => {
-  const timeZone = useClinicTimeZone();
+  const { data: clinic, isLoading } = useClinic();
+
+  if (isLoading) {
+    return <Spinner />;
+  }
+
+  return <ReportsContent timeZone={clinic?.organisation.timezone ?? 'UTC'} />;
+};
+
+const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
   const today = clinicToday(timeZone);
   const [params, setParams] = useSearchParams();
 
@@ -73,14 +83,14 @@ export const ReportsPage = () => {
   const shown =
     isReportKind(shownType) && reportRangeSchema.safeParse({ from: shownFrom, to: shownTo }).success
       ? { type: shownType, from: shownFrom, to: shownTo }
-      : undefined;
+      : { type: 'appointments' as const, from: `${today.slice(0, 7)}-01`, to: today };
 
-  const [type, setType] = useState<ReportKind>(shown?.type ?? 'appointments');
-  const [from, setFrom] = useState(shown?.from ?? `${today.slice(0, 7)}-01`);
-  const [to, setTo] = useState(shown?.to ?? today);
+  const [type, setType] = useState<ReportKind>(shown.type);
+  const [from, setFrom] = useState(shown.from);
+  const [to, setTo] = useState(shown.to);
   const [rangeError, setRangeError] = useState<string | undefined>(undefined);
 
-  const report = useReportQuery(shown ?? { type, from, to }, { skip: shown === undefined });
+  const report = useReportQuery(shown);
   const [fetchPdf, pdf] = useReportPdfMutation();
   const toast = useToast();
 
@@ -102,9 +112,6 @@ export const ReportsPage = () => {
   };
 
   const download = async (): Promise<void> => {
-    if (shown === undefined) {
-      return;
-    }
     try {
       saveReportPdf(await fetchPdf(shown).unwrap());
       toast.success('Report downloaded');
@@ -113,8 +120,7 @@ export const ReportsPage = () => {
     }
   };
 
-  const draftDiffers =
-    shown !== undefined && (shown.type !== type || shown.from !== from || shown.to !== to);
+  const draftDiffers = shown.type !== type || shown.from !== from || shown.to !== to;
 
   return (
     <div className="flex flex-col gap-5">
@@ -198,7 +204,7 @@ export const ReportsPage = () => {
           </Button>
           <Button
             kind="secondary"
-            disabled={shown === undefined || report.data === undefined || draftDiffers}
+            disabled={report.currentData === undefined || report.isError || draftDiffers}
             loading={pdf.isLoading}
             onClick={() => void download()}
           >
@@ -209,35 +215,32 @@ export const ReportsPage = () => {
             className="text-muted text-xs xl:order-first xl:max-w-72 xl:text-right"
             role="status"
           >
-            {shown === undefined
-              ? 'Preview the report first, then download it.'
-              : draftDiffers
-                ? 'The report or period has changed. Preview again before downloading.'
+            {draftDiffers
+              ? 'The report or period has changed. Preview again before downloading.'
+              : report.currentData === undefined
+                ? 'Download PDF is available after the preview loads.'
                 : 'The PDF is exactly the report previewed below.'}
           </span>
         </div>
       </Card>
 
-      {shown !== undefined &&
-        (report.isLoading ? (
-          <Spinner />
-        ) : report.isError ? (
-          <div className="flex flex-col items-start gap-3">
-            <Alert kind="danger">
-              {errorMessage(report.error, 'The report could not be made.')}
-            </Alert>
-            <Button kind="secondary" size="sm" onClick={() => void report.refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : report.data === undefined ? null : (
-          <ReportPreview
-            // A new report, or a fresh copy of it, starts again at its first page.
-            key={`${report.data.type}:${report.data.from}:${report.data.to}:${report.data.generatedAt}`}
-            report={report.data}
-            timeZone={timeZone}
-          />
-        ))}
+      {report.isFetching && report.currentData === undefined ? (
+        <Spinner />
+      ) : report.isError ? (
+        <div className="flex flex-col items-start gap-3">
+          <Alert kind="danger">{errorMessage(report.error, 'The report could not be made.')}</Alert>
+          <Button kind="secondary" size="sm" onClick={() => void report.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : report.currentData === undefined ? null : (
+        <ReportPreview
+          // A new report, or a fresh copy of it, starts again at its first page.
+          key={`${report.currentData.type}:${report.currentData.from}:${report.currentData.to}:${report.currentData.generatedAt}`}
+          report={report.currentData}
+          timeZone={timeZone}
+        />
+      )}
     </div>
   );
 };
