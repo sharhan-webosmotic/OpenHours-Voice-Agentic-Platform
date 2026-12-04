@@ -173,9 +173,17 @@ export const AudioPlayer = ({
         {/*
          * The drawn bar and, over it, the real slider at zero opacity. The ring shows on the
          * bar when the slider has keyboard focus, so focus is never invisible.
+         *
+         * `flex-1` ONLY IN THE COMPACT ROW (2026-12-04). In the full player the bar sits in a
+         * column, where `flex-1` is a zero flex-basis for the HEIGHT: it overrode `h-2`, the
+         * track collapsed to nothing, and only the dot showed. There the bar takes the full
+         * width instead, on the stronger border colour, since it sits on a muted surface.
          */}
         <div
-          className="relative h-2 min-w-0 flex-1 rounded-full bg-border has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent-ring has-[:focus-visible]:outline-offset-2"
+          className={cn(
+            'relative h-2 min-w-0 rounded-full has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent-ring has-[:focus-visible]:outline-offset-2',
+            compact ? 'flex-1 bg-border' : 'w-full shrink-0 bg-border-strong',
+          )}
           // The one value no class can hold: how far through the recording playback is. It is
           // passed as a variable, and the classes below do the styling with it.
           style={{ '--progress': `${String(progress)}%` } as CSSProperties}
