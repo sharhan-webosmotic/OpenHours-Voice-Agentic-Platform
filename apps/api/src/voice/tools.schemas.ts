@@ -276,6 +276,39 @@ export const toolEnvelopeSchema = z.object({
   data: z.unknown().nullable(),
 });
 
+/** One upcoming booking as `lookup_patient` hands it to the agent. */
+const upcomingBookingSchema = z.object({
+  appointmentId: z.uuid(),
+  /** The clinic's local day, `YYYY-MM-DD`. */
+  date: z.string(),
+  /** "Tuesday 8 December". */
+  day: z.string(),
+  /** The clinic's clock, `HH:mm`. */
+  time: z.string(),
+  /** "5:00 PM". */
+  spoken: z.string(),
+  /** The service's name for the matched caller's own bookings, null for anybody else's. */
+  service: z.string().nullable(),
+});
+
+/**
+ * `lookup_patient`'s `data` (D-025 and its two amendments). `fullName` and `patientContext`
+ * are set only when exactly one record on the caller's own line matches, and are null and ""
+ * otherwise. `patientContext` is never null, so the agent's prompt can always read it.
+ */
+export const lookupPatientDataSchema = z.object({
+  found: z.boolean(),
+  needsName: z.boolean(),
+  fullName: z.string().nullable(),
+  patientContext: z.string(),
+  onThisNumber: z.literal(true).optional(),
+  upcoming: z.array(upcomingBookingSchema).optional(),
+});
+
+export const lookupPatientResponseSchema = toolEnvelopeSchema.extend({
+  data: lookupPatientDataSchema.nullable(),
+});
+
 export type ToolEnvelope<T> = {
   readonly ok: boolean;
   readonly message: string;

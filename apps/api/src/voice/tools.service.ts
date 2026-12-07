@@ -509,11 +509,18 @@ type Upcoming = {
   readonly spoken: string;
 };
 
+/** An upcoming booking as `data.upcoming` carries it: what is said, and what it is for. */
+type UpcomingForAgent = Upcoming & {
+  /** The service's name, or null when it is not the matched caller's own booking. */
+  readonly service: string | null;
+};
+
 /** One upcoming booking on the line, with what is needed to act on it. Never sent as is. */
 type LineBooking = Upcoming & {
   readonly patientId: string;
   readonly doctorId: string;
   readonly serviceId: string | null;
+  readonly serviceName: string | null;
 };
 
 /**
@@ -528,19 +535,19 @@ const lineBookings = async (
   organisationId: string,
   patientIds: readonly string[],
   now: Date,
+  timeZone: string,
 ): Promise<readonly LineBooking[]> => {
   if (patientIds.length === 0) {
     return [];
   }
 
-  const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
-  const rows = await appointmentRepository.list(db, {
+  const rows = await repository.upcomingBookings(
+    db,
     organisationId,
     patientIds,
-    from: now,
-    status: ['SCHEDULED', 'CONFIRMED'],
-    take: UPCOMING_LIMIT,
-  });
+    now,
+    UPCOMING_LIMIT,
+  );
 
   return rows.map((row) => {
     const date = clinicDayOf(row.startAt, timeZone);
@@ -554,19 +561,79 @@ const lineBookings = async (
       patientId: row.patientId,
       doctorId: row.doctorId,
       serviceId: row.serviceId,
+      serviceName: row.serviceName,
     };
   });
 };
 
-/** What the agent is handed: the day and the time, never whose booking it is. */
-const asUpcoming = (rows: readonly LineBooking[]): readonly Upcoming[] =>
-  rows.map(({ appointmentId, date, day, time, spoken }) => ({
+/**
+ * What the agent is handed: the day and the time, never whose booking it is.
+ *
+ * THE SERVICE ONLY FOR THE MATCHED CALLER'S OWN BOOKINGS (D-025, second amendment). On a
+ * family's line the bookings of the others are read back by day and time so the caller can
+ * pick one, and naming what each is for would tell whoever holds the phone what another
+ * person on it is being seen for. `ownerId` is the one matched record, or undefined.
+ */
+const asUpcoming = (
+  rows: readonly LineBooking[],
+  ownerId: string | undefined,
+): readonly UpcomingForAgent[] =>
+  rows.map(({ appointmentId, date, day, time, spoken, patientId, serviceName }) => ({
     appointmentId,
     date,
     day,
     time,
     spoken,
+    service: patientId === ownerId ? serviceName : null,
   }));
+
+/** How many of the caller's own upcoming bookings the summary lists before "and N more". */
+const CONTEXT_UPCOMING_LIMIT = 3;
+
+/**
+ * "Thursday 20 November", with the year added when it is not this year's: a last visit can
+ * be a year back, and "Thursday 20 November" alone would then be read as this November.
+ */
+const spokenPastDay = (day: ClinicDay, today: ClinicDay): string =>
+  day.slice(0, 4) === today.slice(0, 4) ? spokenDay(day) : `${spokenDay(day)} ${day.slice(0, 4)}`;
+
+/** "Tuesday 8 December at 5:00 PM for Follow-up", or without the service when it has none. */
+const contextBooking = (row: LineBooking): string =>
+  `${row.day} at ${row.spoken}${row.serviceName === null ? '' : ` for ${row.serviceName}`}`;
+
+/**
+ * The returning caller's summary for the agent, built only from what is passed in.
+ *
+ * WHAT IT MAY HOLD (D-025, second amendment): the stored name, the count of completed
+ * visits, the last one's service and day, and the caller's own upcoming bookings. Nothing
+ * else reaches this function, so no note, prescription, report, charge, address, other
+ * number or other patient on the line can appear in it.
+ */
+const patientContextOf = (
+  fullName: string,
+  history: repository.VisitHistoryRow,
+  own: readonly LineBooking[],
+  timeZone: string,
+  today: ClinicDay,
+): string => {
+  const parts = [`Name: ${fullName}.`, `Past visits: ${String(history.completedVisits)}.`];
+
+  if (history.lastVisit !== null) {
+    const day = spokenPastDay(clinicDayOf(history.lastVisit.startAt, timeZone), today);
+    const service = history.lastVisit.serviceName;
+    parts.push(`Last visit: ${service === null ? day : `${service} on ${day}`}.`);
+  }
+
+  if (own.length === 0) {
+    parts.push('No upcoming appointments.');
+  } else {
+    const listed = own.slice(0, CONTEXT_UPCOMING_LIMIT).map(contextBooking).join(', ');
+    const more = own.length - CONTEXT_UPCOMING_LIMIT;
+    parts.push(`Upcoming: ${listed}${more > 0 ? `, and ${String(more)} more` : ''}.`);
+  }
+
+  return parts.join(' ');
+};
 
 /** "on Thursday 26 November at 11:00 AM and on Friday 27 November at 5:30 PM". */
 const spokenWhen = (rows: readonly Upcoming[]): string => {
@@ -593,11 +660,30 @@ const spokenLineBookings = (bookings: readonly Upcoming[]): string =>
     ? `I can see an appointment on this number ${spokenWhen(bookings)}. Is that the one you are calling about?`
     : `I can see appointments on this number ${spokenWhen(bookings)}. Which one are you calling about?`;
 
-export const lookupPatient = async (
+/** What `lookup_patient` hands the agent in `data`. Mirrors `lookupPatientDataSchema`. */
+export type LookupData = {
+  readonly found: boolean;
+  readonly needsName: boolean;
+  readonly fullName: string | null;
+  /** The returning caller's summary, or "" whenever `fullName` is null. Never null. */
+  readonly patientContext: string;
+  readonly onThisNumber?: true;
+  readonly upcoming?: readonly UpcomingForAgent[];
+};
+
+/** A caller nobody is told anything about: no name, no summary. */
+const unnamed = (needsName: boolean): LookupData => ({
+  found: false,
+  needsName,
+  fullName: null,
+  patientContext: '',
+});
+
+const findCaller = async (
   identity: VoiceAgentIdentity,
   body: LookupPatientBody,
-  now: Date = new Date(),
-): Promise<ToolEnvelope<unknown>> => {
+  now: Date,
+): Promise<ToolEnvelope<LookupData>> => {
   const principal = voicePrincipal(identity);
   requirePermission('patients', 'read', principal);
   requirePermission('appointments', 'read', principal);
@@ -607,41 +693,66 @@ export const lookupPatient = async (
 
   if (line === null) {
     // No line to identify anybody by, so a new caller. Nothing is searched, so nothing is read.
-    return success('Could I take your full name, please?', {
-      found: false,
-      needsName: true,
-      fullName: null,
-    });
+    return success('Could I take your full name, please?', unnamed(true));
   }
 
   return withOrganisationScope(principal, organisationId, 'voice.lookup-patient', async (db) => {
     const rows = await patientRepository.findByExactPhone(db, organisationId, line);
+
+    if (rows.length === 0) {
+      // A new caller. The sentence is the same whether or not a record exists elsewhere.
+      await recordRead(db, 'patient', undefined, {
+        via: 'voice',
+        outcome: 'none',
+        upcomingAppointments: 0,
+        lineAppointments: 0,
+        visitHistory: false,
+      });
+      return body.fullName === undefined
+        ? success('Could I take your full name, please?', unnamed(true))
+        : success('Thank you.', unnamed(false));
+    }
+
     const match = narrowPatients(rows, body.fullName);
-    /**
-     * THE STORED NAME, IN `data` ONLY (D-025 amended 2026-12-07). Handed to the agent as
-     * extra context when exactly one record on the caller's own line matches, and null in
-     * every other case, so a family's line never yields a list of who else is on it. The
-     * spoken `message` still never says it.
-     */
-    const fullName =
-      match.kind === 'one' ? (rows.find((row) => row.id === match.id)?.fullName ?? null) : null;
+    const ownerId = match.kind === 'one' ? match.id : undefined;
+    const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
     const bookings = await lineBookings(
       db,
       organisationId,
       rows.map((row) => row.id),
       now,
+      timeZone,
     );
-    const theirs = match.kind === 'one' ? bookings.filter((b) => b.patientId === match.id) : [];
+    const theirs = bookings.filter((b) => b.patientId === ownerId);
+    /**
+     * THE STORED NAME AND THE SUMMARY, IN `data` ONLY (D-025, both amendments). Given to the
+     * agent when exactly one record on the caller's own line matches, and null and "" in
+     * every other case, so a family's line never yields who else is on it or what they are
+     * seen for. The spoken `message` says neither. The visit history is read only then.
+     */
+    const owner = rows.find((row) => row.id === ownerId);
+    const fullName = owner?.fullName ?? null;
+    const patientContext =
+      owner === undefined
+        ? ''
+        : patientContextOf(
+            owner.fullName,
+            await repository.visitHistory(db, organisationId, owner.id),
+            theirs,
+            timeZone,
+            clinicDayOf(now, timeZone),
+          );
 
     /**
      * Audited as a read of patient data, because that is what it is: somebody rang and the
      * platform looked them up. No number and no name in the row, per rule 5.
      */
-    await recordRead(db, 'patient', match.kind === 'one' ? match.id : undefined, {
+    await recordRead(db, 'patient', ownerId, {
       via: 'voice',
       outcome: match.kind,
       upcomingAppointments: theirs.length,
       lineAppointments: bookings.length,
+      visitHistory: ownerId !== undefined,
     });
 
     if (theirs.length > 0) {
@@ -650,7 +761,8 @@ export const lookupPatient = async (
         found: true,
         needsName: false,
         fullName,
-        upcoming: asUpcoming(theirs),
+        patientContext,
+        upcoming: asUpcoming(theirs, ownerId),
       });
     }
 
@@ -664,38 +776,62 @@ export const lookupPatient = async (
         found: match.kind === 'one',
         needsName: false,
         fullName,
+        patientContext,
         onThisNumber: true,
-        upcoming: asUpcoming(bookings),
+        upcoming: asUpcoming(bookings, ownerId),
       });
     }
 
     if (match.kind === 'several') {
       // Deliberately does NOT list the names, for the same reason.
-      return success('Could I take the full name of the patient, please?', {
-        found: false,
-        needsName: true,
-        fullName: null,
-      });
+      return success('Could I take the full name of the patient, please?', unnamed(true));
     }
 
     if (match.kind === 'none') {
-      // A new caller. The sentence is the same whether or not a record exists elsewhere.
       return body.fullName === undefined
-        ? success('Could I take your full name, please?', {
-            found: false,
-            needsName: true,
-            fullName: null,
-          })
-        : success('Thank you.', { found: false, needsName: false, fullName: null });
+        ? success('Could I take your full name, please?', unnamed(true))
+        : success('Thank you.', unnamed(false));
     }
 
     return success(`Thank you. ${spokenUpcoming([])}`, {
       found: true,
       needsName: false,
       fullName,
+      patientContext,
       upcoming: [],
     });
   });
+};
+
+/**
+ * Whether the caller has a record, and what the agent may know about them.
+ *
+ * TIMED AND LOGGED, because this runs before the greeting and its latency is what a caller
+ * hears as silence. The log line carries outcomes, counts and the clinic's id only (rule 4):
+ * no number, masked or not, and no name. Which call it was is in the request's own log.
+ */
+export const lookupPatient = async (
+  identity: VoiceAgentIdentity,
+  body: LookupPatientBody,
+  now: Date = new Date(),
+): Promise<ToolEnvelope<LookupData>> => {
+  const started = performance.now();
+  const envelope = await findCaller(identity, body, now);
+
+  logger.info(
+    {
+      tool: '/lookup-patient',
+      organisationId: identity.organisationId,
+      found: envelope.data?.found ?? false,
+      needsName: envelope.data?.needsName ?? false,
+      hasName: (envelope.data?.fullName ?? null) !== null,
+      contextLength: envelope.data?.patientContext.length ?? 0,
+      ms: Math.round(performance.now() - started),
+    },
+    'voice tool looked up the caller',
+  );
+
+  return envelope;
 };
 
 /**
@@ -1266,11 +1402,18 @@ const locateAppointment = async (
     'voice.locate-appointment',
     async (db): Promise<Located> => {
       const rows = await patientRepository.findByExactPhone(db, organisationId, line);
+
+      if (rows.length === 0) {
+        return { ok: false, ask: CALL_BACK };
+      }
+
+      const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
       const bookings = await lineBookings(
         db,
         organisationId,
         rows.map((row) => row.id),
         now,
+        timeZone,
       );
 
       if (bookings.length === 0) {
@@ -1292,7 +1435,6 @@ const locateAppointment = async (
       let pool = bookings;
 
       if (body.currentDate !== undefined) {
-        const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
         const day = readDay(body.currentDate, clinicDayOf(now, timeZone));
         const onDay = day === undefined ? [] : pool.filter((row) => row.date === day);
 
