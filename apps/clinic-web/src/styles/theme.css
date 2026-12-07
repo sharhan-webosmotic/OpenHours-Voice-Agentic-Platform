@@ -85,3 +85,13 @@
   --shadow-modal: var(--ca-shadow-modal);
   --shadow-control: var(--ca-shadow-control);
 }
+
+/*
+ * The dashboard's whole-window layout (2026-12-04). Clinics run the overview on laptops and
+ * small monitors and want it all in view, so from a laptop's width, and when the window is tall
+ * enough to read, the overview is exactly one window high and its lists scroll inside their
+ * cards. `fit-short` is the same window when it is short (a 1366x768 laptop, or 1920x1080 at
+ * 150%), where the cards draw tighter. Below either, the page scrolls as every other page does.
+ */
+@custom-variant fit (@media (width >= 80rem) and (height >= 36rem));
+@custom-variant fit-short (@media (width >= 80rem) and (height >= 36rem) and (height < 52rem));

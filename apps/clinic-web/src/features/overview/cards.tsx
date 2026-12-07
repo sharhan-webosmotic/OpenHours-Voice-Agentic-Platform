@@ -137,7 +137,7 @@ const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => 
           ? 'Loading today’s appointments'
           : `${String(total)} appointments today: ${String(counts.completed)} completed, ${String(counts.pending)} pending, ${String(counts.cancelled)} cancelled`
       }
-      className="relative grid size-[92px] shrink-0 place-items-center"
+      className="relative grid size-[76px] shrink-0 place-items-center fit-short:size-[68px]"
     >
       <svg viewBox="0 0 92 92" aria-hidden="true" className="-rotate-90 absolute inset-0 size-full">
         <circle
@@ -188,10 +188,10 @@ const TodayRing = ({ counts }: { readonly counts: TodayCounts | undefined }) => 
         )}
       </svg>
       <span className="relative flex flex-col items-center leading-none">
-        <span className="font-bold text-[1.875rem] tabular-nums tracking-[-1px]">
+        <span className="font-bold text-[1.5rem] tabular-nums tracking-[-0.8px] fit-short:text-[1.3125rem]">
           {counts?.total ?? '—'}
         </span>
-        <span className="pt-1 font-semibold text-[0.625rem] text-inverse/70 uppercase tracking-[0.8px]">
+        <span className="pt-0.5 font-semibold text-[0.5625rem] text-inverse/70 uppercase tracking-[0.8px]">
           Today
         </span>
       </span>
@@ -212,13 +212,13 @@ export const AiRevenueCard = ({ totals }: { readonly totals: OverviewResult['aiR
   return (
     <section
       aria-label="Revenue Impact"
-      className="flex min-w-0 flex-col justify-center gap-3 rounded-2xl border border-inverse/15 bg-inverse/[0.08] p-4"
+      className="flex min-w-0 flex-col justify-center gap-1.5 rounded-2xl border border-inverse/15 bg-inverse/[0.08] px-4 py-3 fit-short:py-2.5"
     >
-      <h2 className="m-0 font-semibold text-inverse/85 text-sm">Revenue Impact</h2>
-      <p className="m-0 font-bold text-2xl tabular-nums" aria-live="polite">
+      <h2 className="m-0 font-semibold text-inverse/85 text-xs">Revenue Impact</h2>
+      <p className="m-0 font-bold text-xl tabular-nums leading-tight" aria-live="polite">
         {totals === undefined ? '—' : formatMoney(totals[period])}
       </p>
-      <div role="group" aria-label="AI Revenue period" className="flex flex-wrap gap-1">
+      <div role="group" aria-label="AI Revenue period" className="-ml-2 flex flex-wrap gap-0.5">
         {REVENUE_PERIODS.map(([value, label]) => (
           <button
             key={value}
@@ -227,7 +227,7 @@ export const AiRevenueCard = ({ totals }: { readonly totals: OverviewResult['aiR
             onClick={() => {
               setPeriod(value);
             }}
-            className="min-h-8 rounded-full px-2.5 font-semibold text-inverse text-xs hover:bg-inverse/10 aria-pressed:bg-inverse/20 aria-pressed:hover:bg-inverse/25 max-sm:min-h-10"
+            className="min-h-7 rounded-full px-2 font-semibold text-inverse text-xs hover:bg-inverse/10 aria-pressed:bg-inverse/20 aria-pressed:hover:bg-inverse/25 max-sm:min-h-10"
           >
             {label}
           </button>
@@ -247,7 +247,7 @@ export const AiRevenueCard = ({ totals }: { readonly totals: OverviewResult['aiR
  *
  * TODAY'S APPOINTMENTS ARE A RING beside the greeting, filling green and red as the day is
  * worked, with completed, pending and cancelled beside it (the calendar's own words, 2026-11-27)
- * and the next patient below.
+ * and the next patient under them.
  *
  * "Live" is the server's verdict on the agent. The reference's "Call Forwarding active" is
  * NOT drawn: forwarding is the Android app, which is built last and does not exist.
@@ -276,7 +276,7 @@ export const HeroCard = ({
   const hasRevenue = revenue !== null;
 
   return (
-    <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] px-6 py-5 text-inverse max-sm:px-4 shadow-accent-strong">
+    <section className="relative overflow-hidden rounded-card bg-[image:var(--ca-gradient-brand)] px-6 py-5 text-inverse shadow-accent-strong max-sm:px-4 fit-short:py-3.5">
       {/*
        * The faint dot grid over the brand surface, fading in towards the ocean side: texture
        * only, so the surface reads as a material rather than a flat fill.
@@ -286,63 +286,61 @@ export const HeroCard = ({
         className="pointer-events-none absolute inset-0 bg-[image:var(--ca-texture-dots)] bg-[size:var(--ca-texture-dots-size)] [mask-image:linear-gradient(90deg,transparent_10%,black_70%)]"
       />
 
-      <div
-        className={cn(
-          'relative grid grid-cols-1 items-center gap-5',
-          hasRevenue
-            ? '@5xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
-            : '@2xl:grid-cols-[minmax(0,1fr)_auto]',
-        )}
-      >
+      {/*
+       * ONE BAND, NOT A BLOCK (2026-12-04). The greeting on the left and the two figures on the
+       * right, so the card is about 120px tall and the rest of the dashboard fits a laptop's
+       * window under it. The figures drop under the greeting only when the column is narrow.
+       */}
+      <div className="relative grid grid-cols-1 items-center gap-4 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:gap-5">
         <div className="flex min-w-0 flex-col">
           <p className="m-0 flex items-center gap-2 font-semibold text-inverse/80 text-sm">
             <CalendarDays size={15} aria-hidden="true" />
             {dateLine}
           </p>
-          <p className="m-0 pt-1.5 font-bold text-[1.5rem] leading-tight tracking-[-0.6px] @4xl:text-[1.75rem] @4xl:tracking-[-0.7px]">
-            {/* No name (2026-12-04): the first word of an account's name is often not a name
-                at all, as "Demo Clinic Owner" greeting "Demo" showed. */}
-            {greetingFor(now, timeZone)}
-          </p>
-          <p className="m-0 max-w-[440px] pt-1 text-inverse/75 text-sm">
+          {/* The agent's pill sits beside the greeting, so it costs the card no line of its own. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1.5 fit-short:pt-1">
+            <p className="m-0 font-bold text-[1.5rem] leading-tight tracking-[-0.6px] fit-short:text-[1.3125rem]">
+              {/* No name (2026-12-04): the first word of an account's name is often not a name
+                  at all, as "Demo Clinic Owner" greeting "Demo" showed. */}
+              {greetingFor(now, timeZone)}
+            </p>
+            <span className="flex h-6 items-center gap-2 rounded-full border border-inverse/20 bg-inverse/10 pr-2.5 pl-2 font-semibold text-xs">
+              <Bot size={13} aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'size-2 rounded-full',
+                  state === 'LIVE'
+                    ? 'bg-success ring-2 ring-success/30'
+                    : state === 'PARTLY_CONFIGURED'
+                      ? 'bg-warning'
+                      : 'bg-inverse/50',
+                )}
+              />
+              {voiceAgent === undefined ? '…' : VOICE_AGENT_BADGE[voiceAgent.state].label}
+            </span>
+          </div>
+          <p className="m-0 max-w-[440px] pt-1 text-inverse/75 text-sm fit-short:text-xs">
             {voiceAgent === undefined
               ? 'Checking on your AI receptionist…'
               : voiceAgentSentence(voiceAgent)}
           </p>
-          <span className="mt-3 flex h-7 items-center gap-2 self-start rounded-full border border-inverse/20 bg-inverse/10 pr-3 pl-2.5 font-semibold text-xs">
-            <Bot size={14} aria-hidden="true" />
-            <span
-              aria-hidden="true"
-              className={cn(
-                'size-2 rounded-full',
-                state === 'LIVE'
-                  ? 'bg-success ring-2 ring-success/30'
-                  : state === 'PARTLY_CONFIGURED'
-                    ? 'bg-warning'
-                    : 'bg-inverse/50',
-              )}
-            />
-            {voiceAgent === undefined ? '…' : VOICE_AGENT_BADGE[voiceAgent.state].label}
-          </span>
         </div>
 
         <div
           className={cn(
-            'grid min-w-0 auto-rows-fr grid-cols-1 gap-5',
-            hasRevenue && '@2xl:grid-cols-2',
+            'grid min-w-0 grid-cols-1 gap-3',
+            hasRevenue && '@lg:grid-cols-[auto_auto]',
           )}
         >
           {revenue}
           <section
             aria-label="Today's appointments"
-            className={cn(
-              'flex min-w-0 flex-col rounded-2xl border border-inverse/15 bg-inverse/[0.08] backdrop-blur-md',
-              !hasRevenue && '@2xl:w-[330px] @4xl:w-[360px]',
-            )}
+            className="flex min-w-0 items-center gap-4 rounded-2xl border border-inverse/15 bg-inverse/[0.08] px-4 py-3 backdrop-blur-md fit-short:py-2.5"
           >
-            <div className="flex items-center gap-5 px-5 pt-4 pb-3.5 max-sm:gap-4 max-sm:px-4">
-              <TodayRing counts={today} />
-              <dl className="m-0 flex flex-1 flex-col gap-2">
+            <TodayRing counts={today} />
+            <div className="flex min-w-0 flex-col gap-1.5 fit-short:gap-1">
+              <dl className="m-0 flex min-w-[132px] flex-col gap-1 fit-short:gap-0.5">
                 {(
                   [
                     ['Completed', today?.completed, 'bg-success'],
@@ -351,31 +349,31 @@ export const HeroCard = ({
                   ] as const
                 ).map(([label, value, dot]) => (
                   <div key={label} className="flex items-center justify-between gap-3">
-                    <dt className="flex items-center gap-2 text-inverse/80 text-sm">
+                    <dt className="flex items-center gap-2 text-inverse/80 text-xs">
                       <span aria-hidden="true" className={cn('size-2 rounded-full', dot)} />
                       {label}
                     </dt>
-                    <dd className="m-0 font-semibold text-sm tabular-nums">{value ?? '—'}</dd>
+                    <dd className="m-0 font-semibold text-xs tabular-nums">{value ?? '—'}</dd>
                   </div>
                 ))}
               </dl>
-            </div>
 
-            <p className="m-0 mt-auto flex items-center gap-2 border-inverse/10 border-t px-5 py-2.5 text-xs max-sm:px-4">
-              <Clock size={13} aria-hidden="true" className="shrink-0 text-inverse/60" />
-              {today === undefined ? (
-                <span className="text-inverse/70">…</span>
-              ) : today.next === null ? (
-                <span className="text-inverse/70">No more appointments today</span>
-              ) : (
-                <span className="min-w-0 truncate text-inverse/70">
-                  Next · <strong className="font-semibold text-inverse">{today.next.time}</strong>
-                  {today.next.name !== null && (
-                    <span className="text-inverse/85"> · {today.next.name}</span>
-                  )}
-                </span>
-              )}
-            </p>
+              <p className="m-0 flex max-w-[200px] items-center gap-1.5 border-inverse/10 border-t pt-1.5 text-[0.6875rem] fit-short:pt-1">
+                <Clock size={12} aria-hidden="true" className="shrink-0 text-inverse/60" />
+                {today === undefined ? (
+                  <span className="text-inverse/70">…</span>
+                ) : today.next === null ? (
+                  <span className="text-inverse/70">No more appointments today</span>
+                ) : (
+                  <span className="min-w-0 truncate text-inverse/70">
+                    Next · <strong className="font-semibold text-inverse">{today.next.time}</strong>
+                    {today.next.name !== null && (
+                      <span className="text-inverse/85"> · {today.next.name}</span>
+                    )}
+                  </span>
+                )}
+              </p>
+            </div>
           </section>
         </div>
       </div>
@@ -417,25 +415,29 @@ export const KpiCard = ({
     to={to}
     className="group block rounded-card focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
   >
-    <Panel className="flex h-full min-h-[150px] flex-col overflow-hidden p-5 transition-shadow max-sm:p-4 group-hover:shadow-popover">
+    <Panel className="flex h-full min-h-[150px] flex-col overflow-hidden p-5 transition-shadow max-sm:p-4 group-hover:shadow-popover fit:min-h-[132px] fit-short:min-h-0 fit-short:px-4 fit-short:py-3">
       <div className="flex items-center justify-between gap-2 max-sm:items-start">
-        <h3 className="m-0 font-medium text-muted text-sm">{label}</h3>
+        <h3 className="m-0 font-medium text-muted text-sm leading-snug fit-short:text-[0.8125rem]">
+          {label}
+        </h3>
         <span
           className={cn(
-            'grid size-9 shrink-0 place-items-center rounded-xl max-sm:size-8',
+            'grid size-9 shrink-0 place-items-center rounded-xl max-sm:size-8 fit-short:size-7 fit-short:rounded-lg',
             TONES[tone].tile,
           )}
         >
           <Icon size={17} aria-hidden="true" />
         </span>
       </div>
-      <p className="m-0 pt-2 font-bold text-[2rem] text-default leading-none tabular-nums tracking-[-1px]">
+      <p className="m-0 pt-2 font-bold text-[2rem] text-default leading-none tabular-nums tracking-[-1px] fit-short:pt-1 fit-short:text-[1.625rem]">
         {value ?? '—'}
       </p>
-      <div className="flex flex-1 items-end justify-between gap-3 pt-3">
+      <div className="flex flex-1 items-end justify-between gap-3 pt-3 fit-short:pt-2">
         <p className="m-0 flex flex-wrap items-center gap-1.5 text-xs">{detail}</p>
         {trend.length > 1 && (
-          <span className={cn('shrink-0', TONES[tone].line)}>
+          // Dropped on a short screen, where the tile is narrow: the change pill already says
+          // which way the day is going, and the line would push the words onto a second row.
+          <span className={cn('shrink-0 fit-short:hidden', TONES[tone].line)}>
             <Sparkline values={trend} />
           </span>
         )}
@@ -489,7 +491,7 @@ export const KpiRow = ({
   const daily = overview?.daily ?? [];
 
   return (
-    <div className="grid grid-cols-2 gap-4 max-sm:gap-3 @4xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-4 max-sm:gap-3 @2xl:grid-cols-4 fit-short:gap-3">
       <KpiCard
         label="Calls Answered"
         icon={PhoneIncoming}

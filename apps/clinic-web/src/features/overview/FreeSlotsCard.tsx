@@ -112,13 +112,15 @@ export const FreeSlotsCard = ({
   };
 
   return (
-    <Panel className="flex h-full flex-col p-5">
+    <Panel className="flex h-full min-h-0 flex-col p-5 fit-short:px-4 fit-short:py-3.5">
       <CardHeader
         title="Free slots today"
         description={
-          service === undefined
-            ? 'Times the clinic can still book'
-            : `${service.name} · ${String(service.durationMinutes)} min each. Tap a time to book it.`
+          <span className="fit-short:hidden">
+            {service === undefined
+              ? 'Times the clinic can still book'
+              : `${service.name} · ${String(service.durationMinutes)} min each. Tap a time to book it.`}
+          </span>
         }
         aside={
           slots.currentData !== undefined ? <Chip>{`${String(free.length)} free`}</Chip> : undefined
@@ -126,7 +128,7 @@ export const FreeSlotsCard = ({
       />
 
       {(doctors.length > 1 || services.length > 1) && (
-        <div className="flex flex-wrap items-center gap-2 pb-3">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3 fit-short:pb-2">
           {services.length > 1 && (
             <HeaderSelect
               label="Service"
@@ -182,12 +184,13 @@ export const FreeSlotsCard = ({
       {/*
        * SCROLLED INSIDE, NEVER GROWING (2026-11-27). A fully open day has thirty or more free
        * times. The list is laid out of flow, so it never sets the card's height: beside the
-       * calls it fills whatever height that row has, and on its own it gets 236px. Either way
+       * calls it fills whatever height that row has, and on its own it gets 236px (in the
+       * whole-window layout, whatever is left, down to one row of times). Either way
        * the rest scrolls, and the count chip still gives the total. The region is focusable
        * so a keyboard can scroll it.
        */}
       {free.length > 0 && (
-        <div className="relative min-h-[236px] flex-1">
+        <div className="relative min-h-[236px] flex-1 fit:min-h-[72px]">
           <section
             aria-label="Free times"
             tabIndex={0}
