@@ -3,7 +3,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { FileSpreadsheet, Plus } from 'lucide-react';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Spinner } from '../../components/ui/Spinner';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 import { Table } from '../../components/ui/Table';
 import { Pager, SearchInput } from '../../components/ui/Toolbar';
 import { useCan } from '../../lib/useCan';
@@ -116,7 +116,7 @@ export const PatientsPage = () => {
         }
       />
 
-      {isLoading && <Spinner />}
+      {isLoading && <TableSkeleton label="Loading the patients" columns={6} />}
 
       {isError && (
         <div className="flex flex-col items-start gap-3">

@@ -3,7 +3,7 @@ import type { ReadinessSection } from '@clinicai/shared';
 import { PageHeading } from '../../app/AppShell';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Spinner } from '../../components/ui/Spinner';
+import { PageSkeleton } from '../../components/ui/Skeleton';
 import { Badge } from '../../components/ui/Table';
 import { useCan } from '../../lib/useCan';
 import { ReadinessPanel } from './ReadinessPanel';
@@ -58,7 +58,7 @@ export const ClinicDetailPage = () => {
   const canCreateOwner = useCan('clinic_users', 'write');
 
   if (isPending) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the clinic" cards={2} />;
   }
 
   if (isError) {
@@ -105,7 +105,7 @@ export const ClinicDetailPage = () => {
    * and it is the same spinner as the first load.
    */
   if (clinic === undefined) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the clinic" cards={2} />;
   }
 
   const { missing } = clinic.readiness;

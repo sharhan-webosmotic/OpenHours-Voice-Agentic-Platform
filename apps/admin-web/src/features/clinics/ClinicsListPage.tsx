@@ -6,7 +6,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Field } from '../../components/ui/Field';
-import { Spinner } from '../../components/ui/Spinner';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 import { Badge, Cell, Row, Table } from '../../components/ui/Table';
 import { useCan } from '../../lib/useCan';
 import { toProblemDetails, useClinicList } from './useClinics';
@@ -104,7 +104,7 @@ export const ClinicsListPage = () => {
         )}
       </div>
 
-      {isPending && <Spinner />}
+      {isPending && <TableSkeleton label="Loading the clinics" columns={5} />}
 
       {isError && (
         <div className="flex flex-col items-start gap-3">

@@ -4,7 +4,7 @@ import type { AppointmentView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
-import { Spinner } from '../../components/ui/Spinner';
+import { Loading } from '../../components/ui/Loading';
 import { TextAreaField } from '../../components/ui/Input';
 import { DateInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
@@ -152,7 +152,7 @@ export const RescheduleForm = ({
                 Available times
               </span>
 
-              {availability.isFetching && <Spinner />}
+              {availability.isFetching && <Loading label="Loading the free times" />}
 
               {availability.data !== undefined && availability.data.slots.length > 0 && (
                 <div className="flex flex-wrap gap-2">

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReportDocument } from '@clinicai/api-client';
@@ -363,6 +363,18 @@ describe('the reports page', () => {
   });
 
   it('previews a quick period as soon as it is chosen, and shows it as chosen', async () => {
+    /**
+     * A FIXED DAY, mid-month. The page opens on this month, and on the 7th "This month" and
+     * "Last 7 days" are the same seven days, so "Last 7 days" is rightly already chosen and
+     * this test failed on the 7th of every month (CI, 2026-12-07). Only `Date` is faked, so
+     * the timers user-event and the queries wait on still run.
+     */
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-18T06:30:00.000Z'));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
     const stub = signedIn();
     renderWith(<ReportsPage />, stub, ['/reports']);
 

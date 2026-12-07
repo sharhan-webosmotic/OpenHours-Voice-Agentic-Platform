@@ -22,7 +22,7 @@ import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Spinner } from '../../components/ui/Spinner';
+import { PageSkeleton, TableSkeleton } from '../../components/ui/Skeleton';
 import { Badge, Cell, Row, Table } from '../../components/ui/Table';
 import { PillSelect } from '../../components/ui/PillSelect';
 import { DateInput, Pager, SearchInput } from '../../components/ui/Toolbar';
@@ -326,7 +326,7 @@ export const AppointmentsPage = () => {
   const doctors = (clinic?.doctors ?? []).filter((doctor) => doctor.active);
 
   if (clinicLoading || anchor === '') {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the appointments" cards={1} />;
   }
 
   return (
@@ -545,7 +545,7 @@ export const AppointmentsPage = () => {
             />
           )}
 
-          {list.isLoading && <Spinner />}
+          {list.isLoading && <TableSkeleton label="Loading the appointments" columns={7} />}
 
           {list.isError && (
             <div className="flex flex-col items-start gap-3">

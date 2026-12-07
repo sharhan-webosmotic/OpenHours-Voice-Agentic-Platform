@@ -40,8 +40,11 @@ const count = (value: number): string => value.toLocaleString('en-IN');
 
 // ─── Patients ───────────────────────────────────────────────────────────────────
 
+/**
+ * No Patient ID column (2026-12-04, at the clinic's request): a 36-character identifier means
+ * nothing to the desk, and it took the widest column in the PDF.
+ */
 const PATIENT_COLUMNS: readonly ReportColumn[] = [
-  { key: 'patientId', label: 'Patient ID', width: 2.4 },
   { key: 'name', label: 'Name', width: 2 },
   { key: 'phone', label: 'Phone', width: 1.6 },
   { key: 'contactPhone', label: 'Contact number', width: 1.6 },
@@ -71,7 +74,6 @@ export const buildPatients = (
     const lastVisit = attendedRow?._max.startAt ?? null;
 
     return {
-      patientId: patient.id,
       name: patient.fullName,
       phone: formatPhone(patient.phone),
       contactPhone: formatPhone(patient.contactPhone),

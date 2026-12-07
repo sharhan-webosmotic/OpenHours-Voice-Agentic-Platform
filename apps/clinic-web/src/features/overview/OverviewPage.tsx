@@ -6,7 +6,8 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { CardHeader } from '../../components/ui/Card';
 import { cn } from '../../components/ui/cn';
-import { Spinner } from '../../components/ui/Spinner';
+import { ListSkeleton } from '../../components/ui/Skeleton';
+import { OverviewSkeleton } from './OverviewSkeleton';
 import { Badge } from '../../components/ui/Table';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
@@ -26,6 +27,7 @@ import {
 import { useOverviewQuery } from './api';
 import { CalendarCard } from './CalendarCard';
 import { FreeSlotsCard } from './FreeSlotsCard';
+import { DASHBOARD_GRID } from './layout';
 import { AiRevenueCard, HeroCard, KpiRow, Panel, type TodayCounts } from './cards';
 
 /**
@@ -33,10 +35,18 @@ import { AiRevenueCard, HeroCard, KpiRow, Panel, type TodayCounts } from './card
  *
  * ─── THE GRID IS THE EXPORT'S ───────────────────────────────────────────────────
  *
- * `grid-cols-[minmax(0,1fr)_492px]` with a 16px gap: everything on the left flexes and the
- * calendar keeps the 492px the design gives it. Below 1280px the calendar drops under the
- * rest rather than squeezing the cards, because a calendar at 300px wide is a calendar
- * nobody can tap.
+ * Everything on the left flexes and the calendar keeps a fixed column, 360px on a 1280px
+ * laptop growing to 440px on a large monitor. Below 1280px the calendar drops under the rest
+ * rather than squeezing the cards, because a calendar at 300px wide is a calendar nobody can tap.
+ *
+ * ─── ONE WINDOW HIGH ON A LAPTOP (2026-12-04) ───────────────────────────────────
+ *
+ * Clinics run this screen on laptops and small monitors and want all of it in view. So from
+ * 1280px wide, in a window at least 576px tall (the `fit` variant in theme.css), the grid is
+ * exactly the window under the top bar: the greeting and the figures keep their height, the
+ * calls and the free slots share what is left, and every list scrolls inside its own card
+ * rather than the page. A short window (`fit-short`, a 1366x768 laptop) draws the cards
+ * tighter. Smaller than either, the page scrolls as every other page does.
  *
  * ─── WHERE EACH NUMBER COMES FROM ───────────────────────────────────────────────
  *
@@ -98,7 +108,7 @@ export const OverviewPage = () => {
   const counts = todayCounts(todayAgenda.data?.appointments, now, timeZone);
 
   if (clinicLoading || today === '') {
-    return <Spinner />;
+    return <OverviewSkeleton />;
   }
 
   return (
@@ -115,9 +125,9 @@ export const OverviewPage = () => {
        * far narrower than the window breakpoint implied, and viewport rules squeezed the
        * activity card into one word per line.
        */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_460px]">
-        <div className="@container flex min-w-0 flex-col gap-5">
-          <div>
+      <div className={DASHBOARD_GRID}>
+        <div className="@container flex min-w-0 flex-col gap-5 fit:min-h-0 fit-short:gap-3">
+          <div className="shrink-0">
             <HeroCard
               timeZone={timeZone}
               voiceAgent={clinic?.voiceAgent}
@@ -145,10 +155,12 @@ export const OverviewPage = () => {
 
           <KpiRow overview={overview.data} range="today" today={today} />
           {/*
-           * Side by side from 1600px, the calls a little wider, filling down to the calendar's
-           * foot; stacked below that. The breakpoint is shared with CalendarCard's height rule.
+           * Side by side once the column has the room (672px), the calls a little wider, filling
+           * down to the calendar's foot; stacked below that. In the whole-window layout the row
+           * takes whatever height is left, shared equally when stacked, and never less than
+           * nothing, so the lists inside scroll instead of pushing the page.
            */}
-          <div className="grid gap-5 min-[100rem]:flex-1 min-[100rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          <div className="grid gap-5 @2xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] fit:min-h-0 fit:flex-1 fit:auto-rows-[minmax(0,1fr)] fit-short:gap-3">
             <RecentCalls timeZone={timeZone} />
             <FreeSlotsCard timeZone={timeZone} today={today} />
           </div>
@@ -185,7 +197,7 @@ const CallGlyph = ({ call }: { readonly call: CallView }) => {
     <span
       aria-hidden="true"
       className={cn(
-        'grid size-9 shrink-0 place-items-center rounded-xl',
+        'grid size-9 shrink-0 place-items-center rounded-xl fit-short:size-8 fit-short:rounded-lg',
         Glyph === PhoneMissed ? 'bg-danger-surface text-danger' : 'bg-accent-surface text-accent',
       )}
     >
@@ -199,8 +211,9 @@ const otherNumber = (call: CallView): string | null =>
   call.direction === 'OUTBOUND' ? call.toE164 : call.fromE164;
 
 const HEAD =
-  'px-3 pb-2.5 text-left font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px] first:pl-0 last:pr-0';
-const CELL = 'border-border-chrome border-t px-3 py-3 align-middle first:pl-0 last:pr-0';
+  'sticky top-0 z-[1] bg-surface px-3 pb-2.5 text-left font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px] first:pl-0 last:pr-0';
+const CELL =
+  'border-border-chrome border-t px-3 py-3 align-middle first:pl-0 last:pr-0 fit-short:py-2';
 
 /**
  * "Recent AI Calls": the five newest, newest first. Each row gives the caller and their number,
@@ -215,14 +228,16 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
   const [open, setOpen] = useState<CallView | undefined>(undefined);
 
   return (
-    <Panel className="@container h-full p-5">
+    <Panel className="@container flex h-full min-h-0 flex-col p-5 fit-short:px-4 fit-short:py-3.5">
       <CardHeader
         title="Recent AI Calls"
-        description="Latest conversations handled by ClinicAI"
+        description={
+          <span className="fit-short:hidden">Latest conversations handled by ClinicAI</span>
+        }
         aside={<ViewAll to="/calls" label="View all calls" />}
       />
 
-      {isLoading && <Spinner />}
+      {isLoading && <ListSkeleton label="Loading the calls" rows={5} className="py-2" />}
 
       {data !== undefined && data.items.length === 0 && (
         <p className="m-0 py-6 text-center text-muted text-xs">
@@ -231,76 +246,79 @@ const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
       )}
 
       {data !== undefined && data.items.length > 0 && (
-        <table aria-label="The most recent calls" className="w-full border-collapse">
-          <thead>
-            <tr>
-              <th scope="col" className={HEAD}>
-                Caller
-              </th>
-              <th scope="col" className={cn(HEAD, 'hidden @xs:table-cell')}>
-                When
-              </th>
-              <th scope="col" className={cn(HEAD, 'hidden @md:table-cell')}>
-                Duration
-              </th>
-              <th scope="col" className={cn(HEAD, 'text-right')}>
-                Status
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((call) => {
-              const at = call.startedAt ?? call.createdAt;
-              const number = otherNumber(call);
+        // Scrolls inside the card when the card is shorter than five rows, under a header that stays.
+        <div className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-2">
+          <table aria-label="The most recent calls" className="w-full border-collapse">
+            <thead>
+              <tr>
+                <th scope="col" className={HEAD}>
+                  Caller
+                </th>
+                <th scope="col" className={cn(HEAD, 'hidden @xs:table-cell')}>
+                  When
+                </th>
+                <th scope="col" className={cn(HEAD, 'hidden @md:table-cell')}>
+                  Duration
+                </th>
+                <th scope="col" className={cn(HEAD, 'text-right')}>
+                  Status
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((call) => {
+                const at = call.startedAt ?? call.createdAt;
+                const number = otherNumber(call);
 
-              return (
-                <tr key={call.id} className="hover:bg-surface-muted/60">
-                  <td className={CELL}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpen(call);
-                      }}
-                      aria-label={`Open the call with ${callerLabel(call)}`}
-                      className="flex w-full min-w-0 cursor-pointer items-center gap-3.5 border-0 bg-transparent p-0 text-left"
-                    >
-                      <CallGlyph call={call} />
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <strong className="truncate font-semibold text-default text-sm">
-                          {callerLabel(call)}
-                        </strong>
-                        <span className="truncate text-muted text-xs tabular-nums">
-                          {number !== null && number !== callerLabel(call)
-                            ? `${number}${saidOnTheCall(call) ? ' · said on the call' : ''}`
-                            : directionLabel(call.direction)}
+                return (
+                  <tr key={call.id} className="hover:bg-surface-muted/60">
+                    <td className={CELL}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(call);
+                        }}
+                        aria-label={`Open the call with ${callerLabel(call)}`}
+                        className="flex w-full min-w-0 cursor-pointer items-center gap-3.5 border-0 bg-transparent p-0 text-left"
+                      >
+                        <CallGlyph call={call} />
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <strong className="truncate font-semibold text-default text-sm">
+                            {callerLabel(call)}
+                          </strong>
+                          <span className="truncate text-muted text-xs tabular-nums">
+                            {number !== null && number !== callerLabel(call)
+                              ? `${number}${saidOnTheCall(call) ? ' · said on the call' : ''}`
+                              : directionLabel(call.direction)}
+                          </span>
                         </span>
+                      </button>
+                    </td>
+                    <td className={cn(CELL, 'hidden @xs:table-cell')}>
+                      <span className="flex flex-col gap-0.5">
+                        <span className="font-semibold text-default text-xs tabular-nums">
+                          {formatTime(at, timeZone).toUpperCase()}
+                        </span>
+                        <span className="text-muted text-xs">{formatDate(at, timeZone)}</span>
                       </span>
-                    </button>
-                  </td>
-                  <td className={cn(CELL, 'hidden @xs:table-cell')}>
-                    <span className="flex flex-col gap-0.5">
-                      <span className="font-semibold text-default text-xs tabular-nums">
-                        {formatTime(at, timeZone).toUpperCase()}
+                    </td>
+                    <td className={cn(CELL, 'hidden @md:table-cell')}>
+                      <span className="flex flex-col gap-0.5">
+                        <span className="font-semibold text-default text-xs tabular-nums">
+                          {durationLabel(call.durationSeconds)}
+                        </span>
+                        <span className="text-muted text-xs">{directionLabel(call.direction)}</span>
                       </span>
-                      <span className="text-muted text-xs">{formatDate(at, timeZone)}</span>
-                    </span>
-                  </td>
-                  <td className={cn(CELL, 'hidden @md:table-cell')}>
-                    <span className="flex flex-col gap-0.5">
-                      <span className="font-semibold text-default text-xs tabular-nums">
-                        {durationLabel(call.durationSeconds)}
-                      </span>
-                      <span className="text-muted text-xs">{directionLabel(call.direction)}</span>
-                    </span>
-                  </td>
-                  <td className={cn(CELL, 'text-right')}>
-                    <Badge kind={callBadge(call.status)}>{callStatus(call.status)}</Badge>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    </td>
+                    <td className={cn(CELL, 'text-right')}>
+                      <Badge kind={callBadge(call.status)}>{callStatus(call.status)}</Badge>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {open !== undefined && (

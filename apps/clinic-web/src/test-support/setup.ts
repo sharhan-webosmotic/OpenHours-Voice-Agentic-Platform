@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeAll } from 'vitest';
 import { cleanup, configure } from '@testing-library/react';
+import { installObserverStandIns } from './observers';
+
+installObserverStandIns();
 
 /**
  * Every lazily loaded route module is imported before any test in the file runs.

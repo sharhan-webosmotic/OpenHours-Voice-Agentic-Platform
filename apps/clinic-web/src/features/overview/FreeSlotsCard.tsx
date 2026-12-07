@@ -3,7 +3,7 @@ import { Clock, Moon, Sun, Sunrise } from 'lucide-react';
 import type { AvailabilityReason, AvailabilitySlot } from '@clinicai/api-client';
 import { CardHeader, Chip } from '../../components/ui/Card';
 import { Select } from '../../components/ui/Select';
-import { Spinner } from '../../components/ui/Spinner';
+import { Skeleton, SkeletonRegion } from '../../components/ui/Skeleton';
 import { cn } from '../../components/ui/cn';
 import { formatTime } from '../../lib/clinicTime';
 import { isClinicDay } from '@clinicai/shared';
@@ -112,13 +112,15 @@ export const FreeSlotsCard = ({
   };
 
   return (
-    <Panel className="flex h-full flex-col p-5">
+    <Panel className="flex h-full min-h-0 flex-col p-5 fit-short:px-4 fit-short:py-3.5">
       <CardHeader
         title="Free slots today"
         description={
-          service === undefined
-            ? 'Times the clinic can still book'
-            : `${service.name} · ${String(service.durationMinutes)} min each. Tap a time to book it.`
+          <span className="fit-short:hidden">
+            {service === undefined
+              ? 'Times the clinic can still book'
+              : `${service.name} · ${String(service.durationMinutes)} min each. Tap a time to book it.`}
+          </span>
         }
         aside={
           slots.currentData !== undefined ? <Chip>{`${String(free.length)} free`}</Chip> : undefined
@@ -126,7 +128,7 @@ export const FreeSlotsCard = ({
       />
 
       {(doctors.length > 1 || services.length > 1) && (
-        <div className="flex flex-wrap items-center gap-2 pb-3">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3 fit-short:pb-2">
           {services.length > 1 && (
             <HeaderSelect
               label="Service"
@@ -154,7 +156,16 @@ export const FreeSlotsCard = ({
         </p>
       )}
 
-      {slots.isFetching && slots.currentData === undefined && <Spinner />}
+      {slots.isFetching && slots.currentData === undefined && (
+        <SkeletonRegion
+          label="Loading the free times"
+          className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 py-2"
+        >
+          {Array.from({ length: 12 }, (_, slot) => (
+            <Skeleton key={slot} className="h-9 rounded-lg" />
+          ))}
+        </SkeletonRegion>
+      )}
 
       {slots.isError && (
         <p className="m-0 py-6 text-center text-muted text-xs">
@@ -173,12 +184,13 @@ export const FreeSlotsCard = ({
       {/*
        * SCROLLED INSIDE, NEVER GROWING (2026-11-27). A fully open day has thirty or more free
        * times. The list is laid out of flow, so it never sets the card's height: beside the
-       * calls it fills whatever height that row has, and on its own it gets 236px. Either way
+       * calls it fills whatever height that row has, and on its own it gets 236px (in the
+       * whole-window layout, whatever is left, down to one row of times). Either way
        * the rest scrolls, and the count chip still gives the total. The region is focusable
        * so a keyboard can scroll it.
        */}
       {free.length > 0 && (
-        <div className="relative min-h-[236px] flex-1">
+        <div className="relative min-h-[236px] flex-1 fit:min-h-[72px]">
           <section
             aria-label="Free times"
             tabIndex={0}

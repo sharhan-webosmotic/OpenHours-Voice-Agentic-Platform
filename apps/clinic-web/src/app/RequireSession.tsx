@@ -1,6 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from './AuthProvider';
-import { Spinner } from '../components/ui/Spinner';
+import { AppSplash } from '../components/ui/AppSplash';
 
 /**
  * The route guard. Everything behind the shell sits inside this.
@@ -28,15 +28,7 @@ export const RequireSession = () => {
   const location = useLocation();
 
   if (status === 'booting') {
-    return (
-      <div
-        className="flex min-h-screen items-center justify-center text-accent"
-        role="status"
-        aria-label="Restoring your session"
-      >
-        <Spinner />
-      </div>
-    );
+    return <AppSplash label="Restoring your session" />;
   }
 
   if (status === 'signed-out') {

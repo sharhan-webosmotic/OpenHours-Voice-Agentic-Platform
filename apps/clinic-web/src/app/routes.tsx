@@ -1,6 +1,7 @@
-import { lazy, Suspense, type ReactElement } from 'react';
+import { lazy, Suspense, useEffect, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
-import { Spinner } from '../components/ui/Spinner';
+import { AppSplash } from '../components/ui/AppSplash';
+import { DelayedLoading } from '../components/ui/Loading';
 import { ChangePasswordPage } from '../features/auth/ChangePasswordPage';
 import { NoAccessPage } from '../features/auth/NoAccessPage';
 import { SignInPage } from '../features/auth/SignInPage';
@@ -151,7 +152,8 @@ const Shell = () => {
   }
 
   return (
-    <Suspense fallback={<Spinner />}>
+    // The same splash as restoring the session, so the two waits read as one.
+    <Suspense fallback={<AppSplash label="Loading ClinicAI" />}>
       <AppShell
         role={user.role}
         items={CLINIC_NAV}
@@ -195,7 +197,7 @@ const NotFound = () => {
   return <Navigate to="/" replace state={{ unknownPath: location.pathname }} />;
 };
 
-export const AppRoutes = () => (
+const AppRouteTable = () => (
   <Routes>
     <Route path="/sign-in" element={<SignInPage audienceNote="Clinic dashboard" />} />
     <Route path="/change-password" element={<ChangePasswordPage />} />
@@ -215,7 +217,7 @@ export const AppRoutes = () => (
           path="/patients/:patientId"
           element={
             <RequirePermission resource="patients" action="read" fallback={<NoAccessPage />}>
-              <Suspense fallback={<Spinner />}>
+              <Suspense fallback={<DelayedLoading label="Loading the page" />}>
                 <PatientProfilePage />
               </Suspense>
             </RequirePermission>
@@ -232,7 +234,9 @@ export const AppRoutes = () => (
                 action={item.action}
                 fallback={<NoAccessPage />}
               >
-                <Suspense fallback={<Spinner />}>{ELEMENTS[item.path]}</Suspense>
+                <Suspense fallback={<DelayedLoading label="Loading the page" />}>
+                  {ELEMENTS[item.path]}
+                </Suspense>
               </RequirePermission>
             }
           />
@@ -242,3 +246,28 @@ export const AppRoutes = () => (
     </Route>
   </Routes>
 );
+
+/**
+ * Fetches the signed-in frame and every screen while the session is still being restored
+ * (2026-12-04), so the two happen together rather than one after the other, and moving
+ * between screens later never waits on a download.
+ *
+ * A failed prefetch is dropped on purpose: it changes nothing a user sees, and the same
+ * import runs again when the screen is opened, where a real failure reaches the error
+ * boundary.
+ */
+const usePrefetchScreens = (): void => {
+  const { status } = useAuth();
+  const wanted = status !== 'signed-out';
+
+  useEffect(() => {
+    if (wanted) {
+      preloadPages().catch(() => undefined);
+    }
+  }, [wanted]);
+};
+
+export const AppRoutes = () => {
+  usePrefetchScreens();
+  return <AppRouteTable />;
+};

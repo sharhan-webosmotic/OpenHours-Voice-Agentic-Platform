@@ -12,7 +12,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Field } from '../../components/ui/Field';
-import { Spinner } from '../../components/ui/Spinner';
+import { PageSkeleton } from '../../components/ui/Skeleton';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
@@ -171,7 +171,7 @@ export const SettingsPage = () => {
   }, [clinic]);
 
   if (isLoading) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the settings" cards={2} />;
   }
 
   if (isError) {
@@ -191,7 +191,7 @@ export const SettingsPage = () => {
   }
 
   if (clinic === undefined || profile === undefined || policy === undefined) {
-    return <Spinner />;
+    return <PageSkeleton label="Loading the settings" cards={2} />;
   }
 
   const organisationId = clinic.organisation.id;
