@@ -127,17 +127,18 @@ export const CalendarCard = ({
 
   return (
     /*
-     * ITS HEIGHT FOLLOWS THE LAYOUT (2026-11-27). From 1600px the calls and the free slots sit
-     * side by side, the left column is about the calendar's height, and the two stretch to end
-     * level, with "View all" kept at the foot. Below that those cards stack, the left column is
-     * far taller, and stretching would leave an empty panel, so the calendar ends with its own
-     * content and stays pinned under the header while the page scrolls. The 1600px is the same
-     * breakpoint as the row in OverviewPage, and the two must change together.
+     * ITS HEIGHT FOLLOWS THE LAYOUT (2026-12-04). In the whole-window layout (`fit`, see
+     * OverviewPage) the calendar is exactly the grid's height, level with the left column, and
+     * the day's list scrolls inside it with "View all" kept at the foot. A short window draws
+     * the month tighter so the list keeps some room. Outside that layout the page scrolls, so
+     * the calendar ends with its own content and stays pinned under the header instead.
      */
-    <Panel className="flex flex-col p-5 xl:sticky xl:top-[92px] xl:self-start min-[100rem]:static min-[100rem]:self-stretch">
+    <Panel className="flex flex-col p-5 xl:sticky xl:top-[92px] xl:self-start fit:static fit:min-h-0 fit:self-stretch fit-short:px-4 fit-short:py-3.5">
       <CardHeader
         title="Calendar & Bookings"
-        description="Manage clinic availability and appointments"
+        description={
+          <span className="fit-short:hidden">Manage clinic availability and appointments</span>
+        }
         aside={
           <>
             <Button
@@ -165,7 +166,7 @@ export const CalendarCard = ({
         }
       />
 
-      <div className="flex items-center justify-between pb-3">
+      <div className="flex items-center justify-between pb-3 fit-short:pb-1.5">
         <strong className="font-semibold text-default text-md tracking-[-0.2px]">
           {monthLabel(monthStart)}
         </strong>
@@ -205,7 +206,7 @@ export const CalendarCard = ({
               <th
                 key={heading}
                 scope="col"
-                className="h-7 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]"
+                className="h-7 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px] fit-short:h-6"
               >
                 {heading}
               </th>
@@ -214,7 +215,16 @@ export const CalendarCard = ({
         </thead>
         <tbody>
           {Array.from({ length: 6 }, (_, week) => (
-            <tr key={days[week * 7] ?? week}>
+            <tr
+              key={days[week * 7] ?? week}
+              className={cn(
+                // A sixth week that is all next month is dropped on a short screen, where its
+                // row is worth more to the day's list below. Only the last week can be.
+                week === 5 &&
+                  days.slice(35).every((date) => date.slice(0, 7) !== monthStart.slice(0, 7)) &&
+                  'fit-short:hidden',
+              )}
+            >
               {days.slice(week * 7, week * 7 + 7).map((date) => {
                 const inMonth = date.slice(0, 7) === monthStart.slice(0, 7);
                 const dots = byDay.get(date) ?? [];
@@ -222,7 +232,7 @@ export const CalendarCard = ({
                 const isToday = date === today;
 
                 return (
-                  <td key={date} className="p-0.5">
+                  <td key={date} className="p-0.5 fit-short:p-px">
                     <button
                       type="button"
                       aria-pressed={isSelected}
@@ -231,7 +241,7 @@ export const CalendarCard = ({
                         setSelected(date);
                       }}
                       className={cn(
-                        'flex h-11 w-full flex-col items-center justify-center gap-1 rounded-xl transition-colors',
+                        'flex h-11 w-full flex-col items-center justify-center gap-1 rounded-xl transition-colors fit-short:h-[30px] fit-short:gap-0.5 fit-short:rounded-lg',
                         isSelected
                           ? 'bg-accent text-inverse shadow-accent'
                           : isToday
@@ -274,7 +284,7 @@ export const CalendarCard = ({
         </tbody>
       </table>
 
-      <ul className="m-0 flex list-none flex-wrap items-center justify-center gap-x-4 gap-y-1 py-3 p-0">
+      <ul className="m-0 flex list-none flex-wrap items-center justify-center gap-x-4 gap-y-1 p-0 py-3 fit-short:gap-x-3 fit-short:py-1.5">
         {(
           [
             [DOT.ai, 'AI Booking'],
@@ -291,7 +301,7 @@ export const CalendarCard = ({
         ))}
       </ul>
 
-      <section className="flex flex-1 flex-col border-border-chrome border-t pt-4">
+      <section className="flex flex-1 flex-col border-border-chrome border-t pt-4 fit:min-h-0 fit-short:pt-2">
         <div className="flex items-center justify-between pb-2">
           <h3 className="m-0 font-semibold text-default text-sm">{dayHeading(selected)}</h3>
           {day.data !== undefined && (
@@ -309,14 +319,14 @@ export const CalendarCard = ({
           <p className="m-0 py-4 text-muted text-xs">Nothing booked on this day.</p>
         )}
 
-        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        <ul className="-mr-2 m-0 flex list-none flex-col gap-1 p-0 pr-2 fit:min-h-0 fit:overflow-y-auto">
           {appointments.slice(0, DAY_LIST_LIMIT).map((appointment) => (
             <li
               key={appointment.id}
-              className="flex items-center justify-between gap-3 rounded-xl px-2 py-2.5 hover:bg-surface-muted"
+              className="flex items-center justify-between gap-3 rounded-xl px-2 py-2.5 hover:bg-surface-muted fit-short:py-1.5"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="flex h-9 w-[68px] shrink-0 items-center justify-center rounded-lg bg-surface-muted font-semibold text-default text-xs tabular-nums">
+                <span className="flex h-9 w-[68px] shrink-0 items-center justify-center rounded-lg bg-surface-muted font-semibold text-default text-xs tabular-nums fit-short:h-8">
                   {clock(appointment.startAt, timeZone)}
                 </span>
                 <span className="flex min-w-0 flex-col gap-0.5">
@@ -349,7 +359,7 @@ export const CalendarCard = ({
         {appointments.length > DAY_LIST_LIMIT && (
           <Link
             to={`/appointments?view=day&date=${selected}`}
-            className="mt-auto flex h-9 shrink-0 items-center justify-center gap-1 rounded-full bg-surface-muted font-semibold text-default text-xs hover:bg-border"
+            className="mt-auto flex h-9 shrink-0 items-center justify-center gap-1 rounded-full bg-surface-muted font-semibold text-default text-xs hover:bg-border fit:mt-2 fit-short:h-8"
           >
             View all {appointments.length} appointments
             <ChevronRight size={14} aria-hidden="true" />
