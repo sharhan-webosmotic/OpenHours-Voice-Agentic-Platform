@@ -135,11 +135,39 @@ describe('the reports', () => {
     const rows = jsonBody<Document>(response).rows.filter(
       (row) => row.patient === 'Synthetic History Patient',
     );
+    // Newest first, so the history reads from the follow-up back to the cancelled booking.
     expect(rows.map((row) => [row.status, row.visitType])).toEqual([
-      ['Cancelled', 'First visit'],
-      ['Visited', 'First visit'],
       ['Confirmed', 'Follow-up'],
+      ['Visited', 'First visit'],
+      ['Cancelled', 'First visit'],
     ]);
+  }, 120_000);
+
+  it('lists appointments and patients newest first, as every history in the app does', async () => {
+    const token = await tokenFor('owner');
+    const appointments = jsonBody<Document>(await report(token, 'appointments'));
+    const starts = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findMany({
+        where: { id: { in: [...(appointments.rowIds ?? [])] } },
+        select: { id: true, startAt: true },
+      }),
+    );
+    const startOf = new Map(starts.map((row) => [row.id, row.startAt.getTime()]));
+    const inReportOrder = (appointments.rowIds ?? []).map((id) => startOf.get(id) ?? 0);
+
+    expect(inReportOrder.length).toBeGreaterThan(1);
+    expect(inReportOrder).toEqual([...inReportOrder].sort((a, b) => b - a));
+
+    const patients = jsonBody<Document>(await report(token, 'patients'));
+    const registered = await asPlatform(ownerClient(), (tx) =>
+      tx.patient.findMany({
+        where: { organisationId: clinic.organisationId, deletedAt: null },
+        select: { fullName: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+    );
+
+    expect(patients.rows.map((row) => row.name)).toEqual(registered.map((row) => row.fullName));
   }, 120_000);
 
   it('gives each appointment row its appointment id, and nothing else, to link it by', async () => {

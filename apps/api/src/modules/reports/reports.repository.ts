@@ -20,7 +20,7 @@ export const clinicName = async (db: TenantDb, organisationId: string): Promise<
 
 // ─── Patients ───────────────────────────────────────────────────────────────────
 
-/** Patients REGISTERED in the window, oldest first, as a register reads. */
+/** Patients REGISTERED in the window, newest first, as every history in the app reads. */
 export const patientsRegistered = async (db: TenantDb, organisationId: string, window: Window) =>
   db.patient.findMany({
     where: {
@@ -38,7 +38,7 @@ export const patientsRegistered = async (db: TenantDb, organisationId: string, w
       dateOfBirth: true,
       createdAt: true,
     },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: window.take,
   });
 
@@ -77,7 +77,11 @@ export const visitHistory = async (
 
 // ─── Appointments ───────────────────────────────────────────────────────────────
 
-/** Appointments whose START is in the window, in the order the day ran. */
+/**
+ * Appointments whose START is in the window, latest first (2026-12-07): the clinic reads a
+ * report from the newest row down, as it does every other history in the app. A report cut
+ * at its row limit therefore keeps the newest rows and drops the oldest.
+ */
 export const appointmentsInWindow = async (db: TenantDb, organisationId: string, window: Window) =>
   db.appointment.findMany({
     where: { organisationId, startAt: { gte: window.start, lt: window.end } },
@@ -99,7 +103,7 @@ export const appointmentsInWindow = async (db: TenantDb, organisationId: string,
       paymentMode: true,
       visitCharges: { select: { amountMinor: true }, take: 30 },
     },
-    orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+    orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
     take: window.take,
   });
 
@@ -131,7 +135,7 @@ export const firstVisits = async (
 
 /**
  * Calls in the window, by when they STARTED, or when they arrived for one that never did (a
- * call missed before it rang through has no start).
+ * call missed before it rang through has no start). Newest first, as the other sections.
  */
 export const callsInWindow = async (db: TenantDb, organisationId: string, window: Window) =>
   db.call.findMany({
@@ -159,6 +163,6 @@ export const callsInWindow = async (db: TenantDb, organisationId: string, window
       callerName: true,
       patient: { select: { fullName: true } },
     },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: window.take,
   });
