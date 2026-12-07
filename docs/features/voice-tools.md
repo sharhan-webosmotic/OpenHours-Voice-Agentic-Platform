@@ -19,8 +19,26 @@ All are `POST`, all under `/voice/tools`, all authenticated by the per-clinic to
 
 `message` is a whole short sentence, because it is spoken. It carries only what the caller said
 in this call: no stored name and no stored detail. `data` carries no stored detail either, with
-one exception: `lookup-patient` returns `data.fullName`, the stored name of the one record on
-the caller's own line that matched, and `null` in every other case (D-025, amended 2026-12-07).
+the exceptions D-025's two amendments (2026-12-07) allow, all in `lookup-patient` and all only
+for the one record on the caller's own line that matched:
+
+- `data.fullName`, the stored name, and `null` in every other case.
+- `data.patientContext`, a one-paragraph summary for the agent: the name, the count of
+  completed visits, the last one's service and day, and the caller's own upcoming bookings
+  (the first three, then "and N more"). It is `""` in every other case, never `null`. It is
+  built only from those columns, so no note, prescription, report, charge, address, other
+  number or other patient on the line can reach it. For example:
+
+  ```text
+  Name: Lalit Varma. Past visits: 2. Last visit: Consultation on Saturday 28 November.
+  Upcoming: Monday 14 December at 10:00 AM for Consultation.
+  ```
+
+- `service` on each item of `data.upcoming`, the service's name for the matched caller's own
+  bookings and `null` for anybody else's on a family line.
+
+Each lookup logs one line, `voice tool looked up the caller`, with the outcome, `hasName`,
+`contextLength` and `ms`, and never the number or the name.
 
 ## Who the caller is
 
@@ -34,13 +52,13 @@ section 2), never from anything the agent heard. The exact substitution syntax i
 confirmed with Sarvam (contract section 9, question 3), so it has to be checked on the first
 configured agent before the first real call.
 
-| The caller's line                   | What happens                                                                                                                                                     |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Matches a patient                   | Proceeds. The name is not said back, and is handed to the agent as `data.fullName`                                                                               |
-| Matches several (a family's line)   | Asks for the full name and narrows by what the caller says. Never lists names: `data.fullName` stays `null` until one record is left                              |
-| Unknown                             | A new caller. Details are taken, nothing is searched, and nothing says whether a record exists                                                                   |
-| Missing, withheld or unusable       | Still bookable, so the appointment is not lost: the caller's spoken `phone` becomes the new patient's contact number. It is never searched, so it reaches nobody |
-| Any case, for reschedule and cancel | Acts only on that line's own upcoming appointments. Anything else, including an `appointmentId` that is not theirs, is a sentence offering a call back           |
+| The caller's line                   | What happens                                                                                                                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Matches a patient                   | Proceeds. The name is not said back, and is handed to the agent as `data.fullName`, with the summary as `data.patientContext`                                       |
+| Matches several (a family's line)   | Asks for the full name and narrows by what the caller says. Never lists names: `data.fullName` stays `null` and `data.patientContext` `""` until one record is left |
+| Unknown                             | A new caller. Details are taken, nothing is searched, and nothing says whether a record exists                                                                      |
+| Missing, withheld or unusable       | Still bookable, so the appointment is not lost: the caller's spoken `phone` becomes the new patient's contact number. It is never searched, so it reaches nobody    |
+| Any case, for reschedule and cancel | Acts only on that line's own upcoming appointments. Anything else, including an `appointmentId` that is not theirs, is a sentence offering a call back              |
 
 ## It adds no rules of its own
 

@@ -776,6 +776,20 @@ can learn the stored name of a record on that line, if the agent repeats it or i
 the line's only one. Whether Sarvam passes `data` to the model at all is still to be confirmed
 (`docs/sarvam-contract.md`), and no prompt version uses the field yet.
 
+**Amended again 2026-12-07, approved by the clinic.** `lookup_patient` also returns
+`data.patientContext`, a short summary of the same one matched record for the agent at the start
+of a call: the stored name, how many visits it has completed, the last one's service and day, and
+its own upcoming bookings with their services. It is `""`, never `null`, whenever `fullName` is
+`null`. Each item of `data.upcoming` gains `service`, set for the matched record's own bookings
+and `null` for any other booking on the line, so a family's line still never says what another
+person on it is booked for. Only those columns are read for it, so it cannot carry a note,
+prescription, report, charge, address or other number. What this discloses, accepted: whoever
+holds the phone, and Sarvam's model if `data` reaches it, can learn that record's visit count,
+last visit and the services it is booked for, and a service's name can be health information.
+The lookup also logs one line with its outcome and timing and no number in any form, masked or
+not (rule 4). The same two open points stand: whether Sarvam passes `data` to the model, and no
+prompt version reads these fields yet.
+
 ## D-026 Patients per slot is enforced by the server, and the desk may book any time
 
 Decided 2026-11-30 with the clinic, for the pilot. Supersedes the database's no-overlap rule
