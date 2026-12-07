@@ -209,7 +209,7 @@ registerRoute({
   path: `${BASE}/lookup-patient`,
   summary: 'Whether the caller has a record, by their number and optionally their name',
   body: schemas.lookupPatientBodySchema,
-  response: schemas.toolEnvelopeSchema,
+  response: schemas.lookupPatientResponseSchema,
   phiSensitive: true,
   auditAction: 'patient.read',
 });

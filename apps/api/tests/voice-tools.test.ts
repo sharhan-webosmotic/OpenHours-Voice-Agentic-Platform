@@ -9,6 +9,7 @@ import { createOrganisationGraph, type OrganisationGraph } from './support/fixtu
 import { bookableLocal, markHoursCollected, nextBookableLocal } from './support/clinic-schedule.js';
 import { clinicDayOf } from '@clinicai/shared';
 import { spokenDay, spokenTime } from '../src/voice/spoken-day.js';
+import { lookupPatientResponseSchema } from '../src/voice/tools.schemas.js';
 
 /**
  * The voice tool endpoints, driven the way Sarvam will drive them.
@@ -728,14 +729,16 @@ describe('moving and cancelling', () => {
       ),
     );
     expect(upcoming).toHaveLength(1);
+    // `service` since D-025's second amendment: the caller's own booking says what it is for.
     expect(Object.keys(upcoming[0] ?? {}).sort()).toEqual([
       'appointmentId',
       'date',
       'day',
+      'service',
       'spoken',
       'time',
     ]);
-    expect(upcoming[0]).toMatchObject({ appointmentId, date: day });
+    expect(upcoming[0]).toMatchObject({ appointmentId, date: day, service: 'Consultation' });
   });
 
   it('says plainly when the line has no upcoming booking', async () => {
@@ -1551,5 +1554,204 @@ describe('ten callers racing for one slot', () => {
         }),
       ),
     ).toBe(1);
+  });
+});
+
+describe('what the agent is told about a returning caller (D-025, second amendment)', () => {
+  const DAY_MS = 86_400_000;
+
+  /**
+   * A past visit `daysAgo` at 11:30 in the clinic, which is 06:00 UTC, so the clinic's day
+   * and the UTC day are the same. Written directly because no tool closes a visit (D-024).
+   */
+  const pastVisit = async (
+    patientId: string,
+    daysAgo: number,
+    status: 'COMPLETED' | 'CANCELLED' | 'NO_SHOW',
+  ): Promise<Date> => {
+    const day = new Date(Date.now() - daysAgo * DAY_MS);
+    const startAt = new Date(`${day.toISOString().slice(0, 10)}T06:00:00.000Z`);
+
+    await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.create({
+        data: {
+          id: uuidV7(),
+          organisationId: clinic.organisationId,
+          patientId,
+          doctorId: clinic.ids['doctors'] ?? '',
+          serviceId: clinic.ids['services'] ?? '',
+          startAt,
+          endAt: new Date(startAt.getTime() + 30 * 60_000),
+          status,
+          source: 'DASHBOARD',
+        },
+      }),
+    );
+
+    return startAt;
+  };
+
+  /** A record with every field the summary must never carry filled in. */
+  const patientOn = async (line: string, fullName: string): Promise<string> => {
+    const id = uuidV7();
+    await asPlatform(ownerClient(), (tx) =>
+      tx.patient.create({
+        data: {
+          id,
+          organisationId: clinic.organisationId,
+          fullName,
+          phone: line,
+          email: 'never.said@test.invalid',
+          contactPhone: '+919812399999',
+          notes: 'Known asthmatic, on salbutamol',
+        },
+      }),
+    );
+    return id;
+  };
+
+  /** How the summary says a past day: the year is added only when it is not this year's. */
+  const pastDay = (startAt: Date): string => {
+    const day = clinicDayOf(startAt, 'Asia/Kolkata');
+    const thisYear = clinicDayOf(new Date(), 'Asia/Kolkata').slice(0, 4);
+    return day.startsWith(thisYear) ? spokenDay(day) : `${spokenDay(day)} ${day.slice(0, 4)}`;
+  };
+
+  const lookup = async (body: Record<string, unknown>) => {
+    const response = await tool('lookup-patient', secret).send(body);
+    // The documented schema and what the endpoint sends must not drift apart.
+    expect(lookupPatientResponseSchema.safeParse(response.body).success).toBe(true);
+    return envelopeOf(response);
+  };
+
+  const NEVER_IN_CONTEXT = [
+    'asthmatic',
+    'salbutamol',
+    'never.said',
+    '9812399999',
+    'prescription',
+    'diagnos',
+  ];
+
+  it('sums up one matched caller: name, visits, the last one, and what is booked', async () => {
+    const line = '+919812300890';
+    const patientId = await patientOn(line, 'Lalit Varma');
+    await pastVisit(patientId, 40, 'COMPLETED');
+    const last = await pastVisit(patientId, 9, 'COMPLETED');
+    // Neither of these happened, so neither is a visit.
+    await pastVisit(patientId, 5, 'CANCELLED');
+    await pastVisit(patientId, 3, 'NO_SHOW');
+    const when = nextBookableLocal();
+    const booked = envelopeOf(await tool('book', secret).send({ callerNumber: line, ...when }));
+    expect(booked.ok).toBe(true);
+
+    const envelope = await lookup({ callerNumber: line });
+
+    expect(envelope.data).toMatchObject({ found: true, fullName: 'Lalit Varma' });
+    expect(envelope.data?.['patientContext']).toBe(
+      `Name: Lalit Varma. Past visits: 2. Last visit: Consultation on ${pastDay(last)}. Upcoming: ${spokenDay(when.date)} at ${spokenTime(when.time)} for Consultation.`,
+    );
+    expect(envelope.data?.['upcoming']).toEqual([
+      expect.objectContaining({ date: when.date, service: 'Consultation' }),
+    ]);
+    const context = String(envelope.data?.['patientContext']);
+    expect(context.length).toBeLessThan(400);
+    for (const excluded of NEVER_IN_CONTEXT) {
+      expect(context.toLowerCase()).not.toContain(excluded);
+    }
+    // The spoken sentence is unchanged by the summary: no name, no history.
+    expect(envelope.message).not.toContain('Lalit');
+    expect(envelope.message).not.toContain('Past visits');
+  });
+
+  it('says plainly when a matched caller has no visits and nothing booked', async () => {
+    const line = '+919812300891';
+    await patientOn(line, 'Nisha Rao');
+
+    const envelope = await lookup({ callerNumber: line });
+
+    expect(envelope.data).toEqual({
+      found: true,
+      needsName: false,
+      fullName: 'Nisha Rao',
+      patientContext: 'Name: Nisha Rao. Past visits: 0. No upcoming appointments.',
+      upcoming: [],
+    });
+  });
+
+  it('tells nothing about anybody on a family line until one record is named', async () => {
+    const line = '+919812300892';
+    const fathers = await patientOn(line, 'Ramesh Iyer');
+    await patientOn(line, 'Divya Iyer');
+    await pastVisit(fathers, 12, 'COMPLETED');
+    const when = nextBookableLocal();
+    await tool('book', secret).send({ callerNumber: line, fullName: 'Ramesh Iyer', ...when });
+
+    const unnamed = await lookup({ callerNumber: line });
+
+    expect(unnamed.data).toMatchObject({ found: false, fullName: null, patientContext: '' });
+    // The father's booking is read back by day and time, never by what it is for.
+    expect(unnamed.data?.['upcoming']).toEqual([
+      expect.objectContaining({ date: when.date, service: null }),
+    ]);
+
+    // The daughter is named: her own summary, and still nothing of her father's.
+    const daughter = await lookup({ callerNumber: line, fullName: 'Divya Iyer' });
+
+    expect(daughter.data).toMatchObject({
+      found: true,
+      fullName: 'Divya Iyer',
+      onThisNumber: true,
+      patientContext: 'Name: Divya Iyer. Past visits: 0. No upcoming appointments.',
+    });
+    expect(daughter.data?.['upcoming']).toEqual([expect.objectContaining({ service: null })]);
+    expect(JSON.stringify(daughter.data)).not.toContain('Ramesh');
+    expect(JSON.stringify(daughter.data)).not.toContain('Consultation');
+  });
+
+  it('several records and no bookings: no name and no summary', async () => {
+    const line = '+919812300893';
+    await patientOn(line, 'Arun Nair');
+    await patientOn(line, 'Latha Nair');
+
+    const envelope = await lookup({ callerNumber: line });
+
+    expect(envelope.data).toEqual({
+      found: false,
+      needsName: true,
+      fullName: null,
+      patientContext: '',
+    });
+  });
+
+  it('an unknown line, a withheld line and an empty body all get an empty summary', async () => {
+    for (const body of [{ callerNumber: '+919812300894' }, { callerNumber: null }, {}]) {
+      const envelope = await lookup(body);
+      expect(envelope.data).toMatchObject({ found: false, fullName: null, patientContext: '' });
+    }
+  });
+
+  it('logs the outcome and its timing, and never the number or the name', async () => {
+    const line = '+919812300895';
+    await patientOn(line, 'Gopal Menon');
+    const info = vi.spyOn(logger, 'info');
+
+    await lookup({ callerNumber: line });
+
+    const logged = info.mock.calls.find(
+      ([, message]) => message === 'voice tool looked up the caller',
+    );
+    expect(logged?.[0]).toEqual({
+      tool: '/lookup-patient',
+      organisationId: clinic.organisationId,
+      found: true,
+      needsName: false,
+      hasName: true,
+      contextLength: 'Name: Gopal Menon. Past visits: 0. No upcoming appointments.'.length,
+      ms: expect.any(Number) as number,
+    });
+    expect(JSON.stringify(logged)).not.toContain('9812300895');
+    expect(JSON.stringify(logged)).not.toContain('Gopal');
+    info.mockRestore();
   });
 });

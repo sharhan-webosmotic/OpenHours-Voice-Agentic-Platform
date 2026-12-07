@@ -421,3 +421,92 @@ export const processedEventPayloads = async (
       : [{ organisationId: row.organisationId, payload: row.payload }],
   );
 };
+
+export type UpcomingBookingRow = {
+  readonly id: string;
+  readonly patientId: string;
+  readonly doctorId: string;
+  readonly serviceId: string | null;
+  readonly startAt: Date;
+  readonly serviceName: string | null;
+};
+
+/**
+ * The upcoming bookings that still hold a slot for the patients on one line, soonest first.
+ *
+ * ITS OWN QUERY RATHER THAN THE DASHBOARD'S LIST, because the list's select loads each
+ * visit's prescription, follow-up, charges, notes and the patient's phone, none of which a
+ * call is told, and each of those relations cost a round trip before the greeting. This
+ * reads the columns the tools act on and the service's name, on the
+ * `(organisation_id, patient_id, start_at)` index.
+ */
+export const upcomingBookings = async (
+  db: TenantDb,
+  organisationId: string,
+  patientIds: readonly string[],
+  from: Date,
+  take: number,
+): Promise<readonly UpcomingBookingRow[]> => {
+  const rows = await db.appointment.findMany({
+    where: {
+      organisationId,
+      patientId: { in: [...patientIds] },
+      startAt: { gte: from },
+      status: { in: ['SCHEDULED', 'CONFIRMED'] },
+    },
+    select: {
+      id: true,
+      patientId: true,
+      doctorId: true,
+      serviceId: true,
+      startAt: true,
+      service: { select: { name: true } },
+    },
+    orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+    take,
+  });
+
+  return rows.map(({ service, ...row }) => ({ ...row, serviceName: service?.name ?? null }));
+};
+
+export type VisitHistoryRow = {
+  readonly completedVisits: number;
+  readonly lastVisit: { readonly startAt: Date; readonly serviceName: string | null } | null;
+};
+
+/**
+ * How many visits one patient has completed and the latest of them, for the agent's summary
+ * of a returning caller (D-025 amended 2026-12-07, second amendment).
+ *
+ * THE SELECT IS THE PRIVACY CONTROL. It reads a count, one date and one service name, and
+ * nothing else: no notes, prescription, report, charge or other contact, so the summary
+ * cannot carry them even by mistake. COMPLETED is the only status that means the visit
+ * happened (D-024). One call, on the `(organisation_id, patient_id, start_at)` index.
+ */
+export const visitHistory = async (
+  db: TenantDb,
+  organisationId: string,
+  patientId: string,
+): Promise<VisitHistoryRow> => {
+  const row = await db.patient.findFirst({
+    where: { id: patientId, organisationId },
+    select: {
+      _count: { select: { appointments: { where: { status: 'COMPLETED' } } } },
+      appointments: {
+        where: { status: 'COMPLETED' },
+        select: { startAt: true, service: { select: { name: true } } },
+        orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
+        take: 1,
+      },
+    },
+  });
+  const last = row?.appointments[0];
+
+  return {
+    completedVisits: row?._count.appointments ?? 0,
+    lastVisit:
+      last === undefined
+        ? null
+        : { startAt: last.startAt, serviceName: last.service?.name ?? null },
+  };
+};
