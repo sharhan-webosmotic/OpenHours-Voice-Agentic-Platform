@@ -126,7 +126,7 @@ describe('one clinic, and only one clinic', () => {
     // the same answer it gets for a number nobody has, because a different answer would
     // confirm that another clinic holds that person.
     expect(response.status).toBe(200);
-    expect(envelopeOf(response).data).toMatchObject({ found: false });
+    expect(envelopeOf(response).data).toMatchObject({ found: false, fullName: null });
   });
 
   it('and the other clinic’s own agent finds that same patient', async () => {
@@ -607,7 +607,9 @@ describe('booking by voice', () => {
     const response = await tool('lookup-patient', secret).send({ callerNumber: phone });
     const envelope = envelopeOf(response);
 
-    expect(envelope.data).toMatchObject({ found: false, needsName: true });
+    // No name in `data` either: which of the family to name is exactly what is not known.
+    expect(envelope.data).toMatchObject({ found: false, needsName: true, fullName: null });
+    expect(JSON.stringify(response.body)).not.toContain('Shared Number');
     /**
      * AND IT DOES NOT READ THE NAMES OUT. Several records on one number is usually a
      * family, and whoever is holding the phone has not been authorised to learn who else
@@ -863,7 +865,8 @@ describe('which booking on a shared line (D-025)', () => {
       `Thank you. I can see an appointment on this number on ${spokenDay(second.date)} at ${spokenTime(second.time)}. Is that the one you are calling about?`,
     );
     expect(envelope.message).not.toContain('Sharma');
-    expect(envelope.data).toMatchObject({ onThisNumber: true, needsName: false });
+    // Two records share "Rohit", so neither is named in `data`.
+    expect(envelope.data).toMatchObject({ onThisNumber: true, needsName: false, fullName: null });
   });
 
   it('a name the line does not know still hears the line’s bookings', async () => {
@@ -877,6 +880,20 @@ describe('which booking on a shared line (D-025)', () => {
       `on this number on ${spokenDay(when.date)} at ${spokenTime(when.time)}`,
     );
     expect(envelope.message).not.toContain('Meera');
+    // The name settled nobody, so nobody on the line is named in `data` either.
+    expect(envelope.data).toMatchObject({ found: false, fullName: null });
+  });
+
+  it('on a family line, names only the record the caller named, never the others', async () => {
+    const line = '+919812300880';
+    await bookOn(line, 'Suresh Mehta', nextBookableLocal());
+    await bookOn(line, 'Kiran Mehta', nextBookableLocal(), true);
+
+    const envelope = await lookup(line, 'Kiran Mehta');
+
+    expect(envelope.data).toMatchObject({ found: true, fullName: 'Kiran Mehta' });
+    expect(JSON.stringify(envelope)).not.toContain('Suresh');
+    expect(envelope.message).not.toContain('Kiran');
   });
 
   it('moves the booking on the day the caller names, and leaves the other', async () => {
@@ -1293,12 +1310,13 @@ describe('the caller is identified by their own line', () => {
       )
     ).fullName;
 
-  it('a registered line proceeds, and the stored name is never said or handed over', async () => {
+  it('a registered line proceeds, and the stored name is handed over in data, never said', async () => {
     const name = await storedName(clinic.ids.patients ?? '');
     const lookup = await tool('lookup-patient', secret).send({ callerNumber: clinic.patientPhone });
 
-    expect(envelopeOf(lookup).data).toMatchObject({ found: true });
-    expect(JSON.stringify(lookup.body)).not.toContain(name);
+    // D-025 amended 2026-12-07: the one matched record's name goes to the agent in `data`.
+    expect(envelopeOf(lookup).data).toMatchObject({ found: true, fullName: name });
+    expect(envelopeOf(lookup).message).not.toContain(name);
 
     const when = nextBookableLocal();
     const booked = await tool('book', secret).send({ callerNumber: clinic.patientPhone, ...when });
@@ -1315,7 +1333,7 @@ describe('the caller is identified by their own line', () => {
     // The same answer a line with no caller number at all gets: nothing was searched.
     const withheld = envelopeOf(await tool('lookup-patient', secret).send({}));
 
-    expect(lookup.data).toMatchObject({ found: false, needsName: true });
+    expect(lookup.data).toMatchObject({ found: false, needsName: true, fullName: null });
     expect(lookup.message).toBe(withheld.message);
     expect(lookup.data).toEqual(withheld.data);
   });
@@ -1330,7 +1348,7 @@ describe('the caller is identified by their own line', () => {
         phone: clinic.patientPhone,
       });
 
-      expect(envelopeOf(response).data).toMatchObject({ found: false });
+      expect(envelopeOf(response).data).toMatchObject({ found: false, fullName: null });
       expect(JSON.stringify(response.body)).not.toContain(name);
     });
 

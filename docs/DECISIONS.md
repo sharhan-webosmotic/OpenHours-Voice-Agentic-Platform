@@ -766,6 +766,16 @@ with nothing booked, or an `appointmentId` that is not one of its bookings, is a
 call back. An `appointmentId` that is not a uuid is treated as absent, since the model only
 ever invents one. The prompt that sends `currentDate` is v7.
 
+**Amended 2026-12-07, approved by the clinic.** `lookup_patient` now also returns the matched
+patient's stored name as `data.fullName`, added beside the existing fields, which are unchanged.
+It is set only when exactly one record on the caller's own line matches. When the line holds
+several records and the name settles none of them, when nobody matches, and when there is no
+caller line, it is `null`, so a family's line still never yields a list of who is on it. The
+spoken `message` still never says a name. What this discloses, accepted: whoever holds the phone
+can learn the stored name of a record on that line, if the agent repeats it or if one record is
+the line's only one. Whether Sarvam passes `data` to the model at all is still to be confirmed
+(`docs/sarvam-contract.md`), and no prompt version uses the field yet.
+
 ## D-026 Patients per slot is enforced by the server, and the desk may book any time
 
 Decided 2026-11-30 with the clinic, for the pilot. Supersedes the database's no-overlap rule

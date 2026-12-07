@@ -607,12 +607,24 @@ export const lookupPatient = async (
 
   if (line === null) {
     // No line to identify anybody by, so a new caller. Nothing is searched, so nothing is read.
-    return success('Could I take your full name, please?', { found: false, needsName: true });
+    return success('Could I take your full name, please?', {
+      found: false,
+      needsName: true,
+      fullName: null,
+    });
   }
 
   return withOrganisationScope(principal, organisationId, 'voice.lookup-patient', async (db) => {
     const rows = await patientRepository.findByExactPhone(db, organisationId, line);
     const match = narrowPatients(rows, body.fullName);
+    /**
+     * THE STORED NAME, IN `data` ONLY (D-025 amended 2026-12-07). Handed to the agent as
+     * extra context when exactly one record on the caller's own line matches, and null in
+     * every other case, so a family's line never yields a list of who else is on it. The
+     * spoken `message` still never says it.
+     */
+    const fullName =
+      match.kind === 'one' ? (rows.find((row) => row.id === match.id)?.fullName ?? null) : null;
     const bookings = await lineBookings(
       db,
       organisationId,
@@ -633,10 +645,11 @@ export const lookupPatient = async (
     });
 
     if (theirs.length > 0) {
-      // Found, and the stored name is neither said nor handed to the agent to say.
+      // Found. The stored name is handed over in `data`, and the message still does not say it.
       return success(`Thank you. ${spokenUpcoming(theirs)}`, {
         found: true,
         needsName: false,
+        fullName,
         upcoming: asUpcoming(theirs),
       });
     }
@@ -650,6 +663,7 @@ export const lookupPatient = async (
       return success(`Thank you. ${spokenLineBookings(bookings)}`, {
         found: match.kind === 'one',
         needsName: false,
+        fullName,
         onThisNumber: true,
         upcoming: asUpcoming(bookings),
       });
@@ -660,19 +674,25 @@ export const lookupPatient = async (
       return success('Could I take the full name of the patient, please?', {
         found: false,
         needsName: true,
+        fullName: null,
       });
     }
 
     if (match.kind === 'none') {
       // A new caller. The sentence is the same whether or not a record exists elsewhere.
       return body.fullName === undefined
-        ? success('Could I take your full name, please?', { found: false, needsName: true })
-        : success('Thank you.', { found: false, needsName: false });
+        ? success('Could I take your full name, please?', {
+            found: false,
+            needsName: true,
+            fullName: null,
+          })
+        : success('Thank you.', { found: false, needsName: false, fullName: null });
     }
 
     return success(`Thank you. ${spokenUpcoming([])}`, {
       found: true,
       needsName: false,
+      fullName,
       upcoming: [],
     });
   });
