@@ -88,6 +88,7 @@ export const appointmentsInWindow = async (db: TenantDb, organisationId: string,
     select: {
       id: true,
       patientId: true,
+      doctorId: true,
       startAt: true,
       endAt: true,
       status: true,

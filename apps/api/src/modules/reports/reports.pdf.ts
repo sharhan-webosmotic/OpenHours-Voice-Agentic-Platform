@@ -267,6 +267,63 @@ const TAG_COLOURS: Readonly<Record<string, string>> = {
 const cellColour = (key: string, value: string): string =>
   (TAGGED.has(key) ? TAG_COLOURS[value] : undefined) ?? INK;
 
+const SECONDARY_SIZE = 7;
+const SECONDARY_GAP = 1;
+const GROUP_SIZE = 8.5;
+const GROUP_PAD_Y = 5;
+
+/** A cell's height: its value, and the second value under it when the column has one. */
+const cellHeight = (
+  pdf: PDFKit.PDFDocument,
+  column: ReportDocument['columns'][number],
+  row: Readonly<Record<string, string>>,
+  width: number,
+): number => {
+  const value = row[column.key] ?? '';
+  const second = column.secondary === undefined ? '' : (row[column.secondary] ?? '');
+  const primary = pdf.font(FONT).fontSize(BODY_SIZE).heightOfString(value, { width });
+  if (second === '') {
+    return primary;
+  }
+  // Drawn at the top of the cell when the first value is blank, as drawRows does.
+  const above = value === '' ? 0 : primary + SECONDARY_GAP;
+  return above + pdf.font(FONT).fontSize(SECONDARY_SIZE).heightOfString(second, { width });
+};
+
+/** Which group each row is in, by index, or nothing for a report with no groups. */
+const groupOfRows = (document: ReportDocument): readonly (number | undefined)[] =>
+  (document.groups ?? []).flatMap((group, index) =>
+    Array.from({ length: group.rowCount }, () => index),
+  );
+
+const groupBandHeight = (pdf: PDFKit.PDFDocument): number =>
+  pdf.font(BOLD).fontSize(GROUP_SIZE).currentLineHeight() + GROUP_PAD_Y * 2;
+
+/** A group's heading across the table: the doctor, and how many appointments are theirs. */
+const drawGroupBand = (
+  pdf: PDFKit.PDFDocument,
+  group: NonNullable<ReportDocument['groups']>[number],
+  continued: boolean,
+): void => {
+  const top = pdf.y;
+  const height = groupBandHeight(pdf);
+  const width = pdf.page.width - MARGIN * 2;
+  pdf.rect(MARGIN, top, width, height).fill('#e8f0f8');
+  pdf
+    .font(BOLD)
+    .fontSize(GROUP_SIZE)
+    .fillColor(HEADER_FILL)
+    .text(group.label, MARGIN + CELL_PAD_X, top + GROUP_PAD_Y, {
+      width: width - CELL_PAD_X * 2,
+      continued: true,
+      lineBreak: false,
+    })
+    .font(FONT)
+    .fillColor(MUTED)
+    .text(`   ${group.detail}${continued ? ', continued' : ''}`, { lineBreak: false });
+  pdf.y = top + height;
+};
+
 const drawRows = (
   pdf: PDFKit.PDFDocument,
   document: ReportDocument,
@@ -274,29 +331,43 @@ const drawRows = (
   rowLink: RowLink | undefined,
 ): void => {
   const bottom = pdf.page.height - MARGIN - 16;
+  const groupOf = groupOfRows(document);
+  let stripe = 0;
 
   document.rows.forEach((row, rowIndex) => {
-    pdf.font(FONT).fontSize(BODY_SIZE);
     const height =
       Math.max(
         ...document.columns.map((column, index) =>
-          pdf.heightOfString(row[column.key] ?? '', {
-            width: (widths[index] ?? 0) - CELL_PAD_X * 2,
-          }),
+          cellHeight(pdf, column, row, (widths[index] ?? 0) - CELL_PAD_X * 2),
         ),
       ) +
       CELL_PAD_Y * 2;
 
-    if (pdf.y + height > bottom) {
+    const groupIndex = groupOf[rowIndex];
+    const group = groupIndex === undefined ? undefined : document.groups?.[groupIndex];
+    const startsGroup = group !== undefined && groupOf[rowIndex - 1] !== groupIndex;
+    // A group's heading is never left alone at the foot of a page, apart from its first row.
+    const needed = height + (startsGroup ? groupBandHeight(pdf) : 0);
+
+    if (pdf.y + needed > bottom) {
       pdf.addPage();
       pdf.y = MARGIN;
       drawTableHeader(pdf, document, widths);
+      if (group !== undefined && !startsGroup) {
+        drawGroupBand(pdf, group, true);
+      }
+    }
+
+    if (startsGroup) {
+      drawGroupBand(pdf, group, false);
+      stripe = 0;
     }
 
     const top = pdf.y;
-    if (rowIndex % 2 === 1) {
+    if (stripe % 2 === 1) {
       pdf.rect(MARGIN, top, pdf.page.width - MARGIN * 2, height).fill(STRIPE);
     }
+    stripe += 1;
 
     const rowId = document.rowIds?.[rowIndex];
     const link = rowId === undefined || rowLink === undefined ? undefined : rowLink(rowId);
@@ -304,6 +375,7 @@ const drawRows = (
     let x = MARGIN;
     document.columns.forEach((column, index) => {
       const width = widths[index] ?? 0;
+      const inner = width - CELL_PAD_X * 2;
       const value = row[column.key] ?? '';
       const linked = column.key === OPEN_COLUMN && link !== undefined;
       const highlighted = (TAGGED.has(column.key) && value !== '') || linked;
@@ -311,10 +383,20 @@ const drawRows = (
         .font(highlighted ? BOLD : FONT)
         .fontSize(BODY_SIZE)
         .fillColor(linked ? LINK_COLOUR : cellColour(column.key, value))
-        .text(value, x + CELL_PAD_X, top + CELL_PAD_Y, {
-          width: width - CELL_PAD_X * 2,
-          underline: linked,
-        });
+        .text(value, x + CELL_PAD_X, top + CELL_PAD_Y, { width: inner, underline: linked });
+
+      const second = column.secondary === undefined ? '' : (row[column.secondary] ?? '');
+      if (column.secondary !== undefined && second !== '') {
+        const below =
+          value === '' ? 0 : pdf.heightOfString(value, { width: inner }) + SECONDARY_GAP;
+        const tagged = TAGGED.has(column.secondary);
+        pdf
+          .font(tagged ? BOLD : FONT)
+          .fontSize(SECONDARY_SIZE)
+          .fillColor(tagged ? cellColour(column.secondary, second) : MUTED)
+          .text(second, x + CELL_PAD_X, top + CELL_PAD_Y + below, { width: inner });
+      }
+
       if (linked) {
         // The whole cell is the link, not only the word, so it is easy to hit.
         pdf.link(x, top, width, height, link);

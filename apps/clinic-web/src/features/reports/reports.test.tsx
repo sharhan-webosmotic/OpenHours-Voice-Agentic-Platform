@@ -572,6 +572,80 @@ describe('opening an appointment from the report', () => {
     expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
   });
 
+  /**
+   * The layout of 2026-12-08: related values share a cell, and the rows sit under each doctor.
+   * The API orders the rows and counts the groups; the screen only draws them.
+   */
+  describe('grouped by doctor, two values a cell', () => {
+    const rows = Array.from({ length: 30 }, (_, index) => ({
+      date: '02 Nov 2026',
+      time: `${String(index + 1)}:00`,
+      patient: `Test Patient ${String(index + 1)}`,
+      phone: '+91 90000 00000',
+      open: 'View',
+    }));
+    const grouped: ReportDocument = {
+      ...linked,
+      columns: [
+        { key: 'date', label: 'Appointment', width: 1.3, secondary: 'time' },
+        { key: 'patient', label: 'Patient', width: 2, secondary: 'phone' },
+        { key: 'open', label: 'Action', width: 0.8 },
+      ],
+      rows,
+      rowIds: rows.map((_, index) => (index === 26 ? APPOINTMENT_ID : `other-${String(index)}`)),
+      groups: [
+        { label: 'Dr Alpha', detail: '27 appointments', rowCount: 27 },
+        { label: 'Dr Beta', detail: '3 appointments', rowCount: 3 },
+      ],
+      rowCount: rows.length,
+    };
+    const heading = (preview: HTMLElement, label: string): HTMLElement | null =>
+      within(preview).queryByText(label)?.closest('th') ?? null;
+
+    it('shows the second value under the first, in the same cell', async () => {
+      renderWith(
+        <ReportsPage />,
+        signedIn({ 'GET /api/v1/reports/appointments': { body: grouped } }),
+        [at],
+      );
+
+      const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+      const first = within(preview).getAllByRole('row')[2];
+      expect(first).toBeDefined();
+      const cells = within(first as HTMLElement).getAllByRole('cell');
+      expect(cells[0]).toHaveTextContent('02 Nov 20261:00');
+      expect(cells[1]).toHaveTextContent('Test Patient 1+91 90000 00000');
+      // No column for the second values: the header is the three columns alone.
+      expect(
+        within(preview)
+          .getAllByRole('columnheader')
+          .map((th) => th.textContent),
+      ).toEqual(['Appointment', 'Patient', 'Action']);
+    });
+
+    it('heads each doctor’s rows, and says a group carries on from the page before', async () => {
+      renderWith(
+        <ReportsPage />,
+        signedIn({ 'GET /api/v1/reports/appointments': { body: grouped } }),
+        [at],
+      );
+
+      const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+      expect(heading(preview, 'Dr Alpha')).toHaveTextContent('Dr Alpha27 appointments');
+      expect(heading(preview, 'Dr Beta')).toBeNull();
+
+      await userEvent.click(within(preview).getByRole('button', { name: 'Next' }));
+
+      expect(heading(preview, 'Dr Alpha')).toHaveTextContent('Dr Alpha27 appointments, continued');
+      expect(heading(preview, 'Dr Beta')).toHaveTextContent('Dr Beta3 appointments');
+      // The rows keep the report's order across the groups: the 27th row still opens its own.
+      await userEvent.click(
+        within(preview).getByRole('button', { name: 'View appointment, 02 Nov 2026 27:00' }),
+      );
+      expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
+    });
+  });
+
   it('offers no way in on a report without appointment ids', async () => {
     renderWith(<ReportsPage />, signedIn(), [at]);
 

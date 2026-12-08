@@ -119,6 +119,9 @@ const generate = async (
         columns: [...built.columns],
         rows: built.rows.map((row) => ({ ...row })),
         ...(built.rowIds === undefined ? {} : { rowIds: [...built.rowIds] }),
+        ...(built.groups === undefined
+          ? {}
+          : { groups: built.groups.map((group) => ({ ...group })) }),
         rowCount: built.rows.length,
         truncated: built.fetched > REPORT_MAX_ROWS,
       };
