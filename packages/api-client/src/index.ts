@@ -76,6 +76,7 @@ export {
   type CallListPage,
   type CallListQuery,
   type CallRecordingUrl,
+  type AndroidApkUrl,
   type CallStatus,
   type CallTranscriptTurn,
   type CallView,

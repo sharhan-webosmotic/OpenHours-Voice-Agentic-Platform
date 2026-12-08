@@ -511,6 +511,20 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
     },
   ],
   [
+    'GET /api/v1/devices/android-apk-url',
+    async (token) => {
+      /**
+       * No APK is configured in the test environment, so a permitted role gets the 404 that
+       * says the download is unavailable and a denied one gets a 403, which is enough to tell
+       * the permission check apart from the missing release.
+       */
+      const response = await request(app)
+        .get('/api/v1/devices/android-apk-url')
+        .set('Authorization', `Bearer ${token}`);
+      return response.status;
+    },
+  ],
+  [
     'GET /api/v1/calls/:callId/recording-url',
     async (token) => {
       /**
@@ -821,6 +835,8 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/calls': 'call_history:read',
   'GET /api/v1/calls/:callId': 'call_history:read',
   'GET /api/v1/calls/:callId/recording-url': 'recordings:read',
+  // The cell that admits a user to the dashboard's Mobile App page (2026-12-08).
+  'GET /api/v1/devices/android-apk-url': 'clinic_settings:read',
   'GET /api/v1/patients': 'patients:read',
   'POST /api/v1/patients': 'patients:write',
   'GET /api/v1/patients/:patientId': 'patients:read',

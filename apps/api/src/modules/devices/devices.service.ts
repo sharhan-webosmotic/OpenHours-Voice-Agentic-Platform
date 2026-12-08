@@ -1,9 +1,12 @@
 import { config } from '../../config.js';
 import { logger } from '../../common/logger.js';
 import { ForbiddenError, UnauthorizedError } from '../../common/errors.js';
+import { requirePermission, type Principal } from '../../common/permissions.js';
 import { uuidV7 } from '../../common/uuid.js';
 import { generateOpaqueToken, generatePairingCode, hashToken } from '../../common/tokens.js';
 import { asSystem, type TenantDb } from '../../db/tenant-client.js';
+import { createObjectStorage, type StorageClient } from '../../storage/object-storage.js';
+import type { AndroidApkUrl } from './devices.schemas.js';
 
 /**
  * Device pairing for the Android forwarding app.
@@ -136,3 +139,39 @@ export const authenticateDevice = async (token: string): Promise<DevicePrincipal
 
     return { deviceId: device.id, organisationId: device.organisationId };
   });
+
+/**
+ * The Android app's object key in the recordings bucket. Fixed in code on purpose: shipping a
+ * renamed file is a redeploy, and nothing configurable or sent by a caller can change what the
+ * download endpoint signs in a bucket that also holds recordings, prescriptions and reports.
+ */
+export const ANDROID_APK_OBJECT_KEY = 'ClinicAI.apk';
+
+/**
+ * A short-lived link to download the Android app, for whoever may open the dashboard's
+ * Mobile App page (2026-12-08).
+ *
+ * THE KEY IS A CONSTANT AND NEVER COMES FROM THE REQUEST. The APK lives in the private
+ * bucket beside recordings, prescriptions and reports, so a caller who could name the object
+ * could have this sign a link to any of them. Nothing the caller sends reaches `presignGet`.
+ *
+ * `clinic_settings:read` because that is what admits a user to the page (navigation.ts), so
+ * the page and the link cannot disagree about who may download. The app holds no patient
+ * data and works only once paired with a code from an owner or manager, so a link that leaks
+ * within its five minutes yields an app that can do nothing. That is also why it is not
+ * audited, unlike a recording link. Neither the key nor the URL is logged.
+ */
+export const androidApkUrl = async (
+  principal: Principal,
+  storage: StorageClient = createObjectStorage(),
+): Promise<AndroidApkUrl> => {
+  requirePermission('clinic_settings', 'read', principal);
+
+  const url = await storage.presignGet({
+    bucket: config.RECORDINGS_BUCKET,
+    key: ANDROID_APK_OBJECT_KEY,
+    expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS,
+  });
+
+  return { url, expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS };
+};

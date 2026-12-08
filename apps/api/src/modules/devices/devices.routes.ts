@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { createRateLimiter } from '../../common/rate-limit.js';
 import { UnauthorizedError } from '../../common/errors.js';
+import { currentPrincipal } from '../../common/permissions.js';
 import { getContext } from '../../common/request-context.js';
 import { validate, validatedData } from '../../common/validate.js';
 import { registerRoute } from '../../common/route-registry.js';
@@ -12,6 +13,7 @@ import {
 } from '../../common/auth.middleware.js';
 import { tenantDb, tenantMiddleware } from '../../db/tenant.middleware.js';
 import { pairDeviceBodySchema } from '../auth/auth.schemas.js';
+import { androidApkUrlResponseSchema } from './devices.schemas.js';
 import * as service from './devices.service.js';
 
 /**
@@ -43,6 +45,16 @@ registerRoute({
   path: '/api/v1/devices/pair',
   summary: 'Exchange a pairing code for a device token',
   body: pairDeviceBodySchema,
+  phiSensitive: false,
+});
+
+registerRoute({
+  method: 'get',
+  path: '/api/v1/devices/android-apk-url',
+  summary: 'A short-lived presigned URL to download the Android app',
+  response: androidApkUrlResponseSchema,
+  // The same cell that admits a user to the dashboard's Mobile App page.
+  permission: 'clinic_settings:read',
   phiSensitive: false,
 });
 
@@ -91,6 +103,20 @@ export const devicesRouter = (): Router => {
         deviceId: paired.deviceId,
         organisationId: paired.organisationId,
       });
+    },
+  );
+
+  router.get(
+    '/android-apk-url',
+    requireAuth,
+    requireUser,
+    requirePasswordChangeComplete,
+    async (_req: Request, res: Response) => {
+      const link = await service.androidApkUrl(currentPrincipal());
+
+      // A signed link expires in minutes: no browser or proxy may keep one.
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json(link);
     },
   );
 
