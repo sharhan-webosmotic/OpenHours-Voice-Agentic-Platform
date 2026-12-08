@@ -20,7 +20,7 @@ import {
   formatPhone,
 } from './reports.format.js';
 import { appointmentLink, renderReportPdf } from './reports.pdf.js';
-import type { ReportDocument } from './reports.schemas.js';
+import type { ReportColumn, ReportDocument } from './reports.schemas.js';
 import type { callsInWindow } from './reports.repository.js';
 
 type CallRow = Awaited<ReturnType<typeof callsInWindow>>[number];
@@ -319,6 +319,75 @@ describe('building the reports', () => {
     expect(built.summary).toContainEqual({ label: 'Paid by cash', value: 'Rs 700' });
     expect(built.summary).toContainEqual({ label: 'Not visited', value: '1' });
     expectEveryFigureInACard('appointments', built.summary);
+  });
+
+  /** A column as `Label (second value's key)`, so the order and the pairs read in one list. */
+  const shape = (columns: readonly ReportColumn[]): string[] =>
+    columns.map((column) =>
+      column.secondary === undefined ? column.label : `${column.label} (${column.secondary})`,
+    );
+
+  it('pairs the patients report’s related values in one cell, and keeps the counts and dates apart', () => {
+    const built = buildPatients([], { booked: [], attended: [] }, ZONE, '2026-11-30');
+
+    expect(shape(built.columns)).toEqual([
+      'Patient (phone)',
+      'Contact (email)',
+      'Sex and age (dateOfBirth)',
+      'Registered on',
+      'Bookings',
+      'Visits attended',
+      'First visit',
+      'Last visit',
+    ]);
+  });
+
+  it('pairs the call logs report’s related values in one cell', () => {
+    const built = buildCalls([], new Map(), ZONE);
+
+    expect(shape(built.columns)).toEqual([
+      'Call (time)',
+      'Patient / contact (phone)',
+      'Caller (direction)',
+      'Status (outcome)',
+      'Duration',
+      'Ended',
+      'Recording',
+      'Linked appointment',
+    ]);
+  });
+
+  it('writes every value a column or its second line names, in the patients and call logs reports', () => {
+    const patients = buildPatients(
+      [
+        {
+          id: 'p1',
+          fullName: 'Synthetic Patient',
+          phone: '+919876543210',
+          contactPhone: null,
+          email: null,
+          sex: 'FEMALE',
+          dateOfBirth: null,
+          createdAt: at('2026-11-02T06:00:00Z'),
+        },
+      ],
+      { booked: [], attended: [] },
+      ZONE,
+      '2026-11-30',
+    );
+    const calls = buildCalls([call()], new Map(), ZONE);
+    expect(patients.rows).toHaveLength(1);
+    expect(calls.rows).toHaveLength(1);
+    for (const built of [patients, calls]) {
+      for (const row of built.rows) {
+        for (const column of built.columns) {
+          expect(Object.keys(row)).toContain(column.key);
+          if (column.secondary !== undefined) {
+            expect(Object.keys(row)).toContain(column.secondary);
+          }
+        }
+      }
+    }
   });
 
   it('counts a patient with no visits as not yet seen', () => {

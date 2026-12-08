@@ -47,12 +47,13 @@ const count = (value: number): string => value.toLocaleString('en-IN');
  * nothing to the desk, and it took the widest column in the PDF.
  */
 const PATIENT_COLUMNS: readonly ReportColumn[] = [
-  { key: 'name', label: 'Name', width: 2 },
-  { key: 'phone', label: 'Phone', width: 1.6 },
-  { key: 'contactPhone', label: 'Contact number', width: 1.6 },
-  { key: 'email', label: 'Email', width: 2 },
-  { key: 'sex', label: 'Sex', width: 0.8 },
-  { key: 'dateOfBirth', label: 'Date of birth', width: 1.6 },
+  // Related values share a cell, the second under the first (2026-12-08, as the appointments
+  // report): the phone under the name, the email under the contact number, the date of birth
+  // under the sex. The counts and the visit dates keep a column each, as a bare number or date
+  // under another would not say what it is.
+  { key: 'name', label: 'Patient', width: 2, secondary: 'phone' },
+  { key: 'contactPhone', label: 'Contact', width: 2.2, secondary: 'email' },
+  { key: 'sex', label: 'Sex and age', width: 1.6, secondary: 'dateOfBirth' },
   { key: 'registeredOn', label: 'Registered on', width: 1.5 },
   { key: 'bookings', label: 'Bookings', width: 0.9 },
   { key: 'visits', label: 'Visits attended', width: 0.9 },
@@ -243,15 +244,17 @@ export const buildAppointments = (
 
 // ─── Calls ──────────────────────────────────────────────────────────────────────
 
+/**
+ * Related values share a cell, the second under the first (2026-12-08, as the appointments
+ * report): the time under the date, the phone under the name, the direction under whether the
+ * caller was a patient, the outcome under the status. Duration, end time, recording and link
+ * keep a column each, as a bare value under another would not say what it is.
+ */
 const CALL_COLUMNS: readonly ReportColumn[] = [
-  { key: 'date', label: 'Date', width: 1.3 },
-  { key: 'time', label: 'Time', width: 1 },
-  { key: 'direction', label: 'Direction', width: 1.1 },
-  { key: 'contact', label: 'Patient / contact', width: 2 },
-  { key: 'caller', label: 'Caller', width: 1.1 },
-  { key: 'phone', label: 'Phone', width: 1.6 },
-  { key: 'status', label: 'Status', width: 1.1 },
-  { key: 'outcome', label: 'Outcome', width: 1.2 },
+  { key: 'date', label: 'Call', width: 1.3, secondary: 'time' },
+  { key: 'contact', label: 'Patient / contact', width: 2.2, secondary: 'phone' },
+  { key: 'caller', label: 'Caller', width: 1.2, secondary: 'direction' },
+  { key: 'status', label: 'Status', width: 1.3, secondary: 'outcome' },
   { key: 'duration', label: 'Duration', width: 0.9 },
   { key: 'endedAt', label: 'Ended', width: 1 },
   { key: 'recording', label: 'Recording', width: 1 },
