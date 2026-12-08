@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { CalendarRange, Download, Eye } from 'lucide-react';
+import { CalendarRange, Download } from 'lucide-react';
 import type { ReportKind } from '@clinicai/api-client';
 import { REPORT_TYPES, addDays, reportRangeSchema } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -24,10 +24,12 @@ import { ReportPreview } from './ReportPreview';
  * do, so a reload or a shared link shows the same report. Days and a report type only, never
  * patient data.
  *
- * Appointments for this month preview when the page opens. Choosing a report or a quick period
- * previews it at once, and the
- * quick period in use is shown as chosen. Dates typed by hand stay a draft until "Preview" is
- * pressed, so a half-typed date does not ask for a report on every keystroke.
+ * Appointments for this month preview when the page opens. Choosing a report, a quick period or
+ * a date previews it at once, so there is no Preview button (2026-12-08). The quick period in use
+ * is shown as chosen. A date only changes when a whole day is picked from the calendar or the
+ * date is cleared, never per keystroke, so each change is one request at most. A period that
+ * is not valid (an end before its start, a cleared date) says so and asks for nothing, and the
+ * report last shown stays, with its download held until the period is valid again.
  *
  * THE PDF IS THE PREVIEWED REPORT. "Download PDF" asks for exactly the type and period on
  * screen, so the file cannot be a different report from the one the person checked.
@@ -107,10 +109,6 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
     setParams({ type: next.type, from: next.from, to: next.to }, { replace: true });
   };
 
-  const preview = (): void => {
-    show({ type, from, to });
-  };
-
   const download = async (): Promise<void> => {
     try {
       saveReportPdf(await fetchPdf(shown).unwrap());
@@ -161,8 +159,25 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
         </div>
 
         <div className="flex flex-wrap items-end gap-3 xl:col-span-2 xl:row-start-2">
-          <DateInput label="From" value={from} today={today} onChange={setFrom} />
-          <DateInput label="To" value={to} today={today} min={from} onChange={setTo} />
+          <DateInput
+            label="From"
+            value={from}
+            today={today}
+            onChange={(value) => {
+              setFrom(value);
+              show({ type, from: value, to });
+            }}
+          />
+          <DateInput
+            label="To"
+            value={to}
+            today={today}
+            min={from}
+            onChange={(value) => {
+              setTo(value);
+              show({ type, from, to: value });
+            }}
+          />
           <div className="flex flex-wrap gap-1.5" aria-label="Quick periods" role="group">
             {presets(today).map((preset) => {
               const chosen = preset.range.from === from && preset.range.to === to;
@@ -198,10 +213,6 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
         )}
 
         <div className="flex flex-wrap items-center gap-3 xl:col-start-2 xl:row-start-1 xl:self-center xl:justify-end">
-          <Button onClick={preview} loading={report.isFetching}>
-            <Eye size={16} aria-hidden="true" />
-            Preview
-          </Button>
           <Button
             kind="secondary"
             disabled={report.currentData === undefined || report.isError || draftDiffers}
@@ -216,9 +227,9 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
             role="status"
           >
             {draftDiffers
-              ? 'The report or period has changed. Preview again before downloading.'
+              ? 'Choose a valid period to update the report before downloading.'
               : report.currentData === undefined
-                ? 'Download PDF is available after the preview loads.'
+                ? 'Download PDF is available once the report loads.'
                 : 'The PDF is exactly the report previewed below.'}
           </span>
         </div>

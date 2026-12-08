@@ -88,11 +88,12 @@ describe('the reports page', () => {
 
     await userEvent.click(await screen.findByRole('radio', { name: 'Appointments' }));
     await setRange('2026-11-01', '2026-11-30');
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
+    // No Preview button: the picked period is the report shown.
+    expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
     const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
     expect(
-      within(preview).getByText('Period: 01 Nov 2026 to 30 Nov 2026', { exact: false }),
+      await within(preview).findByText('Period: 01 Nov 2026 to 30 Nov 2026', { exact: false }),
     ).toBeInTheDocument();
     expect(within(preview).getByText('First visits')).toBeInTheDocument();
     expect(within(preview).getAllByRole('row')).toHaveLength(3);
@@ -242,7 +243,6 @@ describe('the reports page', () => {
     ).length;
     // The end's calendar refuses a day before the start, so the start is moved past the end.
     await pickDate(screen.getByLabelText('From'), '2036-01-15');
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(
       await screen.findByText('The end date must be on or after the start date.'),
@@ -250,6 +250,12 @@ describe('the reports page', () => {
     expect(
       stub.calls.requests.filter((request) => request.path.startsWith('/api/v1/reports')),
     ).toHaveLength(requestCount);
+    // The report last shown stays, and cannot be downloaded as if it were the period picked.
+    expect(
+      screen.getByRole('article', { name: 'Appointments report preview' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    expect(screen.getByText(/Choose a valid period/)).toBeInTheDocument();
   });
 
   it('previews this month’s appointments and enables the PDF without clicking Preview', async () => {
@@ -350,16 +356,25 @@ describe('the reports page', () => {
     });
   });
 
-  it('asks for a fresh preview before downloading once a date is typed by hand', async () => {
-    renderWith(<ReportsPage />, signedIn(), [
-      '/reports?type=appointments&from=2026-11-01&to=2026-11-30',
-    ]);
+  it('shows a picked date’s period at once, and downloads that period', async () => {
+    const stub = signedIn();
+    renderWith(<ReportsPage />, stub, ['/reports?type=appointments&from=2026-11-01&to=2026-11-30']);
 
     await screen.findByRole('article', { name: 'Appointments report preview' });
     await setRange('2026-11-01', '2026-11-15');
 
-    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
-    expect(screen.getByText(/Preview again before downloading/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        stub.calls.requests.some(
+          (request) =>
+            request.path === '/api/v1/reports/appointments?from=2026-11-01&to=2026-11-15',
+        ),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+    });
+    expect(screen.getByText('The PDF is exactly the report previewed below.')).toBeInTheDocument();
   });
 
   it('previews a quick period as soon as it is chosen, and shows it as chosen', async () => {
