@@ -12,7 +12,7 @@ import {
   yesNo,
 } from './reports.format.js';
 import { isKnownCaller } from '../calls/known-caller.js';
-import type { ReportColumn } from './reports.schemas.js';
+import type { ReportColumn, ReportGroup } from './reports.schemas.js';
 
 /**
  * Turning rows into a report's columns, cells and summary (D-029). Pure: no database, no
@@ -27,6 +27,8 @@ export type Built = {
   readonly rows: readonly Readonly<Record<string, string>>[];
   /** The appointment behind each row, in order, for its link. Appointments only. */
   readonly rowIds?: readonly string[];
+  /** The rows' groups, in order. Appointments only, by doctor. */
+  readonly groups?: readonly ReportGroup[];
   readonly summary: readonly { readonly label: string; readonly value: string }[];
 };
 
@@ -45,12 +47,13 @@ const count = (value: number): string => value.toLocaleString('en-IN');
  * nothing to the desk, and it took the widest column in the PDF.
  */
 const PATIENT_COLUMNS: readonly ReportColumn[] = [
-  { key: 'name', label: 'Name', width: 2 },
-  { key: 'phone', label: 'Phone', width: 1.6 },
-  { key: 'contactPhone', label: 'Contact number', width: 1.6 },
-  { key: 'email', label: 'Email', width: 2 },
-  { key: 'sex', label: 'Sex', width: 0.8 },
-  { key: 'dateOfBirth', label: 'Date of birth', width: 1.6 },
+  // Related values share a cell, the second under the first (2026-12-08, as the appointments
+  // report): the phone under the name, the email under the contact number, the date of birth
+  // under the sex. The counts and the visit dates keep a column each, as a bare number or date
+  // under another would not say what it is.
+  { key: 'name', label: 'Patient', width: 2, secondary: 'phone' },
+  { key: 'contactPhone', label: 'Contact', width: 2.2, secondary: 'email' },
+  { key: 'sex', label: 'Sex and age', width: 1.6, secondary: 'dateOfBirth' },
   { key: 'registeredOn', label: 'Registered on', width: 1.5 },
   { key: 'bookings', label: 'Bookings', width: 0.9 },
   { key: 'visits', label: 'Visits attended', width: 0.9 },
@@ -109,27 +112,48 @@ export const OPEN_LABEL = 'View';
 // ─── Appointments ───────────────────────────────────────────────────────────────
 
 /**
- * Read left to right as when, who, with whom, the outcome, then the money: the appointment's
- * day and time, then when it was booked beside them. No prescription column: the clinic asked
- * for it out of the report. The last column opens the appointment: a button in the preview and
- * a link in the PDF, both by the row's id alone.
+ * Read left to right as when, who, what, the outcome, how it was booked, then the money
+ * (2026-12-08, at the clinic's request: fourteen columns were too crowded to read). Related
+ * values share a cell, the second under the first: the time under the date, the phone under
+ * the name, the visit type under the service, when it was booked under who booked it, and how
+ * it was paid under the amount. The doctor is no column: the rows are grouped under each
+ * doctor instead. No prescription column: the clinic asked for it out of the report. The last
+ * column opens the appointment: a button in the preview and a link in the PDF, both by the
+ * row's id alone.
  */
 const APPOINTMENT_COLUMNS: readonly ReportColumn[] = [
-  { key: 'date', label: 'Date', width: 1.3 },
-  { key: 'time', label: 'Time', width: 1 },
-  { key: 'bookedOn', label: 'Booked on', width: 2.1 },
-  { key: 'patient', label: 'Patient', width: 1.8 },
-  { key: 'phone', label: 'Phone', width: 1.5 },
-  { key: 'doctor', label: 'Doctor', width: 1.5 },
-  { key: 'service', label: 'Service', width: 1.5 },
+  { key: 'date', label: 'Appointment', width: 1.3, secondary: 'time' },
+  { key: 'patient', label: 'Patient', width: 2, secondary: 'phone' },
+  { key: 'service', label: 'Consultation', width: 1.8, secondary: 'visitType' },
   { key: 'status', label: 'Status', width: 1.1 },
-  { key: 'visitType', label: 'Visit type', width: 1.1 },
-  { key: 'bookedBy', label: 'Booked by', width: 1.3 },
-  { key: 'amount', label: 'Amount', width: 1.1 },
-  { key: 'paidBy', label: 'Paid by', width: 0.9 },
-  { key: 'notes', label: 'Rescheduled / cancelled', width: 2.4 },
-  { key: OPEN_COLUMN, label: 'Open', width: 0.7 },
+  { key: 'bookedBy', label: 'Booking details', width: 1.7, secondary: 'bookedOn' },
+  { key: 'amount', label: 'Payment', width: 1.1, secondary: 'paidBy' },
+  { key: 'notes', label: 'Remarks', width: 2.2 },
+  { key: OPEN_COLUMN, label: 'Action', width: 0.8 },
 ];
+
+/**
+ * The appointments grouped by doctor, each group keeping the newest-first order the rows came
+ * in. The groups follow each doctor's newest appointment, so the report still opens on the
+ * latest one. Keyed by the doctor's id, so two doctors who share a name stay apart.
+ */
+const byDoctor = <T extends { readonly doctorId: string }>(
+  appointments: readonly T[],
+): readonly (readonly T[])[] => {
+  const groups = new Map<string, T[]>();
+  for (const appointment of appointments) {
+    const group = groups.get(appointment.doctorId);
+    if (group === undefined) {
+      groups.set(appointment.doctorId, [appointment]);
+    } else {
+      group.push(appointment);
+    }
+  }
+  return [...groups.values()];
+};
+
+const appointmentCount = (rows: number): string =>
+  `${count(rows)} ${rows === 1 ? 'appointment' : 'appointments'}`;
 
 export const FIRST_VISIT = 'First visit';
 export const FOLLOW_UP = 'Follow-up';
@@ -154,8 +178,10 @@ export const buildAppointments = (
 ): Built => {
   let charged = 0;
   const paidBy = { CASH: 0, UPI: 0, CARD: 0 };
+  const grouped = byDoctor(appointments);
+  const ordered = grouped.flat();
 
-  const rows = appointments.map((appointment) => {
+  const rows = ordered.map((appointment) => {
     // The visit's bill (D-031): blank for a visit not billed, never a made-up zero.
     const billed = appointment.visitCharges.length > 0;
     const total = appointment.visitCharges.reduce((sum, charge) => sum + charge.amountMinor, 0);
@@ -175,7 +201,6 @@ export const buildAppointments = (
       time: formatClock(appointment.startAt, timeZone),
       patient: appointment.patient.fullName,
       phone: formatPhone(appointment.patient.phone),
-      doctor: appointment.doctor.fullName,
       service: appointment.service?.name ?? '',
       status: words(appointment.status),
       visitType: visitType(appointment, firsts.get(appointment.patientId)),
@@ -195,7 +220,12 @@ export const buildAppointments = (
     title: TITLES.appointments,
     columns: APPOINTMENT_COLUMNS,
     rows,
-    rowIds: appointments.map((appointment) => appointment.id),
+    rowIds: ordered.map((appointment) => appointment.id),
+    groups: grouped.map((group) => ({
+      label: group[0]?.doctor.fullName ?? '',
+      detail: appointmentCount(group.length),
+      rowCount: group.length,
+    })),
     summary: [
       { label: 'Appointments', value: count(rows.length) },
       { label: 'First visits', value: by('visitType', FIRST_VISIT) },
@@ -214,15 +244,17 @@ export const buildAppointments = (
 
 // ─── Calls ──────────────────────────────────────────────────────────────────────
 
+/**
+ * Related values share a cell, the second under the first (2026-12-08, as the appointments
+ * report): the time under the date, the phone under the name, the direction under whether the
+ * caller was a patient, the outcome under the status. Duration, end time, recording and link
+ * keep a column each, as a bare value under another would not say what it is.
+ */
 const CALL_COLUMNS: readonly ReportColumn[] = [
-  { key: 'date', label: 'Date', width: 1.3 },
-  { key: 'time', label: 'Time', width: 1 },
-  { key: 'direction', label: 'Direction', width: 1.1 },
-  { key: 'contact', label: 'Patient / contact', width: 2 },
-  { key: 'caller', label: 'Caller', width: 1.1 },
-  { key: 'phone', label: 'Phone', width: 1.6 },
-  { key: 'status', label: 'Status', width: 1.1 },
-  { key: 'outcome', label: 'Outcome', width: 1.2 },
+  { key: 'date', label: 'Call', width: 1.3, secondary: 'time' },
+  { key: 'contact', label: 'Patient / contact', width: 2.2, secondary: 'phone' },
+  { key: 'caller', label: 'Caller', width: 1.2, secondary: 'direction' },
+  { key: 'status', label: 'Status', width: 1.3, secondary: 'outcome' },
   { key: 'duration', label: 'Duration', width: 0.9 },
   { key: 'endedAt', label: 'Ended', width: 1 },
   { key: 'recording', label: 'Recording', width: 1 },

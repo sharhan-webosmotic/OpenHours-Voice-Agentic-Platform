@@ -88,11 +88,12 @@ describe('the reports page', () => {
 
     await userEvent.click(await screen.findByRole('radio', { name: 'Appointments' }));
     await setRange('2026-11-01', '2026-11-30');
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
+    // No Preview button: the picked period is the report shown.
+    expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
     const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
     expect(
-      within(preview).getByText('Period: 01 Nov 2026 to 30 Nov 2026', { exact: false }),
+      await within(preview).findByText('Period: 01 Nov 2026 to 30 Nov 2026', { exact: false }),
     ).toBeInTheDocument();
     expect(within(preview).getByText('First visits')).toBeInTheDocument();
     expect(within(preview).getAllByRole('row')).toHaveLength(3);
@@ -242,7 +243,6 @@ describe('the reports page', () => {
     ).length;
     // The end's calendar refuses a day before the start, so the start is moved past the end.
     await pickDate(screen.getByLabelText('From'), '2036-01-15');
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(
       await screen.findByText('The end date must be on or after the start date.'),
@@ -250,6 +250,12 @@ describe('the reports page', () => {
     expect(
       stub.calls.requests.filter((request) => request.path.startsWith('/api/v1/reports')),
     ).toHaveLength(requestCount);
+    // The report last shown stays, and cannot be downloaded as if it were the period picked.
+    expect(
+      screen.getByRole('article', { name: 'Appointments report preview' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    expect(screen.getByText(/Choose a valid period/)).toBeInTheDocument();
   });
 
   it('previews this month’s appointments and enables the PDF without clicking Preview', async () => {
@@ -350,16 +356,25 @@ describe('the reports page', () => {
     });
   });
 
-  it('asks for a fresh preview before downloading once a date is typed by hand', async () => {
-    renderWith(<ReportsPage />, signedIn(), [
-      '/reports?type=appointments&from=2026-11-01&to=2026-11-30',
-    ]);
+  it('shows a picked date’s period at once, and downloads that period', async () => {
+    const stub = signedIn();
+    renderWith(<ReportsPage />, stub, ['/reports?type=appointments&from=2026-11-01&to=2026-11-30']);
 
     await screen.findByRole('article', { name: 'Appointments report preview' });
     await setRange('2026-11-01', '2026-11-15');
 
-    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
-    expect(screen.getByText(/Preview again before downloading/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        stub.calls.requests.some(
+          (request) =>
+            request.path === '/api/v1/reports/appointments?from=2026-11-01&to=2026-11-15',
+        ),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+    });
+    expect(screen.getByText('The PDF is exactly the report previewed below.')).toBeInTheDocument();
   });
 
   it('previews a quick period as soon as it is chosen, and shows it as chosen', async () => {
@@ -570,6 +585,80 @@ describe('opening an appointment from the report', () => {
     );
 
     expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
+  });
+
+  /**
+   * The layout of 2026-12-08: related values share a cell, and the rows sit under each doctor.
+   * The API orders the rows and counts the groups; the screen only draws them.
+   */
+  describe('grouped by doctor, two values a cell', () => {
+    const rows = Array.from({ length: 30 }, (_, index) => ({
+      date: '02 Nov 2026',
+      time: `${String(index + 1)}:00`,
+      patient: `Test Patient ${String(index + 1)}`,
+      phone: '+91 90000 00000',
+      open: 'View',
+    }));
+    const grouped: ReportDocument = {
+      ...linked,
+      columns: [
+        { key: 'date', label: 'Appointment', width: 1.3, secondary: 'time' },
+        { key: 'patient', label: 'Patient', width: 2, secondary: 'phone' },
+        { key: 'open', label: 'Action', width: 0.8 },
+      ],
+      rows,
+      rowIds: rows.map((_, index) => (index === 26 ? APPOINTMENT_ID : `other-${String(index)}`)),
+      groups: [
+        { label: 'Dr Alpha', detail: '27 appointments', rowCount: 27 },
+        { label: 'Dr Beta', detail: '3 appointments', rowCount: 3 },
+      ],
+      rowCount: rows.length,
+    };
+    const heading = (preview: HTMLElement, label: string): HTMLElement | null =>
+      within(preview).queryByText(label)?.closest('th') ?? null;
+
+    it('shows the second value under the first, in the same cell', async () => {
+      renderWith(
+        <ReportsPage />,
+        signedIn({ 'GET /api/v1/reports/appointments': { body: grouped } }),
+        [at],
+      );
+
+      const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+      const first = within(preview).getAllByRole('row')[2];
+      expect(first).toBeDefined();
+      const cells = within(first as HTMLElement).getAllByRole('cell');
+      expect(cells[0]).toHaveTextContent('02 Nov 20261:00');
+      expect(cells[1]).toHaveTextContent('Test Patient 1+91 90000 00000');
+      // No column for the second values: the header is the three columns alone.
+      expect(
+        within(preview)
+          .getAllByRole('columnheader')
+          .map((th) => th.textContent),
+      ).toEqual(['Appointment', 'Patient', 'Action']);
+    });
+
+    it('heads each doctor’s rows, and says a group carries on from the page before', async () => {
+      renderWith(
+        <ReportsPage />,
+        signedIn({ 'GET /api/v1/reports/appointments': { body: grouped } }),
+        [at],
+      );
+
+      const preview = await screen.findByRole('article', { name: 'Appointments report preview' });
+      expect(heading(preview, 'Dr Alpha')).toHaveTextContent('Dr Alpha27 appointments');
+      expect(heading(preview, 'Dr Beta')).toBeNull();
+
+      await userEvent.click(within(preview).getByRole('button', { name: 'Next' }));
+
+      expect(heading(preview, 'Dr Alpha')).toHaveTextContent('Dr Alpha27 appointments, continued');
+      expect(heading(preview, 'Dr Beta')).toHaveTextContent('Dr Beta3 appointments');
+      // The rows keep the report's order across the groups: the 27th row still opens its own.
+      await userEvent.click(
+        within(preview).getByRole('button', { name: 'View appointment, 02 Nov 2026 27:00' }),
+      );
+      expect(await screen.findByRole('dialog', { name: 'Test Patient One' })).toBeInTheDocument();
+    });
   });
 
   it('offers no way in on a report without appointment ids', async () => {

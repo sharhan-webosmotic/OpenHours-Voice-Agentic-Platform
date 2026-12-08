@@ -274,6 +274,18 @@ export type ReportColumn = {
   readonly label: string;
   /** A relative width, the same share the PDF gives the column. */
   readonly width: number;
+  /** The key of a second value shown under this column's own, smaller and muted. */
+  readonly secondary?: string;
+};
+
+/**
+ * A run of consecutive rows under one heading: the appointments report's rows by doctor.
+ * `label` is the heading, `detail` the count beside it, `rowCount` the rows it holds.
+ */
+export type ReportGroup = {
+  readonly label: string;
+  readonly detail: string;
+  readonly rowCount: number;
 };
 
 /**
@@ -298,6 +310,8 @@ export type ReportDocument = {
    * report alone has them.
    */
   readonly rowIds?: readonly string[];
+  /** The rows' groups, in order, covering every row once. The appointments report alone. */
+  readonly groups?: readonly ReportGroup[];
   readonly rowCount: number;
   /** True when the period held more rows than one report takes. */
   readonly truncated: boolean;

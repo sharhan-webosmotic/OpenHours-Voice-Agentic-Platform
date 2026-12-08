@@ -8,6 +8,22 @@ const columnSchema = z.object({
   label: z.string(),
   /** A relative width, so the preview and the PDF give each column the same share. */
   width: z.number(),
+  /**
+   * The key of a second value printed under this column's own, smaller and muted, so related
+   * values share a cell: a time under its date, a phone under its name. Absent for one value.
+   */
+  secondary: z.string().optional(),
+});
+
+/**
+ * A run of consecutive rows under one heading, in the rows' order: the appointments report
+ * groups its rows by doctor. `label` is the heading, `detail` the count beside it, and
+ * `rowCount` how many rows the group holds.
+ */
+const groupSchema = z.object({
+  label: z.string(),
+  detail: z.string(),
+  rowCount: z.number().int(),
 });
 
 /**
@@ -33,6 +49,11 @@ export const reportDocumentSchema = z.object({
    * to it. Ids only, never a value from the row. The appointments report alone has them.
    */
   rowIds: z.array(z.string()).optional(),
+  /**
+   * The rows' groups, in order, covering every row once. Absent for a report that is one list.
+   * The appointments report alone has them.
+   */
+  groups: z.array(groupSchema).optional(),
   rowCount: z.number().int(),
   /** True when the range held more rows than one report takes. */
   truncated: z.boolean(),
@@ -56,4 +77,5 @@ export const reportPdfResponseSchema = z.discriminatedUnion('delivery', [
 export type ReportParams = z.infer<typeof reportParamsSchema>;
 export type ReportDocument = z.infer<typeof reportDocumentSchema>;
 export type ReportColumn = z.infer<typeof columnSchema>;
+export type ReportGroup = z.infer<typeof groupSchema>;
 export type ReportPdfResponse = z.infer<typeof reportPdfResponseSchema>;

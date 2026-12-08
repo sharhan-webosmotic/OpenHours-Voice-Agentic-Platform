@@ -7,6 +7,7 @@ import { Badge, type BadgeKind } from '../../components/ui/Table';
 import { cn } from '../../components/ui/cn';
 import { AppointmentOverlay } from '../patients/profile';
 import { ReportKpis } from './ReportKpis';
+import { GroupHeading, pageSegments } from './reportGroups';
 import { REPORT_PAGE_SIZES, ReportPager, type ReportPageSize } from './ReportPager';
 
 /**
@@ -15,9 +16,11 @@ import { REPORT_PAGE_SIZES, ReportPager, type ReportPageSize } from './ReportPag
  * project allows no inline styles); the PDF shares its page by each column's weight. The cells are shown as the
  * API wrote them, in the clinic's time zone, and never re-derived here.
  *
- * A denser table than the directory screens use, because a report has up to twelve columns and
+ * A denser table than the directory screens use, because a report has up to eleven columns and
  * is read as a document rather than worked from row by row. It scrolls sideways on a narrow
- * screen rather than squeezing every column to a word.
+ * screen rather than squeezing every column to a word. A column can carry a second value under
+ * its own (a time under its date), and the appointments report's rows sit under each doctor's
+ * heading, both as the API wrote them.
  *
  * The rows are shown a page at a time, because a report can hold thousands. The page is the
  * screen's alone: the PDF prints every row, and a new report starts again at page one, as the
@@ -44,6 +47,33 @@ const TAGS: Readonly<Record<string, Readonly<Record<string, BadgeKind>>>> = {
 const Cell = ({ column, value }: { readonly column: string; readonly value: string }) => {
   const kind = TAGS[column]?.[value];
   return kind === undefined ? <>{value}</> : <Badge kind={kind}>{value}</Badge>;
+};
+
+/** A cell's value, and the column's second value under it, smaller and muted, when it has one. */
+const CellValue = ({
+  column,
+  row,
+}: {
+  readonly column: ReportDocument['columns'][number];
+  readonly row: Readonly<Record<string, string>>;
+}) => {
+  const value = row[column.key] ?? '';
+  const second = column.secondary === undefined ? '' : (row[column.secondary] ?? '');
+  if (column.secondary === undefined || second === '') {
+    return <Cell column={column.key} value={value} />;
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {value !== '' && (
+        <span>
+          <Cell column={column.key} value={value} />
+        </span>
+      )}
+      <span className="text-[11px] text-muted">
+        <Cell column={column.secondary} value={second} />
+      </span>
+    </div>
+  );
 };
 
 /**
@@ -140,41 +170,50 @@ export const ReportPreview = ({
                 ))}
               </tr>
             </thead>
-            <tbody className="max-md:block">
-              {rows.map((row, index) => {
-                const rowId = report.rowIds?.[(page - 1) * pageSize + index];
-                return (
-                  <tr
-                    // Rows have no id of their own in a report; the order is the report's.
-                    key={(page - 1) * pageSize + index}
-                    className={cn(
-                      'border-border-chrome/70 border-b last:border-b-0 max-md:block max-md:px-4 max-md:py-3',
-                      index % 2 === 1 && 'bg-surface-muted/60',
-                    )}
-                  >
-                    {report.columns.map((column) => (
-                      <td
-                        key={column.key}
-                        data-label={column.label}
-                        className="px-3 py-2 align-top text-default max-md:flex max-md:gap-3 max-md:px-0 max-md:py-1 max-md:before:w-28 max-md:before:shrink-0 max-md:before:text-subtle max-md:before:content-[attr(data-label)]"
-                      >
-                        {column.key === OPEN_COLUMN && rowId !== undefined ? (
-                          <OpenButton
-                            label={row[column.key] ?? ''}
-                            name={`View appointment, ${row.date ?? ''} ${row.time ?? ''}`.trim()}
-                            onOpen={() => {
-                              setOpenId(rowId);
-                            }}
-                          />
-                        ) : (
-                          <Cell column={column.key} value={row[column.key] ?? ''} />
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
+            {pageSegments(report, (page - 1) * pageSize, rows).map((segment) => (
+              <tbody key={segment.start} className="max-md:block">
+                {segment.group !== undefined && (
+                  <GroupHeading
+                    group={segment.group}
+                    continued={segment.continued}
+                    span={report.columns.length}
+                  />
+                )}
+                {segment.rows.map((row, index) => {
+                  const rowId = report.rowIds?.[segment.start + index];
+                  return (
+                    <tr
+                      // Rows have no id of their own in a report; the order is the report's.
+                      key={segment.start + index}
+                      className={cn(
+                        'border-border-chrome/70 border-b last:border-b-0 max-md:block max-md:px-4 max-md:py-3',
+                        index % 2 === 1 && 'bg-surface-muted/60',
+                      )}
+                    >
+                      {report.columns.map((column) => (
+                        <td
+                          key={column.key}
+                          data-label={column.label}
+                          className="px-3 py-2 align-top text-default max-md:flex max-md:gap-3 max-md:px-0 max-md:py-1 max-md:before:w-28 max-md:before:shrink-0 max-md:before:text-subtle max-md:before:content-[attr(data-label)]"
+                        >
+                          {column.key === OPEN_COLUMN && rowId !== undefined ? (
+                            <OpenButton
+                              label={row[column.key] ?? ''}
+                              name={`View appointment, ${row.date ?? ''} ${row.time ?? ''}`.trim()}
+                              onOpen={() => {
+                                setOpenId(rowId);
+                              }}
+                            />
+                          ) : (
+                            <CellValue column={column} row={row} />
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            ))}
           </table>
         </div>
       )}

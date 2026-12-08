@@ -20,7 +20,7 @@ import {
   formatPhone,
 } from './reports.format.js';
 import { appointmentLink, renderReportPdf } from './reports.pdf.js';
-import type { ReportDocument } from './reports.schemas.js';
+import type { ReportColumn, ReportDocument } from './reports.schemas.js';
 import type { callsInWindow } from './reports.repository.js';
 
 type CallRow = Awaited<ReturnType<typeof callsInWindow>>[number];
@@ -139,6 +139,7 @@ describe('building the reports', () => {
           cancellationReason: null,
           rescheduledFromId: null,
           patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
+          doctorId: 'd1',
           doctor: { fullName: 'Dr Synthetic' },
           service: { name: 'Consultation' },
           paymentMode: 'UPI',
@@ -155,6 +156,7 @@ describe('building the reports', () => {
           cancellationReason: 'Patient travelling',
           rescheduledFromId: null,
           patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
+          doctorId: 'd1',
           doctor: { fullName: 'Dr Synthetic' },
           service: null,
           paymentMode: null,
@@ -187,25 +189,81 @@ describe('building the reports', () => {
     expect(built.rows.map((row) => row[OPEN_COLUMN])).toEqual([OPEN_LABEL, OPEN_LABEL]);
   });
 
-  it('puts the appointment’s date and time and when it was booked first, with no prescription column', () => {
+  it('reads appointment, patient, consultation, status, booking, payment, remarks, action, with related values sharing a cell', () => {
     const built = buildAppointments([], new Map(), ZONE);
 
-    expect(built.columns.map((column) => column.label)).toEqual([
-      'Date',
-      'Time',
-      'Booked on',
-      'Patient',
-      'Phone',
-      'Doctor',
-      'Service',
+    expect(
+      built.columns.map((column) =>
+        column.secondary === undefined ? column.label : `${column.label} (${column.secondary})`,
+      ),
+    ).toEqual([
+      'Appointment (time)',
+      'Patient (phone)',
+      'Consultation (visitType)',
       'Status',
-      'Visit type',
-      'Booked by',
-      'Amount',
-      'Paid by',
-      'Rescheduled / cancelled',
-      'Open',
+      'Booking details (bookedOn)',
+      'Payment (paidBy)',
+      'Remarks',
+      'Action',
     ]);
+  });
+
+  describe('grouped by doctor', () => {
+    const appointment = (id: string, doctorId: string, doctor: string, startAt: string) => ({
+      id,
+      patientId: 'p1',
+      doctorId,
+      startAt: at(startAt),
+      endAt: at(startAt),
+      status: 'CONFIRMED' as const,
+      source: 'DASHBOARD' as const,
+      createdAt: at('2026-11-01T04:30:00Z'),
+      cancellationReason: null,
+      rescheduledFromId: null,
+      patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
+      doctor: { fullName: doctor },
+      service: null,
+      paymentMode: null,
+      visitCharges: [],
+    });
+
+    // As the repository returns them: newest first, the doctors interleaved.
+    const newestFirst = [
+      appointment('a5', 'd2', 'Dr Beta', '2026-11-30T10:30:00Z'),
+      appointment('a4', 'd1', 'Dr Alpha', '2026-11-30T08:30:00Z'),
+      appointment('a3', 'd2', 'Dr Beta', '2026-11-29T10:30:00Z'),
+      appointment('a2', 'd3', 'Dr Alpha', '2026-11-28T10:30:00Z'),
+      appointment('a1', 'd1', 'Dr Alpha', '2026-11-27T10:30:00Z'),
+    ];
+
+    it('puts each doctor’s appointments together, newest first, the doctor with the latest first', () => {
+      const built = buildAppointments(newestFirst, new Map(), ZONE);
+
+      expect(built.rowIds).toEqual(['a5', 'a3', 'a4', 'a1', 'a2']);
+      expect(built.rows.map((row) => row.date)).toEqual([
+        '30 Nov 2026',
+        '29 Nov 2026',
+        '30 Nov 2026',
+        '27 Nov 2026',
+        '28 Nov 2026',
+      ]);
+    });
+
+    it('heads each group with the doctor and their count, covering every row once', () => {
+      const built = buildAppointments(newestFirst, new Map(), ZONE);
+
+      // Two doctors who share a name are two groups: the group is the doctor, not the name.
+      expect(built.groups).toEqual([
+        { label: 'Dr Beta', detail: '2 appointments', rowCount: 2 },
+        { label: 'Dr Alpha', detail: '2 appointments', rowCount: 2 },
+        { label: 'Dr Alpha', detail: '1 appointment', rowCount: 1 },
+      ]);
+      expect(built.groups?.reduce((sum, group) => sum + group.rowCount, 0)).toBe(built.rows.length);
+    });
+
+    it('has no groups when the period has no appointments', () => {
+      expect(buildAppointments([], new Map(), ZONE).groups).toEqual([]);
+    });
   });
 
   it('writes each visit’s bill and the period’s totals, and leaves an unbilled visit blank (D-031)', () => {
@@ -217,6 +275,7 @@ describe('building the reports', () => {
       cancellationReason: null,
       rescheduledFromId: null,
       patient: { fullName: 'Synthetic Patient', phone: '+919876543210' },
+      doctorId: 'd1',
       doctor: { fullName: 'Dr Synthetic' },
       service: { name: 'Consultation' },
     };
@@ -260,6 +319,75 @@ describe('building the reports', () => {
     expect(built.summary).toContainEqual({ label: 'Paid by cash', value: 'Rs 700' });
     expect(built.summary).toContainEqual({ label: 'Not visited', value: '1' });
     expectEveryFigureInACard('appointments', built.summary);
+  });
+
+  /** A column as `Label (second value's key)`, so the order and the pairs read in one list. */
+  const shape = (columns: readonly ReportColumn[]): string[] =>
+    columns.map((column) =>
+      column.secondary === undefined ? column.label : `${column.label} (${column.secondary})`,
+    );
+
+  it('pairs the patients report’s related values in one cell, and keeps the counts and dates apart', () => {
+    const built = buildPatients([], { booked: [], attended: [] }, ZONE, '2026-11-30');
+
+    expect(shape(built.columns)).toEqual([
+      'Patient (phone)',
+      'Contact (email)',
+      'Sex and age (dateOfBirth)',
+      'Registered on',
+      'Bookings',
+      'Visits attended',
+      'First visit',
+      'Last visit',
+    ]);
+  });
+
+  it('pairs the call logs report’s related values in one cell', () => {
+    const built = buildCalls([], new Map(), ZONE);
+
+    expect(shape(built.columns)).toEqual([
+      'Call (time)',
+      'Patient / contact (phone)',
+      'Caller (direction)',
+      'Status (outcome)',
+      'Duration',
+      'Ended',
+      'Recording',
+      'Linked appointment',
+    ]);
+  });
+
+  it('writes every value a column or its second line names, in the patients and call logs reports', () => {
+    const patients = buildPatients(
+      [
+        {
+          id: 'p1',
+          fullName: 'Synthetic Patient',
+          phone: '+919876543210',
+          contactPhone: null,
+          email: null,
+          sex: 'FEMALE',
+          dateOfBirth: null,
+          createdAt: at('2026-11-02T06:00:00Z'),
+        },
+      ],
+      { booked: [], attended: [] },
+      ZONE,
+      '2026-11-30',
+    );
+    const calls = buildCalls([call()], new Map(), ZONE);
+    expect(patients.rows).toHaveLength(1);
+    expect(calls.rows).toHaveLength(1);
+    for (const built of [patients, calls]) {
+      for (const row of built.rows) {
+        for (const column of built.columns) {
+          expect(Object.keys(row)).toContain(column.key);
+          if (column.secondary !== undefined) {
+            expect(Object.keys(row)).toContain(column.secondary);
+          }
+        }
+      }
+    }
   });
 
   it('counts a patient with no visits as not yet seen', () => {
@@ -414,6 +542,50 @@ describe('the PDF', () => {
     // About 25 rows a page: 200 rows is eight or nine pages, never three times that.
     expect(pages).toBeGreaterThan(5);
     expect(pages).toBeLessThan(12);
+  });
+
+  describe('two-line cells and doctor groups', () => {
+    const grouped = (rows: number, groups: number): ReportDocument => {
+      const base = document(rows);
+      const size = Math.ceil(rows / groups);
+      return {
+        ...base,
+        columns: [
+          { key: 'date', label: 'Appointment', width: 1.3, secondary: 'time' },
+          { key: 'patient', label: 'Patient', width: 2, secondary: 'phone' },
+          { key: 'service', label: 'Consultation', width: 1.8, secondary: 'visitType' },
+        ],
+        rows: base.rows.map((row, index) => ({
+          ...row,
+          date: '30 Nov 2026',
+          time: '10:00 am',
+          phone: '+91 98765 43210',
+          // A blank first value with a second under it, as an unbilled or service-less row has.
+          service: index % 3 === 0 ? '' : 'Consultation',
+        })),
+        groups: Array.from({ length: groups }, (_, index) => {
+          const count = Math.min(size, rows - index * size);
+          return {
+            label: `Dr Synthetic ${String(index)}`,
+            detail: `${String(count)} appointments`,
+            rowCount: count,
+          };
+        }),
+      };
+    };
+
+    it('fits a short grouped report on one page', async () => {
+      const pdf = await renderReportPdf(grouped(4, 2));
+      expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(pageCount(pdf)).toBe(1);
+    });
+
+    it('runs a long grouped report over pages, about as many as the taller rows need', async () => {
+      // Two-line rows are taller, so fewer fit a page than the one-line 200-row report's.
+      const pages = pageCount(await renderReportPdf(grouped(200, 5)));
+      expect(pages).toBeGreaterThan(5);
+      expect(pages).toBeLessThan(20);
+    });
   });
 
   it('draws the full summary as cards and still fits a short report on one page', async () => {

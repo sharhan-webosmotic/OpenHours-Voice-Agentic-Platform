@@ -96,6 +96,7 @@ export {
   type PatientReportUploadResult,
   type PatientSummary,
   type ReportColumn,
+  type ReportGroup,
   type ReportDocument,
   type ReportKind,
   type ReportPdf,
