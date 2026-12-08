@@ -59,6 +59,8 @@ export const DASHBOARD_PATHS = {
   call: (callId: string) => `/api/v1/calls/${callId}`,
   callRecordingUrl: (callId: string) => `/api/v1/calls/${callId}/recording-url`,
   overview: '/api/v1/analytics/overview',
+  /** A five-minute link to the Android app in the private bucket (2026-12-08). */
+  androidApkUrl: '/api/v1/devices/android-apk-url',
 } as const;
 
 // ─── Patients ───────────────────────────────────────────────────────────────────
@@ -525,6 +527,12 @@ export type CallDetail = {
 };
 
 export type CallRecordingUrl = {
+  readonly url: string;
+  readonly expiresInSeconds: number;
+};
+
+/** A short-lived presigned link to download the Android app. */
+export type AndroidApkUrl = {
   readonly url: string;
   readonly expiresInSeconds: number;
 };

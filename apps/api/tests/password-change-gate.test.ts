@@ -198,6 +198,17 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       ).status,
   ],
   [
+    // A temporary password must not be enough to fetch the app, which is the step before
+    // pairing a phone to the clinic.
+    'GET /api/v1/devices/android-apk-url',
+    async (token) =>
+      (
+        await request(app)
+          .get('/api/v1/devices/android-apk-url')
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
     'POST /api/v1/support-sessions',
     async (token) =>
       (
