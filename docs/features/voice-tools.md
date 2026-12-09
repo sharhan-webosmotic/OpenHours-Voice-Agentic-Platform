@@ -10,7 +10,7 @@ All are `POST`, all under `/voice/tools`, all authenticated by the per-clinic to
 
 | Endpoint             | Takes                                                                               | Answers                                                  | PHI          |
 | -------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------ |
-| `clinic-info`        | `topic` (`hours`, `address`, `services`, `general`)                                 | name, address, hours, services, the clinic's own answers | no           |
+| `clinic-info`        | `topic` (`hours`, `address`, `services`, `fees`, `general`)                         | name, address, hours, services, the clinic's own answers | no           |
 | `lookup-patient`     | `callerNumber`, optional `fullName`                                                 | whether the caller's own line has a record               | yes, audited |
 | `check-availability` | `date`, and the doctor and service by id or by name                                 | bookable times, or why there are none                    | no           |
 | `book`               | `callerNumber`, optional `phone` and `fullName`, `date`, `time`, doctor and service | the appointment                                          | yes, audited |

@@ -170,7 +170,11 @@ const newPatient = optional(
     .transform((value) => value === true || value === 'true' || value === 'yes'),
 );
 
-export const CLINIC_INFO_TOPICS = ['hours', 'address', 'services', 'general'] as const;
+/**
+ * `fees` is its own topic so a fee is said only when the caller asks for one (client
+ * feedback, 2026-12-09): `services` and `general` name the services without their fees.
+ */
+export const CLINIC_INFO_TOPICS = ['hours', 'address', 'services', 'fees', 'general'] as const;
 
 export const clinicInfoBodySchema = z.object({
   topic: z.enum(CLINIC_INFO_TOPICS).default('general'),

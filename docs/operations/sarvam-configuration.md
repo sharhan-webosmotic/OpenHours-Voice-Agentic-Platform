@@ -121,9 +121,9 @@ treated as new: nothing is looked up, moved or cancelled.
 
 Request body:
 
-| Field   | Type   | Required | Values                                                        | Source       |
-| ------- | ------ | -------- | ------------------------------------------------------------- | ------------ |
-| `topic` | string | no       | `hours`, `address`, `services`, `general` (default `general`) | Conversation |
+| Field   | Type   | Required | Values                                                                | Source       |
+| ------- | ------ | -------- | --------------------------------------------------------------------- | ------------ |
+| `topic` | string | no       | `hours`, `address`, `services`, `fees`, `general` (default `general`) | Conversation |
 
 Example:
 
@@ -147,9 +147,12 @@ The `message` per topic, which is what the model actually receives (see section 
 
 - `hours`: every weekday, with each break said as closed
 - `address`: the address
-- `services`: each service with its length and fee in rupees, "Heart check-up, 45 minutes,
-  ₹3,000". A price nobody set is said as "fee not listed", never as free
-- `general`: the clinic's name, the services and fees, the address, and every FAQ as written
+- `services`: each service with its length and no fee, "Heart check-up, 45 minutes". A fee
+  is said only when the caller asks for one (client feedback, 2026-12-09)
+- `fees`: each service with its fee in rupees, "Heart check-up, ₹3,000". A price nobody set
+  is said as "fee not listed", never as free. Call it only when the caller asks about cost
+- `general`: the clinic's name, the services (without fees), the address, and every FAQ as
+  written
 
 Every topic ends with today's weekday, date and time.
 
