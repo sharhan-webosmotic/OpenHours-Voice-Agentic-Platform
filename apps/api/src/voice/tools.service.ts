@@ -308,27 +308,36 @@ const spokenFee = (priceMinor: number | null, priceAtVisit: boolean): string =>
           maximumFractionDigits: priceMinor % 100 === 0 ? 0 : 2,
         }).format(priceMinor / 100);
 
+type SpokenService = {
+  readonly name: string;
+  readonly durationMinutes: number;
+  readonly priceMinor: number | null;
+  readonly priceAtVisit: boolean;
+};
+
 /**
- * "Cardiac consultation (first visit), 15 minutes, ₹700; Heart check-up, 45 minutes, ₹3,000."
+ * "Cardiac consultation (first visit), 15 minutes; Heart check-up, 45 minutes."
+ *
+ * NO FEES HERE (client feedback, 2026-12-09). The agent says a tool's `message` as it is, so
+ * a fee in the list was read out with every service. A fee is said only when the caller asks,
+ * through the `fees` topic.
+ */
+const spokenServices = (services: readonly SpokenService[]): string =>
+  services
+    .map((service) => `${service.name}, ${String(service.durationMinutes)} minutes`)
+    .join('; ');
+
+/**
+ * "Cardiac consultation (first visit), ₹700; Heart check-up, ₹3,000."
  *
  * WHY THE FEES ARE IN THE SENTENCE. Sarvam hands the model only the response fields its tool
  * is configured to pass, and the pilot passes `message`. The fees used to live only in
  * `data.services`, in paise, so the agent could not quote one, and a raw `70000` read aloud
- * is ₹70,000. Everything the agent may say about a service is now in words, already in rupees.
+ * is ₹70,000. A fee the agent may say is in words, already in rupees.
  */
-const spokenServices = (
-  services: readonly {
-    readonly name: string;
-    readonly durationMinutes: number;
-    readonly priceMinor: number | null;
-    readonly priceAtVisit: boolean;
-  }[],
-): string =>
+const spokenFees = (services: readonly SpokenService[]): string =>
   services
-    .map(
-      (service) =>
-        `${service.name}, ${String(service.durationMinutes)} minutes, ${spokenFee(service.priceMinor, service.priceAtVisit)}`,
-    )
+    .map((service) => `${service.name}, ${spokenFee(service.priceMinor, service.priceAtVisit)}`)
     .join('; ');
 
 /** The clinic-local clock, "16:53", so the agent knows which of today's times have gone. */
@@ -388,8 +397,13 @@ export const clinicInfo = async (
         ? 'I do not have a list of services to hand.'
         : `The clinic offers: ${spokenServices(clinic.services)}.`;
 
+    const feesMessage =
+      clinic.services.length === 0
+        ? 'I do not have the clinic’s fees to hand.'
+        : `The fees are: ${spokenFees(clinic.services)}.`;
+
     /**
-     * Everything a caller may ask that is not the hours: the services and fees, the address,
+     * Everything a caller may ask that is not the hours: the services (without fees), the address,
      * and every question the clinic answered. The FAQs are said as the clinic wrote them; they
      * are clinic information, never patient data.
      */
@@ -411,7 +425,9 @@ export const clinicInfo = async (
           ? hoursMessage
           : body.topic === 'services'
             ? servicesMessage
-            : generalMessage;
+            : body.topic === 'fees'
+              ? feesMessage
+              : generalMessage;
 
     // The agent has no calendar or clock of its own: this is how it knows "today" and "now".
     const today = clinicDayOf(now, clinic.timezone);
@@ -1341,9 +1357,15 @@ export const book = async (
 
   const { booking, on } = outcome;
 
+  /**
+   * A REQUEST, NOT A CONFIRMATION (client feedback 1.4, 2026-12-09). The agent's booking is
+   * saved as SCHEDULED, which the dashboard shows as Pending until reception confirms it, so
+   * the caller is told the request went to reception and that they will be called. The slot
+   * is still held: `ok` stays true and the data still carries the appointment.
+   */
   return success(
-    `The appointment is booked for ${on} at ${spokenTime(body.time)}. ${
-      booking.replayed ? 'That was already booked, so nothing has changed.' : ''
+    `Your request for ${on} at ${spokenTime(body.time)} has been sent to the reception. They will call you to confirm it. ${
+      booking.replayed ? 'That request was already sent, so nothing has changed.' : ''
     }`.trim(),
     {
       appointmentId: booking.appointmentId,

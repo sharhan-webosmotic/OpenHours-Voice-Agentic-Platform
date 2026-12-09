@@ -7,7 +7,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config, type Config } from '../config.js';
-import { logger } from '../common/logger.js';
+import { timedExternalCall } from '../common/external-call.js';
 
 /**
  * Object storage, against anything that speaks S3.
@@ -99,17 +99,19 @@ export const createObjectStorage = (
   appConfig: Config = config,
 ): StorageClient => ({
   put: async ({ bucket, key, body, contentType }) => {
-    await client.send(
-      new PutObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        Body: body,
-        ContentType: contentType,
-      }),
-    );
-
     // The key, never the body and never a URL. A key is an id path by construction.
-    logger.info({ bucket, key }, 'object stored');
+    await timedExternalCall(
+      { service: 'object-storage', operation: 'put', fields: { bucket, key } },
+      () =>
+        client.send(
+          new PutObjectCommand({
+            Bucket: bucket,
+            Key: key,
+            Body: body,
+            ContentType: contentType,
+          }),
+        ),
+    );
   },
 
   presignGet: async ({ bucket, key, expiresInSeconds }) => {
@@ -124,9 +126,10 @@ export const createObjectStorage = (
      * It carries a signature that grants read access to patient audio for as long as it
      * lives, so a log line holding one is a log line holding the recording.
      */
-    return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
-      expiresIn,
-    });
+    return timedExternalCall(
+      { service: 'object-storage', operation: 'presign-get', fields: { bucket, key, expiresIn } },
+      () => getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn }),
+    );
   },
 
   list: async ({ bucket, prefix, pageSize }) => {
@@ -139,13 +142,17 @@ export const createObjectStorage = (
      * stop deleting anything older than the first page.
      */
     do {
-      const page = await client.send(
-        new ListObjectsV2Command({
-          Bucket: bucket,
-          Prefix: prefix,
-          ...(pageSize === undefined ? {} : { MaxKeys: pageSize }),
-          ...(continuationToken === undefined ? {} : { ContinuationToken: continuationToken }),
-        }),
+      const page = await timedExternalCall(
+        { service: 'object-storage', operation: 'list', fields: { bucket, prefix } },
+        () =>
+          client.send(
+            new ListObjectsV2Command({
+              Bucket: bucket,
+              Prefix: prefix,
+              ...(pageSize === undefined ? {} : { MaxKeys: pageSize }),
+              ...(continuationToken === undefined ? {} : { ContinuationToken: continuationToken }),
+            }),
+          ),
       );
 
       for (const object of page.Contents ?? []) {
@@ -161,8 +168,10 @@ export const createObjectStorage = (
   },
 
   remove: async ({ bucket, key }) => {
-    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
-    logger.info({ bucket, key }, 'object removed');
+    await timedExternalCall(
+      { service: 'object-storage', operation: 'remove', fields: { bucket, key } },
+      () => client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key })),
+    );
   },
 });
 

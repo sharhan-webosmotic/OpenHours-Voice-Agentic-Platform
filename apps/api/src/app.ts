@@ -10,6 +10,7 @@ import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import { config as appConfig, type Config } from './config.js';
 import { logger } from './common/logger.js';
+import { slowRequestLogger } from './common/slow-request.middleware.js';
 import {
   AppError,
   NotFoundError,
@@ -157,6 +158,7 @@ export const createApp = ({ readiness, config = appConfig }: AppDependencies): E
       serializers: { err: (value: unknown) => value, req: redactRequestUrl },
     }),
   );
+  app.use(slowRequestLogger);
 
   /**
    * The webhook's own parser, AHEAD of the general one, with a larger bound.

@@ -121,9 +121,9 @@ treated as new: nothing is looked up, moved or cancelled.
 
 Request body:
 
-| Field   | Type   | Required | Values                                                        | Source       |
-| ------- | ------ | -------- | ------------------------------------------------------------- | ------------ |
-| `topic` | string | no       | `hours`, `address`, `services`, `general` (default `general`) | Conversation |
+| Field   | Type   | Required | Values                                                                | Source       |
+| ------- | ------ | -------- | --------------------------------------------------------------------- | ------------ |
+| `topic` | string | no       | `hours`, `address`, `services`, `fees`, `general` (default `general`) | Conversation |
 
 Example:
 
@@ -147,9 +147,12 @@ The `message` per topic, which is what the model actually receives (see section 
 
 - `hours`: every weekday, with each break said as closed
 - `address`: the address
-- `services`: each service with its length and fee in rupees, "Heart check-up, 45 minutes,
-  ₹3,000". A price nobody set is said as "fee not listed", never as free
-- `general`: the clinic's name, the services and fees, the address, and every FAQ as written
+- `services`: each service with its length and no fee, "Heart check-up, 45 minutes". A fee
+  is said only when the caller asks for one (client feedback, 2026-12-09)
+- `fees`: each service with its fee in rupees, "Heart check-up, ₹3,000". A price nobody set
+  is said as "fee not listed", never as free. Call it only when the caller asks about cost
+- `general`: the clinic's name, the services (without fees), the address, and every FAQ as
+  written
 
 Every topic ends with today's weekday, date and time.
 
@@ -327,17 +330,17 @@ Optional header: `Idempotency-Key`, up to 200 printable characters.
 
 Response `data`:
 
-| Field           | Type    | Tell the agent                                                                                         |
-| --------------- | ------- | ------------------------------------------------------------------------------------------------------ |
-| `appointmentId` | uuid    | Keep it for the rest of the call. Pass it to `reschedule` or `cancel` if the caller changes their mind |
-| `startAt`       | ISO UTC | Ignore. Confirm the time the caller chose, which `message` already does                                |
-| `endAt`         | ISO UTC | Ignore                                                                                                 |
-| `replayed`      | boolean | `true`: this exact booking already existed and nothing new was made                                    |
+| Field           | Type    | Tell the agent                                                                                                                  |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `appointmentId` | uuid    | Keep it for the rest of the call. Pass it to `reschedule` or `cancel` if the caller changes their mind                          |
+| `startAt`       | ISO UTC | Ignore. Say the time the caller chose, which `message` already does. Never say it is booked or confirmed: reception confirms it |
+| `endAt`         | ISO UTC | Ignore                                                                                                                          |
+| `replayed`      | boolean | `true`: this exact booking already existed and nothing new was made                                                             |
 
 ```json
 {
   "ok": true,
-  "message": "That is booked for 10:00 on 2026-11-10.",
+  "message": "Your request for Tuesday 10 November at 10 AM has been sent to the reception. They will call you to confirm it.",
   "data": {
     "appointmentId": "0192f0a1-0000-7000-8000-0000000000a1",
     "startAt": "2026-11-10T04:30:00.000Z",

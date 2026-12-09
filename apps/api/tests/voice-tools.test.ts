@@ -283,7 +283,9 @@ describe('the day the caller named', () => {
     expect(envelope.data).toMatchObject({ date: when.date });
   });
 
-  it('names the weekday and date when it confirms a booking', async () => {
+  // The client's doctor (2026-12-09): reception confirms every booking the agent makes, so
+  // the caller is told the request was sent, never that the appointment is booked.
+  it('names the weekday and date, and says reception will confirm, when it takes a booking', async () => {
     const when = nextBookableLocal();
     const envelope = envelopeOf(
       await tool('book', secret).send({ callerNumber: clinic.patientPhone, ...when }),
@@ -291,8 +293,9 @@ describe('the day the caller named', () => {
 
     expect(envelope.ok).toBe(true);
     expect(envelope.message).toBe(
-      `The appointment is booked for ${spokenDay(when.date)} at ${spokenTime(when.time)}.`,
+      `Your request for ${spokenDay(when.date)} at ${spokenTime(when.time)} has been sent to the reception. They will call you to confirm it.`,
     );
+    expect(envelope.message).not.toMatch(/booked/i);
   });
 
   it('tells the agent in words that nothing was booked when the time is unreadable', async () => {
@@ -1199,25 +1202,39 @@ describe('a clinic that lists several services', () => {
     });
   }, 60_000);
 
-  // Sarvam hands the model only `message` (2026-11-24): fees in `data`, in paise, never
-  // reached it, and a raw 40000 read aloud is ₹40,000.
-  it('says each service with its length and fee in rupees', async () => {
+  // The client's doctor (2026-12-09): a fee is said only when the caller asks, so the list of
+  // services carries none, and the agent cannot read one out with every service.
+  it('names each service with its length and no fee', async () => {
     const envelope = envelopeOf(
       await tool('clinic-info', severalSecret).send({ topic: 'services' }),
     );
 
     expect(envelope.message).toMatch(/^The clinic offers: /);
-    expect(envelope.message).toContain('Follow-up review, 15 minutes, ₹400');
+    expect(envelope.message).toContain('Follow-up review, 15 minutes');
+    expect(envelope.message).toContain('Consultation, 30 minutes');
+    expect(envelope.message).not.toMatch(/₹|fee/i);
+  });
+
+  // Sarvam hands the model only `message` (2026-11-24): fees in `data`, in paise, never
+  // reached it, and a raw 40000 read aloud is ₹40,000.
+  it('says each service’s fee in rupees when the fees are asked for', async () => {
+    const envelope = envelopeOf(await tool('clinic-info', severalSecret).send({ topic: 'fees' }));
+
+    expect(envelope.ok).toBe(true);
+    expect(envelope.message).toMatch(/^The fees are: /);
+    expect(envelope.message).toContain('Follow-up review, ₹400');
     // A price nobody set is not "free".
-    expect(envelope.message).toContain('Consultation, 30 minutes, fee not listed');
+    expect(envelope.message).toContain('Consultation, fee not listed');
     expect(envelope.message).not.toContain('40000');
+    expect(envelope.message).not.toContain('minutes');
   });
 
   it('answers a general question with the services, the address and every FAQ', async () => {
     const envelope = envelopeOf(await tool('clinic-info', severalSecret).send({}));
 
     expect(envelope.message).toMatch(/^This is Test Clinic VoiceServices\. The clinic offers: /);
-    expect(envelope.message).toContain('Follow-up review, 15 minutes, ₹400');
+    expect(envelope.message).toContain('Follow-up review, 15 minutes');
+    expect(envelope.message).not.toContain('₹');
     expect(envelope.message).toContain('Do you have parking? Yes, behind the building.');
     expect(envelope.message).toMatch(/Today is \w+ \d{1,2} \w+ and the time now is /);
   });
