@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { normalisePhone } from '@clinicai/shared';
 import { config } from '../../config.js';
+import { timedExternalCall } from '../../common/external-call.js';
 import {
   ProviderContractError,
   ProviderNotConfiguredError,
@@ -406,23 +407,27 @@ const rowsOf = (parsed: z.infer<typeof interactionListSchema>) =>
         : parsed.data;
 
 /** A JSON GET against analytics, with the provider's error detail surfaced and no PHI logged. */
-const getJson = async (url: string): Promise<unknown> => {
-  const response = await fetch(url, { headers: headers() });
+const getJson = async (url: string): Promise<unknown> =>
+  timedExternalCall(
+    { service: 'sarvam', operation: 'analytics-get', fields: { path: new URL(url).pathname } },
+    async () => {
+      const response = await fetch(url, { headers: headers() });
 
-  if (!response.ok) {
-    /**
-     * The STATUS and the URL's path, never the body: an error body from a provider that
-     * holds patient data may quote the patient. The contract says 429 carries `Retry-After`
-     * and 5xx should be retried with backoff, which is the job's business rather than this
-     * function's, so the status is in the message for it to read.
-     */
-    throw new ProviderContractError(
-      `sarvam analytics answered ${String(response.status)} for ${new URL(url).pathname}`,
-    );
-  }
+      if (!response.ok) {
+        /**
+         * The STATUS and the URL's path, never the body: an error body from a provider that
+         * holds patient data may quote the patient. The contract says 429 carries `Retry-After`
+         * and 5xx should be retried with backoff, which is the job's business rather than this
+         * function's, so the status is in the message for it to read.
+         */
+        throw new ProviderContractError(
+          `sarvam analytics answered ${String(response.status)} for ${new URL(url).pathname}`,
+        );
+      }
 
-  return response.json();
-};
+      return response.json();
+    },
+  );
 
 const listInteractions = async (
   agent: ProviderAgentRef,
@@ -476,38 +481,44 @@ const fetchRecording = async (
   externalCallId: string,
 ): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> => {
   const url = analyticsUrl(agent, `recordings/${idForPath(externalCallId)}`);
-  const response = await fetch(url, {
-    headers: { 'X-API-Key': config.SARVAM_API_KEY ?? '', accept: 'audio/wav' },
-  });
 
-  if (response.status === 404) {
-    // No recording for this interaction. A real answer, not a failure: consent may have been
-    // declined, or the call may have ended before anything was recorded.
-    return null;
-  }
+  return timedExternalCall(
+    { service: 'sarvam', operation: 'recording-get', fields: { path: new URL(url).pathname } },
+    async () => {
+      const response = await fetch(url, {
+        headers: { 'X-API-Key': config.SARVAM_API_KEY ?? '', accept: 'audio/wav' },
+      });
 
-  if (!response.ok) {
-    throw new ProviderContractError(
-      `sarvam recording answered ${String(response.status)} for ${new URL(url).pathname}`,
-    );
-  }
+      if (response.status === 404) {
+        // No recording for this interaction. A real answer, not a failure: consent may have been
+        // declined, or the call may have ended before anything was recorded.
+        return null;
+      }
 
-  /**
-   * READ INTO MEMORY, NOT STREAMED THROUGH US. D-007 bans streaming a response through the
-   * API, and this is a job rather than a route, so it buffers the file and writes it to
-   * object storage. A call recording is minutes of mono speech, on the order of a few
-   * megabytes; the job runs one at a time.
-   */
-  const bytes = new Uint8Array(await response.arrayBuffer());
+      if (!response.ok) {
+        throw new ProviderContractError(
+          `sarvam recording answered ${String(response.status)} for ${new URL(url).pathname}`,
+        );
+      }
 
-  if (bytes.byteLength === 0) {
-    throw new ProviderContractError('sarvam recording was empty');
-  }
+      /**
+       * READ INTO MEMORY, NOT STREAMED THROUGH US. D-007 bans streaming a response through the
+       * API, and this is a job rather than a route, so it buffers the file and writes it to
+       * object storage. A call recording is minutes of mono speech, on the order of a few
+       * megabytes; the job runs one at a time.
+       */
+      const bytes = new Uint8Array(await response.arrayBuffer());
 
-  return {
-    bytes,
-    contentType: response.headers.get('content-type') ?? 'audio/wav',
-  };
+      if (bytes.byteLength === 0) {
+        throw new ProviderContractError('sarvam recording was empty');
+      }
+
+      return {
+        bytes,
+        contentType: response.headers.get('content-type') ?? 'audio/wav',
+      };
+    },
+  );
 };
 
 export const sarvamProvider: VoiceProvider = {
