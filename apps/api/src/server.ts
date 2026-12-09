@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { logger } from './common/logger.js';
+import { installCrashHandlers } from './common/process-handlers.js';
 import { createReadinessRepository } from './health/health.repository.js';
 import { createReadinessProbe } from './health/health.service.js';
 import { disconnectDatabase } from './db/index.js';
@@ -37,12 +38,13 @@ startQueue()
 
 let shuttingDown = false;
 
-const shutdown = (signal: string): void => {
+/** `exitCode` is 1 when the shutdown is a crash's, so the process manager sees a failure. */
+const shutdown = (signal: string, exitCode = 0): void => {
   if (shuttingDown) {
     return;
   }
   shuttingDown = true;
-  logger.info({ signal }, 'shutting down');
+  logger.info({ signal, exitCode }, 'shutting down');
 
   // Stop accepting connections, let in-flight requests finish, then close the pool.
   const forceExit = setTimeout(() => {
@@ -69,7 +71,7 @@ const shutdown = (signal: string): void => {
         Promise.all([readinessRepository.disconnect(), disconnectDatabase()])
           .then(() => {
             logger.info('shutdown complete');
-            process.exit(closeError ? 1 : 0);
+            process.exit(closeError ? 1 : exitCode);
           })
           .catch((poolError: unknown) => {
             logger.error({ err: poolError }, 'error closing database connections');
@@ -78,6 +80,8 @@ const shutdown = (signal: string): void => {
       });
   });
 };
+
+installCrashHandlers(logger, shutdown);
 
 process.on('SIGTERM', () => {
   shutdown('SIGTERM');

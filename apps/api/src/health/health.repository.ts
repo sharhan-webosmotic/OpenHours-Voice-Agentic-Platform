@@ -1,6 +1,8 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
 import type { Config } from '../config.js';
+import { logger } from '../common/logger.js';
+import { poolErrorLogging } from '../db/observability.js';
 
 /**
  * Readiness through the ORM rather than a second raw driver pool.
@@ -21,13 +23,16 @@ export type ReadinessRepository = {
 
 export const createReadinessRepository = (appConfig: Config): ReadinessRepository => {
   const client = new PrismaClient({
-    adapter: new PrismaPg({
-      connectionString: appConfig.DATABASE_URL,
-      // A readiness probe must fail fast rather than hold the request open.
-      connectionTimeoutMillis: 2_000,
-      max: 2,
-      application_name: 'clinicai-api-readiness',
-    }),
+    adapter: new PrismaPg(
+      {
+        connectionString: appConfig.DATABASE_URL,
+        // A readiness probe must fail fast rather than hold the request open.
+        connectionTimeoutMillis: 2_000,
+        max: 2,
+        application_name: 'clinicai-api-readiness',
+      },
+      poolErrorLogging(logger, 'readiness'),
+    ),
   });
 
   return {

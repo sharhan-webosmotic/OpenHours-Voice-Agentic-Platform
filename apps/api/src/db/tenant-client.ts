@@ -4,6 +4,7 @@ import { config, type Config } from '../config.js';
 import { logger } from '../common/logger.js';
 import { getContext } from '../common/request-context.js';
 import { uuidV7 } from '../common/uuid.js';
+import { logSlowQuery, poolErrorLogging } from './observability.js';
 import { buildTenantExtension } from './tenant-extension.js';
 import { runInScope } from './tenant-scope.js';
 
@@ -16,8 +17,23 @@ import { runInScope } from './tenant-scope.js';
  * suite in tests/ proves that independently.
  */
 
-const createBaseClient = (appConfig: Config): PrismaClient =>
-  new PrismaClient({ adapter: new PrismaPg({ connectionString: appConfig.DATABASE_URL }) });
+/**
+ * Pool and connection errors, and every query slower than SLOW_QUERY_MS, go to the log (see
+ * db/observability.ts). The query event is read for its statement and duration only.
+ */
+const createBaseClient = (appConfig: Config): PrismaClient => {
+  const client = new PrismaClient({
+    adapter: new PrismaPg(
+      { connectionString: appConfig.DATABASE_URL },
+      poolErrorLogging(logger, 'api'),
+    ),
+    log: [{ emit: 'event', level: 'query' }],
+  });
+  client.$on('query', (event) => {
+    logSlowQuery(logger, event);
+  });
+  return client;
+};
 
 /** The extended client. Built once: an extension cannot be applied inside a transaction. */
 const scopedClient = createBaseClient(config).$extends(buildTenantExtension());
