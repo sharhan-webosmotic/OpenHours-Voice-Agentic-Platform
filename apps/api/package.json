@@ -11,6 +11,7 @@
     "generate": "prisma generate",
     "build": "tsc --build tsconfig.build.json",
     "start": "node dist/server.js",
+    "logs:pretty": "pino-pretty --config pino-pretty.config.cjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
     "test:watch": "vitest",

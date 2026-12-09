@@ -119,6 +119,49 @@ for example).
 
 **Something crashed.** Search `level >= 60`. The `fatal` line has the error and its stack.
 
+## Reading the logs in colour
+
+The stored log stays JSON, so it can be searched and shipped. To read it, pipe it through the
+viewer, which shows each line the same way the development console does:
+
+```
+[2026-12-09 10:12:06.200] WARN: voice.tool_call  check-availability → failed 1312ms call sv-3f1c9  req 0192…a4  org 0192…de
+[2026-12-09 10:12:06.190] ERROR: voice tool call failed  req 0192…a4  org 0192…de
+    err: { "message": "Connection terminated unexpectedly", "stack": … }
+```
+
+- **Level in colour:** info green, warn yellow, error red, fatal on a red background.
+- **The event in bold cyan**, then what happened in a few words: a request's method, URL,
+  status and time, a tool call's outcome, an external call's result.
+- **Status and time in colour:** a 4xx yellow, a 5xx red, 500 ms or more yellow, a second or
+  more red. A tool outcome other than `ok` or `refused` is red.
+- **The ids last, dimmed:** `req`, `org`, `user` and role, to copy into a search.
+- Anything else (an error and its stack, a slow query's SQL, audit metadata) is printed
+  underneath the line.
+
+Commands, from the repository root:
+
+```sh
+# Follow the live output
+<command that prints the API's output> | pnpm --filter @clinicai/api logs:pretty
+
+# Only one request: filter the JSON first, then make it readable
+grep '"requestId":"<id>"' api.log | pnpm --filter @clinicai/api logs:pretty
+
+# Only one phone call
+grep '"callId":"<Sarvam call id>"' api.log | pnpm --filter @clinicai/api logs:pretty
+
+# Only warnings and worse
+pnpm --filter @clinicai/api logs:pretty --minimumLevel warn < api.log
+```
+
+Times are shown in the timezone of the machine running the viewer. The look is defined once,
+in `apps/api/pino-pretty.config.cjs`, and used by both the viewer and the development console.
+
+`pino-pretty` is a development dependency, so the viewer runs wherever the repository is
+installed with its dev dependencies (a developer's machine). Running it on the production
+instance itself needs it installed there, which is a deployment decision.
+
 ## Adding a line
 
 - Use `logger` from `apps/api/src/common/logger.js`, or `req.log` inside a request. Never

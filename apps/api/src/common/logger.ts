@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { pino } from 'pino';
 import { config } from '../config.js';
 import { redactLogObject } from './redaction.js';
@@ -26,6 +27,9 @@ const REDACTED_HEADER_PATHS = [
  * The pino options, exported so tests can build an identical logger against a
  * capturing destination and assert on real output rather than re-describing the rules.
  */
+/** `apps/api/pretty-transport.cjs`, from `src/common` and from `dist/common` alike. */
+const PRETTY_TRANSPORT = fileURLToPath(new URL('../../pretty-transport.cjs', import.meta.url));
+
 export const buildLoggerOptions = (): pino.LoggerOptions => ({
   level: config.LOG_LEVEL,
   redact: { paths: REDACTED_HEADER_PATHS, censor: '[REDACTED]' },
@@ -56,10 +60,12 @@ export const buildLoggerOptions = (): pino.LoggerOptions => ({
       ...(context.role === undefined ? {} : { role: context.role }),
     };
   },
-  // Pretty output is a development convenience only; staging and production emit JSON.
-  ...(config.NODE_ENV === 'development'
-    ? { transport: { target: 'pino-pretty', options: { translateTime: 'SYS:standard' } } }
-    : {}),
+  /**
+   * Pretty output is a development convenience only. Staging and production emit JSON, which
+   * `pnpm --filter @clinicai/api logs:pretty` shows the same way (see
+   * docs/operations/logging.md). The look lives in `pino-pretty.config.cjs`, shared by both.
+   */
+  ...(config.NODE_ENV === 'development' ? { transport: { target: PRETTY_TRANSPORT } } : {}),
 });
 
 export const logger = pino(buildLoggerOptions());
