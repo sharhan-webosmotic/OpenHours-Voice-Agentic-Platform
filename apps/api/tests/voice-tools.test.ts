@@ -283,7 +283,9 @@ describe('the day the caller named', () => {
     expect(envelope.data).toMatchObject({ date: when.date });
   });
 
-  it('names the weekday and date when it confirms a booking', async () => {
+  // The client's doctor (2026-12-09): reception confirms every booking the agent makes, so
+  // the caller is told the request was sent, never that the appointment is booked.
+  it('names the weekday and date, and says reception will confirm, when it takes a booking', async () => {
     const when = nextBookableLocal();
     const envelope = envelopeOf(
       await tool('book', secret).send({ callerNumber: clinic.patientPhone, ...when }),
@@ -291,8 +293,9 @@ describe('the day the caller named', () => {
 
     expect(envelope.ok).toBe(true);
     expect(envelope.message).toBe(
-      `The appointment is booked for ${spokenDay(when.date)} at ${spokenTime(when.time)}.`,
+      `Your request for ${spokenDay(when.date)} at ${spokenTime(when.time)} has been sent to the reception. They will call you to confirm it.`,
     );
+    expect(envelope.message).not.toMatch(/booked/i);
   });
 
   it('tells the agent in words that nothing was booked when the time is unreadable', async () => {

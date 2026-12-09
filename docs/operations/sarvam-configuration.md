@@ -330,17 +330,17 @@ Optional header: `Idempotency-Key`, up to 200 printable characters.
 
 Response `data`:
 
-| Field           | Type    | Tell the agent                                                                                         |
-| --------------- | ------- | ------------------------------------------------------------------------------------------------------ |
-| `appointmentId` | uuid    | Keep it for the rest of the call. Pass it to `reschedule` or `cancel` if the caller changes their mind |
-| `startAt`       | ISO UTC | Ignore. Confirm the time the caller chose, which `message` already does                                |
-| `endAt`         | ISO UTC | Ignore                                                                                                 |
-| `replayed`      | boolean | `true`: this exact booking already existed and nothing new was made                                    |
+| Field           | Type    | Tell the agent                                                                                                                  |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `appointmentId` | uuid    | Keep it for the rest of the call. Pass it to `reschedule` or `cancel` if the caller changes their mind                          |
+| `startAt`       | ISO UTC | Ignore. Say the time the caller chose, which `message` already does. Never say it is booked or confirmed: reception confirms it |
+| `endAt`         | ISO UTC | Ignore                                                                                                                          |
+| `replayed`      | boolean | `true`: this exact booking already existed and nothing new was made                                                             |
 
 ```json
 {
   "ok": true,
-  "message": "That is booked for 10:00 on 2026-11-10.",
+  "message": "Your request for Tuesday 10 November at 10 AM has been sent to the reception. They will call you to confirm it.",
   "data": {
     "appointmentId": "0192f0a1-0000-7000-8000-0000000000a1",
     "startAt": "2026-11-10T04:30:00.000Z",

@@ -1357,9 +1357,15 @@ export const book = async (
 
   const { booking, on } = outcome;
 
+  /**
+   * A REQUEST, NOT A CONFIRMATION (client feedback 1.4, 2026-12-09). The agent's booking is
+   * saved as SCHEDULED, which the dashboard shows as Pending until reception confirms it, so
+   * the caller is told the request went to reception and that they will be called. The slot
+   * is still held: `ok` stays true and the data still carries the appointment.
+   */
   return success(
-    `The appointment is booked for ${on} at ${spokenTime(body.time)}. ${
-      booking.replayed ? 'That was already booked, so nothing has changed.' : ''
+    `Your request for ${on} at ${spokenTime(body.time)} has been sent to the reception. They will call you to confirm it. ${
+      booking.replayed ? 'That request was already sent, so nothing has changed.' : ''
     }`.trim(),
     {
       appointmentId: booking.appointmentId,
