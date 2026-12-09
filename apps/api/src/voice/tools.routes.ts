@@ -9,6 +9,7 @@ import { config as appConfig } from '../config.js';
 import { bodyErrorKind } from '../common/body-errors.js';
 import { AppError, UnauthorizedError, ValidationError } from '../common/errors.js';
 import { logger } from '../common/logger.js';
+import { logToolOutcome, markToolOutcome } from './tool-outcome.middleware.js';
 import { createRateLimiter } from '../common/rate-limit.js';
 import { registerRoute } from '../common/route-registry.js';
 import { validate, validatedData } from '../common/validate.js';
@@ -149,6 +150,8 @@ const trimBodyKeys: RequestHandler = (req, _res, next) => {
 };
 
 const toolChain = (limits: VoiceToolLimits): readonly RequestHandler[] => [
+  // First, so a call refused by the rate limit or the credential check is logged too.
+  logToolOutcome,
   perAddress(limits.callsPerMinutePerAddress ?? appConfig.VOICE_TOOL_CALLS_PER_MINUTE_PER_ADDRESS),
   requireVoiceAgent,
   logBodyShape,
@@ -372,6 +375,7 @@ const toSpokenError = (error: unknown, req: Request, res: Response, next: NextFu
       { err: error, status: error.status, rejected: rejectedScheduleValues(error, req) },
       'voice tool call rejected',
     );
+    markToolOutcome(res, 'rejected');
     res.status(200).json({
       ok: false,
       message: withOutcome(req.path, spokenRejection(error)),
@@ -382,6 +386,7 @@ const toSpokenError = (error: unknown, req: Request, res: Response, next: NextFu
 
   // The only record of the real cause. The sentence below is what the patient hears.
   (req.log ?? logger).error({ err: error }, 'voice tool call failed');
+  markToolOutcome(res, 'failed');
   res.status(200).json({
     ok: false,
     message: withOutcome(
