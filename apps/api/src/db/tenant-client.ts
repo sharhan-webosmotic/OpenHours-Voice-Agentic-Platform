@@ -4,6 +4,7 @@ import { config, type Config } from '../config.js';
 import { logger } from '../common/logger.js';
 import { getContext } from '../common/request-context.js';
 import { uuidV7 } from '../common/uuid.js';
+import { withCommittedEvents } from './committed-events.js';
 import { logSlowQuery, poolErrorLogging } from './observability.js';
 import { buildTenantExtension } from './tenant-extension.js';
 import { runInScope } from './tenant-scope.js';
@@ -82,10 +83,12 @@ export const withTenant = async <T>(
   fn: (db: TenantDb) => Promise<T>,
 ): Promise<T> =>
   runInScope({ kind: 'tenant', organisationId: context.organisationId }, () =>
-    scopedClient.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(TENANT_SCOPE_SQL, context.organisationId);
-      return fn(tx);
-    }),
+    withCommittedEvents(() =>
+      scopedClient.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(TENANT_SCOPE_SQL, context.organisationId);
+        return fn(tx);
+      }),
+    ),
   );
 
 /**
@@ -147,10 +150,12 @@ export const asSystem = async <T>(reason: string, fn: (db: TenantDb) => Promise<
 
     logger.info({ reason }, 'platform scope opened');
 
-    return scopedClient.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
-      return fn(tx);
-    });
+    return withCommittedEvents(() =>
+      scopedClient.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
+        return fn(tx);
+      }),
+    );
   });
 
 /**
@@ -177,10 +182,12 @@ export const asAuthenticator = async <T>(
   fn: (db: TenantDb) => Promise<T>,
 ): Promise<T> =>
   runInScope({ kind: 'platform', reason }, () =>
-    scopedClient.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
-      return fn(tx);
-    }),
+    withCommittedEvents(() =>
+      scopedClient.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
+        return fn(tx);
+      }),
+    ),
   );
 
 /**
@@ -211,10 +218,12 @@ export const asOrganisationSystem = async <T>(
 
     logger.info({ reason, organisationId }, 'platform scope opened for one organisation');
 
-    return scopedClient.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
-      return fn(tx);
-    });
+    return withCommittedEvents(() =>
+      scopedClient.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
+        return fn(tx);
+      }),
+    );
   });
 
 /** Closes the pool. Called from the server's shutdown path. */

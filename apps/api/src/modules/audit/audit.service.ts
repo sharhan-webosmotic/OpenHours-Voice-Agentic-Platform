@@ -1,6 +1,7 @@
 import { isUserRole } from '@clinicai/shared';
 import { uuidV7 } from '../../common/uuid.js';
 import { getContext } from '../../common/request-context.js';
+import { afterCommit } from '../../db/committed-events.js';
 import type { TenantDb } from '../../db/tenant-client.js';
 import * as repository from './audit.repository.js';
 
@@ -110,6 +111,15 @@ export const record = async (db: TenantDb, input: AuditInput): Promise<void> => 
     ...(context?.ipAddress === undefined ? {} : { ipAddress: context.ipAddress }),
     ...(context?.userAgent === undefined ? {} : { userAgent: context.userAgent }),
     ...(context?.requestId === undefined ? {} : { requestId: context.requestId }),
+  });
+
+  // The same action as a log line, once the transaction has committed (1.7).
+  afterCommit({
+    event: input.action,
+    entityType: input.entityType,
+    ...(input.entityId === undefined ? {} : { entityId: input.entityId }),
+    ...(input.organisationId === undefined ? {} : { organisationId: input.organisationId }),
+    metadata,
   });
 };
 
