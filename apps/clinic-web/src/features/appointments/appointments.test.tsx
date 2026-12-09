@@ -591,6 +591,20 @@ describe('the visit outcome from the row (2026-11-30)', () => {
       ),
     ).toBeInTheDocument();
   });
+  it('says an empty prescription file is empty, and will not record the visit', async () => {
+    visitAt('2026-11-16T04:00:00.000Z');
+
+    const visit = await screen.findByRole('dialog', { name: 'Mark as visited' });
+    await userEvent.upload(
+      within(visit).getByLabelText('Prescription'),
+      new File([], 'rx.jpg', { type: 'image/jpeg' }),
+    );
+    await userEvent.click(within(visit).getByRole('button', { name: 'Save visit' }));
+
+    expect(
+      await within(visit).findByText('The file is empty. Choose the prescription again.'),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('the booking sheet', () => {

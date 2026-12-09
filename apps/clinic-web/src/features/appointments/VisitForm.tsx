@@ -53,6 +53,10 @@ const fileProblem = (file: File | undefined): string | undefined => {
     return 'Choose a photo (JPEG or PNG) or a PDF.';
   }
 
+  if (file.size === 0) {
+    return 'The file is empty. Choose the prescription again.';
+  }
+
   return file.size > PRESCRIPTION_FILE_MAX_BYTES ? 'The file must be 10 MB or smaller.' : undefined;
 };
 

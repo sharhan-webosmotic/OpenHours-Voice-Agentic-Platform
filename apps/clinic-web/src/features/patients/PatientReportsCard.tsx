@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { FileText, Image as ImageIcon, Upload } from 'lucide-react';
 import type { PatientReport } from '@clinicai/api-client';
+import { PATIENT_REPORTS_PER_SELECTION } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { DocumentViewer, documentKind } from '../../components/document-viewer/DocumentViewer';
@@ -127,7 +128,11 @@ export const PatientReportsCard = ({
     <Card className="flex flex-col gap-4">
       <CardHeader
         title="Previous reports"
-        description="Earlier test results and records the patient brought."
+        description={
+          canUpload
+            ? `Earlier test results and records the patient brought. JPEG, PNG or PDF, up to 10 MB each, ${String(PATIENT_REPORTS_PER_SELECTION)} at a time.`
+            : 'Earlier test results and records the patient brought.'
+        }
         aside={
           canUpload && (
             <>

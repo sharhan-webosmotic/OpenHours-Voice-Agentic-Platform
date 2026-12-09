@@ -40,7 +40,9 @@ export const addReportFiles = (
   for (const file of incoming) {
     if (!isAcceptedType(file.type)) {
       problems.push(`${file.name} is not a photo (JPEG or PNG) or a PDF.`);
-    } else if (file.size === 0 || file.size > PATIENT_REPORT_FILE_MAX_BYTES) {
+    } else if (file.size === 0) {
+      problems.push(`${file.name} is empty.`);
+    } else if (file.size > PATIENT_REPORT_FILE_MAX_BYTES) {
       problems.push(`${file.name} is larger than 10 MB.`);
     } else if (files.length >= PATIENT_REPORTS_PER_SELECTION) {
       problems.push(`Up to ${String(PATIENT_REPORTS_PER_SELECTION)} reports at a time.`);
