@@ -134,6 +134,21 @@ describe('importing patients', () => {
     expect(imports(stub)).toHaveLength(0);
   });
 
+  it('refuses an empty workbook before sending anything', async () => {
+    const stub = signedIn();
+    renderWith(<PatientsPage />, stub);
+    const dialog = await openDialog();
+
+    await userEvent.upload(
+      within(dialog).getByLabelText(/Choose the Excel file/),
+      new File([], 'patients.xlsx', { type: PATIENT_IMPORT_CONTENT_TYPE }),
+    );
+
+    expect(within(dialog).getByText(/The file is empty./)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Check file' })).toBeDisabled();
+    expect(imports(stub)).toHaveLength(0);
+  });
+
   it('offers nothing to import when the check found no new patients', async () => {
     renderWith(
       <PatientsPage />,

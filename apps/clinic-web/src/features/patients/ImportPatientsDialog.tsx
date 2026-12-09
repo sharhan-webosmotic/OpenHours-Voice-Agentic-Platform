@@ -127,6 +127,11 @@ export const ImportPatientsDialog = ({ onClose }: { readonly onClose: () => void
       );
       return;
     }
+    if (chosen.size === 0) {
+      setFile(undefined);
+      setProblem('The file is empty. Choose the workbook again.');
+      return;
+    }
     if (chosen.size > PATIENT_IMPORT_MAX_BYTES) {
       setFile(undefined);
       setProblem('The file is larger than 2 MB. Split it and import it in parts.');

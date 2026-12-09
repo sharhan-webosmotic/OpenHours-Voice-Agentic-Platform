@@ -212,6 +212,29 @@ describe('previous reports on the profile', () => {
     ]);
   });
 
+  // Every upload says its limits before a file is chosen (2026-12-09).
+  it('states the file types, the size limit and how many at a time, beside the upload', async () => {
+    renderProfile(signedIn());
+
+    expect(
+      await screen.findByText(/JPEG, PNG or PDF, up to 10 MB each, 5 at a time./),
+    ).toBeInTheDocument();
+  });
+
+  it('says an empty file is empty, not too large, and sends nothing', async () => {
+    const stub = signedIn();
+    renderProfile(stub);
+
+    await userEvent.upload(
+      await screen.findByLabelText('Upload reports'),
+      new File([], 'blank.pdf', { type: 'application/pdf' }),
+    );
+
+    expect(await screen.findByText('blank.pdf is empty.')).toBeInTheDocument();
+    expect(screen.queryByText(/larger than 10 MB/)).not.toBeInTheDocument();
+    expect(sent(stub, 'POST', reportsPath(PATIENT_ID))).toHaveLength(0);
+  });
+
   it('says plainly when there are none yet', async () => {
     renderProfile(
       signedIn({ ...baseRoutes, [`GET ${reportsPath(PATIENT_ID)}`]: { body: { items: [] } } }),
