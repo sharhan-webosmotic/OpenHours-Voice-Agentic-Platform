@@ -127,7 +127,7 @@ const issueKind = (issue: z.core.$ZodIssue): string =>
   issue.code === 'invalid_type' ? `expected ${issue.expected}` : issue.code;
 
 /** How much of an output variable is kept: enough for its purpose, never a whole transcript. */
-const OUTPUT_LIMITS = { summary: 2000, name: 120 } as const;
+const OUTPUT_LIMITS = { summary: 2000, name: 120, reason: 300 } as const;
 
 /**
  * One of the agent's output variables as text, or null (2026-11-30).
@@ -158,6 +158,29 @@ const outputText = (
   }
   return null;
 };
+
+/**
+ * One of the agent's output variables as a yes, or false (D-037).
+ *
+ * A model fills it, so a boolean or the words "true" and "yes" are read as yes, and anything
+ * else, absent included, is no. Erring to no keeps an unclear value from flagging every call.
+ */
+const outputFlag = (
+  body: {
+    readonly output_agent_variables?: Record<string, unknown> | null | undefined;
+    readonly final_agent_variables?: Record<string, unknown> | null | undefined;
+  },
+  keys: readonly string[],
+): boolean =>
+  [body.output_agent_variables, body.final_agent_variables].some((source) =>
+    keys.some((key) => {
+      const value = source?.[key];
+      return (
+        value === true ||
+        (typeof value === 'string' && ['true', 'yes'].includes(value.trim().toLowerCase()))
+      );
+    }),
+  );
 
 /** An instant Sarvam sent as a string, or null. Never a wrong date: unparseable is null. */
 const instant = (value: string | undefined): Date | null => {
@@ -298,6 +321,8 @@ const parseWebhook = (raw: unknown): CallEvent => {
     outputs: {
       summary: outputText(body, ['call_summary'], OUTPUT_LIMITS.summary),
       callerName: outputText(body, ['user_name', 'caller_name'], OUTPUT_LIMITS.name),
+      needsAttention: outputFlag(body, ['needs_attention']),
+      attentionReason: outputText(body, ['attention_reason'], OUTPUT_LIMITS.reason),
     },
   };
 };

@@ -73,6 +73,12 @@ const DIRECTION_OPTIONS = [
   { value: 'OUTBOUND', label: 'Outgoing' },
 ];
 
+/** The calls the AI receptionist flagged as ones it could not handle (D-037). */
+const ATTENTION_OPTIONS = [
+  { value: '', label: 'All calls' },
+  { value: 'flagged', label: 'AI flagged' },
+];
+
 const STATUS_OPTIONS = [
   { value: '', label: 'All outcomes' },
   ...CALL_STATUSES.map((status) => ({ value: status, label: statusLabel(status) })),
@@ -168,6 +174,7 @@ export const CallsPage = () => {
   const dayParam = params.get('day') ?? '';
   const directionParam = params.get('direction') ?? '';
   const statusParam = params.get('status') ?? '';
+  const attentionParam = params.get('attention') ?? '';
 
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -178,6 +185,7 @@ export const CallsPage = () => {
   const [status, setStatus] = useState(
     (CALL_STATUSES as readonly string[]).includes(statusParam) ? statusParam : '',
   );
+  const [attention, setAttention] = useState(attentionParam === 'flagged' ? 'flagged' : '');
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [selected, setSelected] = useState<CallView | undefined>(undefined);
   const [playRecording, setPlayRecording] = useState(false);
@@ -223,13 +231,15 @@ export const CallsPage = () => {
       ...(day === '' ? {} : { from: day, to: day }),
       ...(direction === '' ? {} : { direction: direction as CallView['direction'] }),
       ...(status === '' ? {} : { status: [status as CallView['status']] }),
+      ...(attention === '' ? {} : { needsAttention: true }),
       ...(cursors.at(-1) === undefined ? {} : { cursor: cursors.at(-1) }),
       limit: 25,
     },
     { skip: clinicLoading },
   );
 
-  const filtered = debounced !== '' || day !== '' || direction !== '' || status !== '';
+  const filtered =
+    debounced !== '' || day !== '' || direction !== '' || status !== '' || attention !== '';
 
   return (
     <>
@@ -286,6 +296,15 @@ export const CallsPage = () => {
               setCursors([undefined]);
             }}
             options={STATUS_OPTIONS}
+          />
+          <PillSelect
+            label="Needs attention"
+            value={attention}
+            onChange={(value) => {
+              setAttention(value);
+              setCursors([undefined]);
+            }}
+            options={ATTENTION_OPTIONS}
           />
           {day !== '' && (
             <Button
@@ -430,7 +449,13 @@ export const CallsPage = () => {
                      * One badge, the thing to act on: how the call ended when it did not end
                      * normally, otherwise what came of it.
                      */}
-                    {missed ? (
+                    {/*
+                     * A call the AI receptionist could not handle comes first (D-037): it is the
+                     * one reception has to act on.
+                     */}
+                    {call.needsAttention ? (
+                      <Badge kind="danger">Needs attention</Badge>
+                    ) : missed ? (
                       <Badge kind={statusBadge(call.status)}>{statusLabel(call.status)}</Badge>
                     ) : (
                       <Badge kind={outcomeBadge(call.outcome)}>{outcomeLabel(call.outcome)}</Badge>

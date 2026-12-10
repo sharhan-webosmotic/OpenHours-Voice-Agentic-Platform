@@ -35,6 +35,9 @@ export type CallRow = {
   /** PHI: the provider's summary and the name the caller gave (2026-11-30). */
   readonly summary: string | null;
   readonly callerName: string | null;
+  /** The agent flagged it (D-037), and why. The reason is PHI. */
+  readonly needsAttention: boolean;
+  readonly attentionReason: string | null;
   readonly createdAt: Date;
 };
 
@@ -55,6 +58,8 @@ const CALL_SELECT = {
   appointmentId: true,
   summary: true,
   callerName: true,
+  needsAttention: true,
+  attentionReason: true,
   createdAt: true,
   patient: { select: { id: true, fullName: true } },
 } as const;
@@ -73,6 +78,9 @@ export type UpsertCallInput = {
   /** The provider's output variables (2026-11-30). PHI. Absent from the catch-up job's rows. */
   readonly summary?: string | null;
   readonly callerName?: string | null;
+  /** The agent flagged the call (D-037). A later delivery may set it, never clear it. */
+  readonly needsAttention?: boolean;
+  readonly attentionReason?: string | null;
   /**
    * Set by the catch-up job, which builds the call from Sarvam's own interactions list and so
    * has verified it by construction. The webhook leaves it to the recording job.
@@ -121,6 +129,10 @@ export const upsertFromProvider = async (
         ...(input.callerName === undefined || input.callerName === null
           ? {}
           : { callerName: input.callerName }),
+        ...(input.needsAttention === true ? { needsAttention: true } : {}),
+        ...(input.attentionReason === undefined || input.attentionReason === null
+          ? {}
+          : { attentionReason: input.attentionReason }),
         ...(input.verification === undefined
           ? {}
           : { verification: input.verification, verifiedAt: new Date() }),
@@ -160,6 +172,8 @@ export const upsertFromProvider = async (
         patientId: input.patientId,
         summary: input.summary ?? null,
         callerName: input.callerName ?? null,
+        needsAttention: input.needsAttention ?? false,
+        attentionReason: input.attentionReason ?? null,
         ...(input.verification === undefined
           ? {}
           : { verification: input.verification, verifiedAt: new Date() }),
@@ -261,6 +275,8 @@ export type ListFilters = {
   readonly status?: readonly CallStatus[];
   /** Matched against the CALLER's number, digits only, as the dashboard's search does. */
   readonly search?: string;
+  /** Only the calls the agent flagged (D-037). */
+  readonly needsAttention?: boolean;
   readonly cursor?: string;
   /**
    * Set for a DOCTOR, whose matrix scope on `call_history` is `own`.
@@ -287,6 +303,7 @@ const whereFor = (filters: Omit<ListFilters, 'cursor' | 'take'>) => {
   return {
     organisationId: filters.organisationId,
     ...(filters.direction === undefined ? {} : { direction: filters.direction }),
+    ...(filters.needsAttention === true ? { needsAttention: true } : {}),
     ...(filters.status === undefined || filters.status.length === 0
       ? {}
       : { status: { in: [...filters.status] } }),

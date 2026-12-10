@@ -305,6 +305,26 @@ describe('adding a patient', () => {
     });
   });
 
+  it('sends the area and city the patient gave, and blank ones as not recorded (2026-12-10)', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      'POST /api/v1/patients': { status: 201, body: { patientId: PATIENT_ID } },
+    });
+
+    renderWith(<PatientsPage />, stub);
+
+    await userEvent.click(await screen.findByRole('button', { name: /Add Patient/ }));
+    await userEvent.type(screen.getByLabelText('Full name'), 'Test Patient Two');
+    await userEvent.type(screen.getByLabelText('Phone number'), '98765 43210');
+    await userEvent.type(screen.getByLabelText('Area'), 'Satellite');
+    await userEvent.click(screen.getByRole('button', { name: 'Save patient' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'POST');
+      expect(sent?.body).toMatchObject({ area: 'Satellite', city: null });
+    });
+  });
+
   it('refuses an email that is not one before sending anything', async () => {
     const stub = signedIn();
     renderWith(<PatientsPage />, stub);

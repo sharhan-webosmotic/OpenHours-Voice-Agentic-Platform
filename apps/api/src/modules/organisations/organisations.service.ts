@@ -133,6 +133,19 @@ const duplicateServiceName = (): ConflictError =>
   );
 
 /**
+ * Which uniqueness a service write broke: its name, or the one live service per visit rule
+ * (client requirements, 2026-12-10). The rule is guarded by a partial index written in SQL,
+ * so its violation is recognised by the index name in the target.
+ */
+const serviceConflict = (target: string): ConflictError =>
+  target.includes('visit_rule')
+    ? new ConflictError(
+        'another active service already has this visit rule',
+        'Another active service already has this visit rule. Change or deactivate that one first.',
+      )
+    : duplicateServiceName();
+
+/**
  * The agent number and the clinic's own line must be two different numbers.
  *
  * Patients dial the agent number to reach the AI receptionist, and the clinic line is the
@@ -685,8 +698,9 @@ export const createService = async (
       try {
         id = await repository.createService(db, organisationId, fields);
       } catch (error) {
-        if (repository.uniqueViolationTarget(error) !== undefined) {
-          throw duplicateServiceName();
+        const target = repository.uniqueViolationTarget(error);
+        if (target !== undefined) {
+          throw serviceConflict(target);
         }
         throw error;
       }
@@ -732,13 +746,23 @@ export const normalisedPricing = (input: Partial<ServiceInput>): Partial<Service
   return input;
 };
 
+/**
+ * A gap belongs to a follow-up only, so an update that gives the service any other rule clears
+ * the gap it had. Without this, changing a follow-up into a first visit would trip the
+ * database's check against the stored gap the request did not mention.
+ */
+export const normalisedVisitRule = (input: Partial<ServiceInput>): Partial<ServiceInput> =>
+  input.visitRule !== undefined && input.visitRule !== 'FOLLOW_UP'
+    ? { ...input, followUpWithinMonths: null }
+    : input;
+
 export const updateService = async (
   principal: Principal,
   organisationId: string,
   serviceId: string,
   input: Partial<ServiceInput>,
 ): Promise<void> => {
-  const changes = normalisedPricing(input);
+  const changes = normalisedVisitRule(normalisedPricing(input));
   const { doctorIds, ...fields } = changes;
 
   await writeSection(principal, organisationId, {
@@ -750,8 +774,9 @@ export const updateService = async (
       try {
         updated = await repository.updateService(db, organisationId, serviceId, fields);
       } catch (error) {
-        if (repository.uniqueViolationTarget(error) !== undefined) {
-          throw duplicateServiceName();
+        const target = repository.uniqueViolationTarget(error);
+        if (target !== undefined) {
+          throw serviceConflict(target);
         }
         throw error;
       }

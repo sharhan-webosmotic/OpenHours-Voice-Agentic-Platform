@@ -36,6 +36,20 @@ describe('patientSchema', () => {
     expect(parsed.notes).toBeNull();
   });
 
+  it('keeps an area and a city, trimmed, with blank as not asked (2026-12-10)', () => {
+    const parsed = patientSchema.parse({ ...valid, area: '  Satellite ', city: '' });
+
+    expect(parsed.area).toBe('Satellite');
+    expect(parsed.city).toBeNull();
+    // Absent stays absent, so a caller that predates the fields records neither.
+    expect(patientSchema.parse(valid)).not.toHaveProperty('area');
+  });
+
+  it('refuses an area or a city longer than a place name', () => {
+    expect(patientSchema.safeParse({ ...valid, area: 'x'.repeat(121) }).success).toBe(false);
+    expect(patientSchema.safeParse({ ...valid, city: 'x'.repeat(120) }).success).toBe(true);
+  });
+
   it('refuses a missing name and an unusable number', () => {
     expect(patientSchema.safeParse({ ...valid, fullName: '   ' }).success).toBe(false);
     expect(patientSchema.safeParse({ ...valid, phone: '12345' }).success).toBe(false);

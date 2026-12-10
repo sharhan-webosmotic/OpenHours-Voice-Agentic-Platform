@@ -757,6 +757,43 @@ describe('moving and cancelling', () => {
     expect(envelope.data).toMatchObject({ found: true, upcoming: [] });
   });
 
+  it('says the clinic policy and the last day when a confirmed booking is moved too far (D-036)', async () => {
+    const phone = '+919812300733';
+    const appointmentId = await bookFor(phone);
+    // Reception confirms it.
+    const row = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status: 'CONFIRMED' },
+        select: { startAt: true },
+      }),
+    );
+    const day = clinicDayOf(row.startAt, 'Asia/Kolkata');
+    const plusDays = (days: number): string =>
+      new Date(Date.parse(`${day}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const lastDay = new Intl.DateTimeFormat('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'UTC',
+    }).format(new Date(`${plusDays(7)}T00:00:00.000Z`));
+
+    const envelope = envelopeOf(
+      await tool('reschedule', secret).send({
+        callerNumber: phone,
+        appointmentId,
+        date: plusDays(10),
+        time: '11:00',
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toBe(
+      `The appointment has not been moved yet. As per the clinic policy, I can move this appointment only to a later time, up to ${lastDay}. I will not be able to move it after that date. If you like, I can move it to another day up to ${lastDay}.`,
+    );
+    expect(envelope.message).not.toMatch(/refund/i);
+  });
+
   it('does not move an appointment to a time the clinic cannot take, and offers what it can', async () => {
     const phone = '+919812300766';
     const appointmentId = await bookFor(phone);
@@ -1280,6 +1317,118 @@ describe('a clinic that lists several services', () => {
   });
 });
 
+describe('a service kept off the lists and booked by callback (D-038)', () => {
+  // Panchakarma at the pilot: confirmed only when the caller names it, never given times.
+  let hiddenClinic: OrganisationGraph;
+  let hiddenSecret: string;
+
+  beforeAll(async () => {
+    await asPlatform(ownerClient(), async (tx) => {
+      hiddenClinic = await createOrganisationGraph(tx, 'VoiceHidden');
+      await markHoursCollected(tx, hiddenClinic.organisationId);
+
+      const serviceId = uuidV7();
+      await tx.service.create({
+        data: {
+          id: serviceId,
+          organisationId: hiddenClinic.organisationId,
+          name: 'Panchakarma',
+          durationMinutes: 60,
+          priceMinor: 500000,
+          offeredToCallers: false,
+          bookedByCallback: true,
+        },
+      });
+      await tx.doctorService.create({
+        data: {
+          id: uuidV7(),
+          organisationId: hiddenClinic.organisationId,
+          doctorId: hiddenClinic.ids['doctors'] ?? '',
+          serviceId,
+        },
+      });
+
+      hiddenSecret = await mintToolSecret(tx, hiddenClinic.organisationId);
+    });
+  }, 60_000);
+
+  it('is in no list of services, fees or general answer', async () => {
+    for (const topic of ['services', 'fees', undefined]) {
+      const envelope = envelopeOf(
+        await tool('clinic-info', hiddenSecret).send(topic === undefined ? {} : { topic }),
+      );
+
+      expect(envelope.ok).toBe(true);
+      expect(envelope.message).not.toContain('Panchakarma');
+      expect(envelope.message).not.toContain('5,000');
+      expect(JSON.stringify(envelope.data)).not.toContain('Panchakarma');
+    }
+  });
+
+  it('is never named in a question about which service, and is not the default', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', hiddenSecret).send({ date: nextBookableLocal().date }),
+    );
+
+    // The only listed service is the default, as for a clinic with one service.
+    expect(envelope.ok).toBe(true);
+    expect(envelope.message).not.toContain('Panchakarma');
+    expect((envelope.data?.['slots'] as readonly unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it('is not found by part of a word, so a vague question does not reveal it', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', hiddenSecret).send({
+        date: 'tomorrow',
+        serviceName: 'karma',
+      }),
+    );
+
+    expect(envelope.ok).toBe(false);
+    expect(envelope.message).toMatch(
+      /^I could not find that treatment\. Which is the visit for: Consultation\?/,
+    );
+    expect(envelope.message).not.toContain('Panchakarma');
+  });
+
+  it('offers no times when the caller names it, and says the reception will call', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', hiddenSecret).send({
+        date: 'tomorrow',
+        serviceName: 'pancha karma treatment',
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: true });
+    expect(envelope.message).toBe(
+      'Panchakarma is arranged by the reception. They will call you back with the times available. Do not offer any times for it.',
+    );
+    expect(envelope.data).toMatchObject({ slots: [], reason: 'BOOKED_BY_CALLBACK' });
+  });
+
+  it('books nothing and creates no record when a booking is attempted', async () => {
+    const when = nextBookableLocal();
+    const line = '+919812300471';
+    const envelope = envelopeOf(
+      await tool('book', hiddenSecret).send({
+        callerNumber: line,
+        fullName: 'Test Hidden Caller',
+        serviceName: 'Panchakarma',
+        date: when.date,
+        time: when.time,
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toContain('Panchakarma is arranged by the reception.');
+
+    const created = await asPlatform(ownerClient(), (tx) =>
+      tx.patient.count({ where: { organisationId: hiddenClinic.organisationId, phone: line } }),
+    );
+    expect(created).toBe(0);
+  });
+});
+
 describe('the caller is identified by their own line', () => {
   it('reads a key typed with a stray space, as Sarvam sent " callerNumber" (2026-11-25)', async () => {
     const line = '+919812300888';
@@ -1770,5 +1919,237 @@ describe('what the agent is told about a returning caller (D-025, second amendme
     expect(JSON.stringify(logged)).not.toContain('9812300895');
     expect(JSON.stringify(logged)).not.toContain('Gopal');
     info.mockRestore();
+  });
+});
+
+describe('a consultation the server chooses (client requirements, 2026-12-10)', () => {
+  let consulting: OrganisationGraph;
+  let consultingSecret: string;
+  const service: Record<string, string> = {};
+  /** A patient whose last completed visit was about six months ago. */
+  const returningPhone = '+919812355501';
+
+  beforeAll(async () => {
+    await asPlatform(ownerClient(), async (tx) => {
+      consulting = await createOrganisationGraph(tx, 'VoiceConsult');
+      await markHoursCollected(tx, consulting.organisationId);
+      consultingSecret = await mintToolSecret(tx, consulting.organisationId);
+
+      const organisationId = consulting.organisationId;
+      const doctorId = consulting.ids['doctors'] ?? '';
+      const firstVisit = consulting.ids['services'] ?? '';
+
+      // The fixture's own service becomes the first visit, so the doctor offers only these.
+      await tx.service.update({
+        where: { id: firstVisit },
+        data: {
+          name: 'First visit',
+          visitRule: 'FIRST_VISIT',
+          priceMinor: 600_000,
+          advanceMinor: 60_000,
+        },
+      });
+      service['FIRST_VISIT'] = firstVisit;
+
+      const added = [
+        {
+          key: 'FIRST_VISIT_ANGIOGRAPHY',
+          name: 'First visit, angiography',
+          visitRule: 'FIRST_VISIT_ANGIOGRAPHY',
+          priceMinor: 700_000,
+          advanceMinor: 60_000,
+          followUpWithinMonths: null,
+        },
+        {
+          key: 'FOLLOW_UP_18',
+          name: 'Follow-up, 18 months',
+          visitRule: 'FOLLOW_UP',
+          priceMinor: 370_000,
+          advanceMinor: null,
+          followUpWithinMonths: 18,
+        },
+        {
+          key: 'FOLLOW_UP_LATER',
+          name: 'Follow-up, later',
+          visitRule: 'FOLLOW_UP',
+          priceMinor: 600_000,
+          advanceMinor: null,
+          followUpWithinMonths: null,
+        },
+        {
+          key: 'FOLLOW_UP_ANGIOGRAPHY',
+          name: 'Follow-up, angiography',
+          visitRule: 'FOLLOW_UP_ANGIOGRAPHY',
+          priceMinor: 700_000,
+          advanceMinor: null,
+          followUpWithinMonths: null,
+        },
+        {
+          key: 'ECG',
+          name: 'ECG',
+          visitRule: null,
+          priceMinor: 50_000,
+          advanceMinor: null,
+          followUpWithinMonths: null,
+        },
+      ] as const;
+
+      for (const row of added) {
+        const id = uuidV7();
+        await tx.service.create({
+          data: {
+            id,
+            organisationId,
+            name: row.name,
+            durationMinutes: 30,
+            visitRule: row.visitRule,
+            priceMinor: row.priceMinor,
+            advanceMinor: row.advanceMinor,
+            followUpWithinMonths: row.followUpWithinMonths,
+          },
+        });
+        await tx.doctorService.create({
+          data: { id: uuidV7(), organisationId, doctorId, serviceId: id },
+        });
+        service[row.key] = id;
+      }
+
+      const returning = uuidV7();
+      await tx.patient.create({
+        data: {
+          id: returning,
+          organisationId,
+          fullName: 'Returning Caller',
+          phone: returningPhone,
+        },
+      });
+      const visited = new Date(Date.now() - 180 * 24 * 60 * 60_000);
+      await tx.appointment.create({
+        data: {
+          id: uuidV7(),
+          organisationId,
+          patientId: returning,
+          doctorId,
+          serviceId: firstVisit,
+          startAt: visited,
+          endAt: new Date(visited.getTime() + 30 * 60_000),
+          status: 'COMPLETED',
+          source: 'DASHBOARD',
+        },
+      });
+    });
+  }, 120_000);
+
+  const info = async (body: Record<string, unknown>): Promise<string> =>
+    envelopeOf(await tool('clinic-info', consultingSecret).send(body)).message;
+
+  const bookedRow = async (appointmentId: unknown) =>
+    asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findFirst({
+        where: { id: String(appointmentId) },
+        select: {
+          serviceId: true,
+          bloodReport: true,
+          angiography: true,
+          otherReports: true,
+          patient: { select: { area: true, city: true } },
+        },
+      }),
+    );
+
+  it('offers the consultations as one choice, never their tiers or prices', async () => {
+    const services = await info({ topic: 'services' });
+
+    expect(services).toContain('Consultation, for a first visit or a follow-up');
+    expect(services).toContain('ECG');
+    expect(services).not.toContain('18 months');
+
+    const fees = await info({ topic: 'fees' });
+    expect(fees).toContain('ECG, ₹500');
+    expect(fees).toContain('depends on whether this is a first visit or a follow-up');
+    expect(fees).not.toContain('₹6,000');
+    expect(fees).not.toContain('₹3,700');
+  });
+
+  it('quotes a new caller the first visit, both ways, with its advance', async () => {
+    expect(await info({ topic: 'visit_fee', callerNumber: '+919812355599' })).toContain(
+      'The consultation fee is ₹6,000, or ₹7,000 with an angiography. An advance of ₹600 is paid to confirm the booking.',
+    );
+  });
+
+  it('quotes a returning patient the follow-up their gap allows', async () => {
+    const said = await info({
+      topic: 'visit_fee',
+      callerNumber: returningPhone,
+      angiography: 'no',
+    });
+
+    expect(said).toContain('The consultation fee is ₹3,700.');
+    // A follow-up has no advance, and the stored name is never said.
+    expect(said).not.toContain('advance');
+    expect(said).not.toContain('Returning Caller');
+  });
+
+  it('leaves the fee to reception for a patient with no completed visit', async () => {
+    // The fixture's patient has only a booking that has not happened: no completed visit.
+    expect(await info({ topic: 'visit_fee', callerNumber: consulting.patientPhone })).toContain(
+      'The reception will confirm the fee for this visit when they call.',
+    );
+  });
+
+  it('books a new caller’s first visit with an angiography, and keeps their answers', async () => {
+    const booked = envelopeOf(
+      await tool('book', consultingSecret).send({
+        callerNumber: '+919812355502',
+        fullName: 'Consult New Caller',
+        consultation: true,
+        angiography: 'yes',
+        bloodReport: 'no',
+        otherReports: 'Echo report',
+        area: 'Satellite',
+        city: 'Ahmedabad',
+        ...bookableLocal(0),
+      }),
+    );
+    expect(booked.ok).toBe(true);
+
+    expect(await bookedRow(booked.data?.['appointmentId'])).toEqual({
+      serviceId: service['FIRST_VISIT_ANGIOGRAPHY'],
+      bloodReport: false,
+      angiography: true,
+      otherReports: 'Echo report',
+      patient: { area: 'Satellite', city: 'Ahmedabad' },
+    });
+  });
+
+  it('books a returning patient the follow-up for their gap, and stores no answer not asked', async () => {
+    const booked = envelopeOf(
+      await tool('book', consultingSecret).send({
+        callerNumber: returningPhone,
+        serviceName: 'follow up',
+        ...bookableLocal(1),
+      }),
+    );
+    expect(booked.ok).toBe(true);
+
+    expect(await bookedRow(booked.data?.['appointmentId'])).toMatchObject({
+      serviceId: service['FOLLOW_UP_18'],
+      bloodReport: null,
+      angiography: null,
+      otherReports: null,
+    });
+  });
+
+  it('checks a consultation’s times without asking which tier', async () => {
+    const offered = envelopeOf(
+      await tool('check-availability', consultingSecret).send({
+        consultation: true,
+        callerNumber: returningPhone,
+        date: bookableLocal(2).date,
+      }),
+    );
+
+    expect(offered.ok).toBe(true);
+    expect(offered.message).not.toContain('Which is the visit for');
   });
 });

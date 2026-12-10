@@ -8,14 +8,14 @@ dashboard feature, first half. Binding choices: D-004, D-006, D-012, D-021, D-02
 All are `POST`, all under `/voice/tools`, all authenticated by the per-clinic tool secret as
 `Authorization: Bearer <secret>`, and all answer `{ ok, message, data }`.
 
-| Endpoint             | Takes                                                                               | Answers                                                  | PHI          |
-| -------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------ |
-| `clinic-info`        | `topic` (`hours`, `address`, `services`, `fees`, `general`)                         | name, address, hours, services, the clinic's own answers | no           |
-| `lookup-patient`     | `callerNumber`, optional `fullName`                                                 | whether the caller's own line has a record               | yes, audited |
-| `check-availability` | `date`, and the doctor and service by id or by name                                 | bookable times, or why there are none                    | no           |
-| `book`               | `callerNumber`, optional `phone` and `fullName`, `date`, `time`, doctor and service | the appointment                                          | yes, audited |
-| `reschedule`         | `callerNumber`, optional `appointmentId` and `fullName`, `date`, `time`             | the moved appointment                                    | yes, audited |
-| `cancel`             | `callerNumber`, optional `appointmentId`, `fullName` and `reason`                   | confirmation                                             | yes, audited |
+| Endpoint             | Takes                                                                                                                                                                               | Answers                                                                                  | PHI                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------- |
+| `clinic-info`        | `topic` (`hours`, `address`, `services`, `fees`, `visit_fee`, `general`); for `visit_fee` also `callerNumber`, `fullName`, `newPatient`, `angiography`                              | name, address, hours, services, the clinic's own answers, this caller's consultation fee | `visit_fee` only, audited  |
+| `lookup-patient`     | `callerNumber`, optional `fullName`                                                                                                                                                 | whether the caller's own line has a record                                               | yes, audited               |
+| `check-availability` | `date`, the doctor and service by id or by name, or `consultation`; for a consultation also `callerNumber`, `fullName`, `newPatient`, `angiography`                                 | bookable times, or why there are none                                                    | consultation only, audited |
+| `book`               | `callerNumber`, optional `phone` and `fullName`, `date`, `time`, doctor and service or `consultation`, and the answers `angiography`, `bloodReport`, `otherReports`, `area`, `city` | the appointment                                                                          | yes, audited               |
+| `reschedule`         | `callerNumber`, optional `appointmentId` and `fullName`, `date`, `time`                                                                                                             | the moved appointment                                                                    | yes, audited               |
+| `cancel`             | `callerNumber`, optional `appointmentId`, `fullName` and `reason`                                                                                                                   | confirmation                                                                             | yes, audited               |
 
 `message` is a whole short sentence, because it is spoken. It carries only what the caller said
 in this call: no stored name and no stored detail. `data` carries no stored detail either, with
@@ -39,6 +39,46 @@ for the one record on the caller's own line that matched:
 
 Each lookup logs one line, `voice tool looked up the caller`, with the outcome, `hasName`,
 `contextLength` and `ms`, and never the number or the name.
+
+## Which consultation, and its fee (client requirements, 2026-12-10)
+
+A clinic marks its consultation services on the Services page with a visit rule: first visit,
+first visit with an angiography, follow-up within so many months of the last completed visit,
+and follow-up with an angiography. The agent offers them as one choice, "Consultation", and
+sends `consultation: "yes"` (or names one, "follow up"). The server picks the service:
+
+- a caller not in the records is a first visit, with or without an angiography
+- anybody in the records is a follow-up, imported patients included. The gap runs from the last
+  COMPLETED visit, in calendar months, and the shortest follow-up that covers it is booked. An
+  angiography books the angiography follow-up whatever the gap
+- a patient with no completed visit is booked the open-ended follow-up, and their fee is left
+  for reception to confirm, since the record cannot say which applies
+- a case the clinic has not set up falls back to the nearest consultation, with the fee left
+  for reception rather than quoted from the wrong service
+
+`clinic-info` with `topic: "visit_fee"` says this caller's fee, worked out the same way, with
+the advance when the service has one and, for a first visit, that tests are charged separately.
+When the angiography question has not been asked, both fees are said. No price is ever in the
+agent's prompt: a price changed on the Services page is the price the next caller hears.
+
+A `serviceId` always names its exact service, so a reschedule's refused slot offers times for
+the service already booked rather than choosing again. The logic is in
+`apps/api/src/voice/consultation.ts`, unit tested in `consultation.test.ts`.
+
+## A service the agent keeps quiet about, or books by callback (D-038)
+
+Two settings on each service, on the Services page:
+
+- **Mention to callers**, on by default. Off keeps the service out of every list the agent
+  reads out (`clinic-info` services, fees and general, the questions that name the choices, the
+  one-service default, and the rendered prompt). It is still found when the caller says its
+  whole name, spaces ignored, so "pancha karma treatment" finds "Panchakarma" and "karma" does
+  not. An id finds it as it finds any service
+- **Booked by callback**, off by default. On means `check-availability` answers with no times,
+  `reason: "BOOKED_BY_CALLBACK"` and "the reception will call you back", before the doctor or the
+  day is looked at, and `book` refuses it before any patient record is made
+
+Consultations ignore both: they are already offered as one "Consultation" entry.
 
 ## Who the caller is
 

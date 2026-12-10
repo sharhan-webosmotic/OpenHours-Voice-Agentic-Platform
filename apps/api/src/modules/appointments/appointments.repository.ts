@@ -30,8 +30,14 @@ export type AppointmentRow = {
   readonly rescheduledFromId: string | null;
   /** PHI. See the column's note in the schema. */
   readonly notes: string | null;
+  /** PHI: what the patient was asked when booking (2026-12-10). Null is not asked. */
+  readonly bloodReport: boolean | null;
+  readonly otherReports: string | null;
+  readonly angiography: boolean | null;
   /** The listed price when booked, which the visit charges for the booked service (D-031). */
   readonly priceMinor: number | null;
+  /** The start it had when confirmed, which bounds a confirmed move (D-036). Null until then. */
+  readonly confirmedStartAt: Date | null;
   /** How the visit was paid for (D-031). Null until it is billed. */
   readonly paymentMode: PaymentMode | null;
   readonly createdAt: Date;
@@ -50,7 +56,11 @@ const APPOINTMENT_SELECT = {
   cancellationReason: true,
   rescheduledFromId: true,
   notes: true,
+  bloodReport: true,
+  otherReports: true,
+  angiography: true,
   priceMinor: true,
+  confirmedStartAt: true,
   paymentMode: true,
   createdAt: true,
 } as const;
@@ -285,8 +295,13 @@ export type CreateInput = {
   readonly idempotencyKey?: string;
   readonly rescheduledFromId?: string;
   readonly notes?: string | null;
+  readonly bloodReport?: boolean | null;
+  readonly otherReports?: string | null;
+  readonly angiography?: boolean | null;
   /** Required, so no path can book without deciding what price the booking was made at. */
   readonly priceMinor: number | null;
+  /** Set when the row is created confirmed, or carried from the row a reschedule replaces. */
+  readonly confirmedStartAt?: Date | null;
 };
 
 export const create = async (
@@ -310,7 +325,11 @@ export const create = async (
         ? {}
         : { rescheduledFromId: input.rescheduledFromId }),
       ...(input.notes === undefined ? {} : { notes: input.notes }),
+      ...(input.bloodReport === undefined ? {} : { bloodReport: input.bloodReport }),
+      ...(input.otherReports === undefined ? {} : { otherReports: input.otherReports }),
+      ...(input.angiography === undefined ? {} : { angiography: input.angiography }),
       priceMinor: input.priceMinor,
+      ...(input.confirmedStartAt === undefined ? {} : { confirmedStartAt: input.confirmedStartAt }),
     },
     select: { id: true },
   });
@@ -367,6 +386,8 @@ export const changeStatus = async (
   from: AppointmentStatus,
   to: AppointmentStatus,
   cancellation?: { readonly cancelledAt: Date; readonly reason: string | null },
+  /** Recorded when the change confirms the appointment (D-036). */
+  confirmedStartAt?: Date,
 ): Promise<number> =>
   (
     await db.appointment.updateMany({
@@ -376,6 +397,7 @@ export const changeStatus = async (
         ...(cancellation === undefined
           ? {}
           : { cancelledAt: cancellation.cancelledAt, cancellationReason: cancellation.reason }),
+        ...(confirmedStartAt === undefined ? {} : { confirmedStartAt }),
       },
     })
   ).count;

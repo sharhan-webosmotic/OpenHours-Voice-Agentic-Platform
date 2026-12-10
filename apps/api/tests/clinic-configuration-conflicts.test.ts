@@ -150,6 +150,119 @@ describe('duplicate names', () => {
   });
 });
 
+describe('one live service per visit rule (client requirements, 2026-12-10)', () => {
+  const consultation = { durationMinutes: 30, priceMinor: 600_000, active: true };
+  const visitRuleClash =
+    'Another active service already has this visit rule. Change or deactivate that one first.';
+
+  const rules = async (organisationId: string) =>
+    jsonBody<{
+      services: readonly {
+        name: string;
+        visitRule: string | null;
+        followUpWithinMonths: number | null;
+        advanceMinor: number | null;
+      }[];
+    }>(await send('get', `/${organisationId}`)).services.map(
+      // Only what the rule is about: a service carries many more fields than these.
+      ({ name, visitRule, followUpWithinMonths, advanceMinor }) => ({
+        name,
+        visitRule,
+        followUpWithinMonths,
+        advanceMinor,
+      }),
+    );
+
+  it('refuses a second active first visit with a 409 that names the rule', async () => {
+    const organisationId = await createClinic(`Rule Clash ${uniqueSuffix()}`);
+    const first = await send('post', `/${organisationId}/services`, {
+      ...consultation,
+      name: 'First visit',
+      visitRule: 'FIRST_VISIT',
+      advanceMinor: 60_000,
+    });
+    expect(first.status).toBe(201);
+
+    const second = await send('post', `/${organisationId}/services`, {
+      ...consultation,
+      name: 'New patient visit',
+      visitRule: 'FIRST_VISIT',
+    });
+
+    expect(second.status).toBe(409);
+    expect(problemBody(second).detail).toBe(visitRuleClash);
+    expect(await rules(organisationId)).toEqual([
+      {
+        name: 'First visit',
+        visitRule: 'FIRST_VISIT',
+        followUpWithinMonths: null,
+        advanceMinor: 60_000,
+      },
+    ]);
+  });
+
+  it('allows follow-ups with different gaps, and refuses two with the same gap', async () => {
+    const organisationId = await createClinic(`Follow-up Tiers ${uniqueSuffix()}`);
+    const tier = (name: string, followUpWithinMonths: number | null) =>
+      send('post', `/${organisationId}/services`, {
+        ...consultation,
+        name,
+        visitRule: 'FOLLOW_UP',
+        followUpWithinMonths,
+      });
+
+    expect((await tier('Follow-up within 1.5 years', 18)).status).toBe(201);
+    expect((await tier('Follow-up within 4 years', 48)).status).toBe(201);
+    expect((await tier('Follow-up after 4 years', null)).status).toBe(201);
+
+    const clash = await tier('Another 1.5 year follow-up', 18);
+    expect(clash.status).toBe(409);
+    expect(problemBody(clash).detail).toBe(visitRuleClash);
+  });
+
+  it('lets an inactive service repeat a rule, so a price can be changed by replacing it', async () => {
+    const organisationId = await createClinic(`Rule Replace ${uniqueSuffix()}`);
+    expect(
+      (
+        await send('post', `/${organisationId}/services`, {
+          ...consultation,
+          name: 'Old first visit',
+          active: false,
+          visitRule: 'FIRST_VISIT',
+        })
+      ).status,
+    ).toBe(201);
+
+    const current = await send('post', `/${organisationId}/services`, {
+      ...consultation,
+      name: 'First visit',
+      visitRule: 'FIRST_VISIT',
+    });
+
+    expect(current.status).toBe(201);
+  });
+
+  it('clears the gap when a follow-up is changed into another rule', async () => {
+    const organisationId = await createClinic(`Rule Change ${uniqueSuffix()}`);
+    const created = await send('post', `/${organisationId}/services`, {
+      ...consultation,
+      name: 'Follow-up',
+      visitRule: 'FOLLOW_UP',
+      followUpWithinMonths: 18,
+    });
+    const { serviceId } = jsonBody<{ serviceId: string }>(created);
+
+    const changed = await send('patch', `/${organisationId}/services/${serviceId}`, {
+      visitRule: 'FIRST_VISIT',
+    });
+
+    expect(changed.status).toBe(204);
+    expect(await rules(organisationId)).toEqual([
+      expect.objectContaining({ visitRule: 'FIRST_VISIT', followUpWithinMonths: null }),
+    ]);
+  });
+});
+
 describe("the agent number and the clinic's own line", () => {
   it('refuses an agent number equal to the clinic line, and keeps the clinic line', async () => {
     const clinicPhone = uniquePhone();

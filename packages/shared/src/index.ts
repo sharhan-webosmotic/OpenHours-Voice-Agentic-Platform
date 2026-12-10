@@ -68,6 +68,7 @@ export {
 } from './ai-hours.js';
 
 export {
+  PATIENT_PLACE_MAX,
   PATIENT_SEXES,
   PATIENT_SORTS,
   patientSchema,
@@ -138,14 +139,21 @@ export {
   cancelAppointmentSchema,
   changeAppointmentStatusSchema,
   APPOINTMENT_NOTES_MAX,
+  OTHER_REPORTS_MAX,
+  bookingAnswersSchema,
   createAppointmentSchema,
   holdsSlot,
+  CONFIRMED_MOVE_DAYS,
+  confirmedMoveWindow,
+  withinConfirmedMoveWindow,
+  type ConfirmedMoveWindow,
   rescheduleAppointmentSchema,
   type AgendaQuery,
   type AgendaRange,
   type AppointmentSource,
   type AppointmentStatus,
   type AvailabilityQuery,
+  type BookingAnswers,
   type CancelAppointmentInput,
   type ChangeAppointmentStatusInput,
   type CreateAppointmentInput,
@@ -174,6 +182,7 @@ export {
   ORGANISATION_STATUSES,
   RECORDING_CONSENT_MODES,
   SUGGESTED_AGENT_LANGUAGES,
+  VISIT_RULES,
   WEEKDAYS,
   agentProfileSchema,
   bookingPolicySchema,
@@ -217,6 +226,7 @@ export {
   type UpdateClinicProfileInput,
   type UpdateDoctorInput,
   type UpdateOrganisationInput,
+  type VisitRule,
   type Weekday,
 } from './clinic.js';
 

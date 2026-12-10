@@ -119,6 +119,9 @@ export type PatientAppointment = {
 
 export type PatientDetail = PatientSummary & {
   readonly notes: string | null;
+  /** Where the patient lives: an area and a city, never a full address (2026-12-10). */
+  readonly area: string | null;
+  readonly city: string | null;
   readonly updatedAt: string;
   readonly appointments: readonly PatientAppointment[];
 };
@@ -154,6 +157,14 @@ export type AppointmentView = {
   readonly rescheduledFromId: string | null;
   /** PHI: the receptionist's note. Null for a platform role's masked read. */
   readonly notes: string | null;
+  /**
+   * PHI: what the patient was asked when booking (2026-12-10): whether they will bring a blood
+   * report, the names of their other reports, whether they have had an angiography. Null is
+   * not asked, and all three are null for a platform role's masked read.
+   */
+  readonly bloodReport: boolean | null;
+  readonly otherReports: string | null;
+  readonly angiography: boolean | null;
   /** The prescription the visit was closed with (D-024). Null until then, and when masked. */
   readonly prescription: {
     readonly id: string;
@@ -179,6 +190,8 @@ export type AppointmentView = {
   readonly billing: AppointmentBilling | null;
   /** The service's price when booked, which the visit charges for it (D-031). */
   readonly bookedPriceMinor: number | null;
+  /** ISO UTC. The start it had when confirmed, which bounds a confirmed move (D-036). */
+  readonly confirmedStartAt: string | null;
 };
 
 export type AppointmentBilling = {
@@ -528,6 +541,12 @@ export type CallView = {
    * caller's (2026-12-01). Null for a platform role.
    */
   readonly knownCaller: boolean | null;
+  /**
+   * The AI receptionist flagged the call as one it could not handle (D-037), and why, in its
+   * words. The reason is null for a platform role.
+   */
+  readonly needsAttention: boolean;
+  readonly attentionReason: string | null;
   readonly createdAt: string;
 };
 
@@ -653,6 +672,8 @@ export type CallListQuery = {
   readonly status?: readonly CallStatus[] | undefined;
   /** Matched against the CALLER's number. The clinic's own number matches nothing. */
   readonly q?: string | undefined;
+  /** Only the calls the AI receptionist flagged (D-037). */
+  readonly needsAttention?: boolean | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 };

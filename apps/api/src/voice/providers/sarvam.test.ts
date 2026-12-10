@@ -161,6 +161,8 @@ describe('the agent output variables (2026-11-30)', () => {
     expect(event.outputs).toEqual({
       summary: 'Caller asked to book a follow-up for Monday.',
       callerName: 'Test Caller',
+      needsAttention: false,
+      attentionReason: null,
     });
   });
 
@@ -171,7 +173,10 @@ describe('the agent output variables (2026-11-30)', () => {
       final_agent_variables: { call_summary: 'Asked about timings.', caller_name: 'Test Other' },
     });
 
-    expect(event.outputs).toEqual({ summary: 'Asked about timings.', callerName: 'Test Other' });
+    expect(event.outputs).toMatchObject({
+      summary: 'Asked about timings.',
+      callerName: 'Test Other',
+    });
   });
 
   it('treats a missing, empty or non-text value as absent, and bounds a long one', () => {
@@ -186,7 +191,50 @@ describe('the agent output variables (2026-11-30)', () => {
     expect(sarvamProvider.parseWebhook(inboundCallFinished).outputs).toEqual({
       summary: null,
       callerName: null,
+      needsAttention: false,
+      attentionReason: null,
     });
+  });
+});
+
+describe('a call the agent flagged as needing attention (D-037)', () => {
+  it('reads a yes, in either spelling or as a boolean, with the reason', () => {
+    for (const flag of ['yes', ' True ', true]) {
+      const event = sarvamProvider.parseWebhook({
+        ...inboundCallFinished,
+        output_agent_variables: {
+          needs_attention: flag,
+          attention_reason: '  Asked about   Panchakarma availability. ',
+        },
+      });
+
+      expect(event.outputs).toMatchObject({
+        needsAttention: true,
+        attentionReason: 'Asked about Panchakarma availability.',
+      });
+    }
+  });
+
+  it('reads anything else as no, so an unclear value never flags a call', () => {
+    for (const flag of ['no', 'false', 'maybe', '', 1, null]) {
+      const event = sarvamProvider.parseWebhook({
+        ...inboundCallFinished,
+        output_agent_variables: { needs_attention: flag },
+      });
+
+      expect(event.outputs.needsAttention).toBe(false);
+    }
+  });
+
+  it('bounds the reason, and reads it from final_agent_variables too', () => {
+    const event = sarvamProvider.parseWebhook({
+      ...inboundCallFinished,
+      output_agent_variables: null,
+      final_agent_variables: { needs_attention: 'yes', attention_reason: 'x'.repeat(900) },
+    });
+
+    expect(event.outputs.needsAttention).toBe(true);
+    expect(event.outputs.attentionReason).toHaveLength(300);
   });
 });
 

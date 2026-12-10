@@ -184,9 +184,9 @@ describe('the call drawer', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Play recording' }));
 
-    expect(
-      await toasts().findByText('This recording is no longer available.'),
-    ).toHaveTextContent(/^Error:/);
+    expect(await toasts().findByText('This recording is no longer available.')).toHaveTextContent(
+      /^Error:/,
+    );
   });
 
   it('plays a recording only when asked, and says the play is logged', async () => {
@@ -605,5 +605,61 @@ describe('the call table row (2026-12-01)', () => {
     );
     await screen.findByText('Test Patient One');
     expect(screen.queryByRole('button', { name: /Play the call/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('a call the AI receptionist flagged (D-037)', () => {
+  const flagged = {
+    ...call,
+    needsAttention: true,
+    attentionReason: 'Wants Panchakarma timings.',
+  };
+  const flaggedRoutes = {
+    ...baseRoutes,
+    'GET /api/v1/calls': { body: { items: [flagged], nextCursor: null, total: 1 } },
+    [`GET /api/v1/calls/${CALL_ID}`]: { body: { ...callDetail, call: flagged } },
+  };
+
+  it('marks the row as needing attention, ahead of how the call ended', async () => {
+    renderWith(<CallsPage />, signedIn(flaggedRoutes));
+
+    const row = await screen.findByRole('row', { name: /Test Patient One/ });
+    expect(within(row).getByText('Needs attention')).toBeInTheDocument();
+  });
+
+  it('shows the agent’s reason in the drawer, and says the agent gave it', async () => {
+    renderWith(<CallsPage />, signedIn(flaggedRoutes));
+    await openDetails();
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Wants Panchakarma timings\./)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Flagged by the AI receptionist after the call.'),
+    ).toBeInTheDocument();
+  });
+
+  it('asks the server for only the flagged calls when that filter is chosen', async () => {
+    const stub = signedIn();
+    renderWith(<CallsPage />, stub);
+    await screen.findByRole('row', { name: /Test Patient One/ });
+
+    await chooseOption(screen.getByLabelText('Needs attention'), 'AI flagged');
+
+    await waitFor(() => {
+      expect(
+        stub.calls.requests.some((request) => request.path.includes('needsAttention=true')),
+      ).toBe(true);
+    });
+  });
+
+  it('opens already filtered from a link, and shows no badge on an unflagged call', async () => {
+    const stub = signedIn();
+    renderWith(<CallsPage />, stub, ['/calls?attention=flagged']);
+
+    const row = await screen.findByRole('row', { name: /Test Patient One/ });
+    expect(within(row).queryByText('Needs attention')).not.toBeInTheDocument();
+    expect(
+      stub.calls.requests.some((request) => request.path.includes('needsAttention=true')),
+    ).toBe(true);
   });
 });

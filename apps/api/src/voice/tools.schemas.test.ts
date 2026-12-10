@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { bookBodySchema, normaliseClinicTime, rescheduleBodySchema } from './tools.schemas.js';
+import {
+  bookBodySchema,
+  checkAvailabilityBodySchema,
+  clinicInfoBodySchema,
+  normaliseClinicTime,
+  rescheduleBodySchema,
+} from './tools.schemas.js';
 
 /**
  * The spellings of a clock time the voice agent may send.
@@ -51,5 +57,50 @@ describe('the booking bodies', () => {
 
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues.map((issue) => issue.message)).toContain('must be a time as HH:MM');
+  });
+});
+
+describe('a consultation and its answers (client requirements, 2026-12-10)', () => {
+  const booking = { date: '2026-12-15', time: '10:00' };
+
+  it('reads a yes and a no as answers, and anything else as not asked', () => {
+    const parsed = bookBodySchema.parse({
+      ...booking,
+      bloodReport: 'No',
+      angiography: true,
+      otherReports: '  Echo report ',
+    });
+
+    expect(parsed.bloodReport).toBe(false);
+    expect(parsed.angiography).toBe(true);
+    expect(parsed.otherReports).toBe('Echo report');
+    expect(bookBodySchema.parse({ ...booking, bloodReport: 'maybe' }).bloodReport).toBeUndefined();
+    expect(bookBodySchema.parse({ ...booking, angiography: null }).angiography).toBeUndefined();
+  });
+
+  it('takes a consultation as the caller asking for one, and nothing else as that', () => {
+    expect(bookBodySchema.parse({ ...booking, consultation: 'yes' }).consultation).toBe(true);
+    expect(bookBodySchema.parse({ ...booking, consultation: '' }).consultation).toBeUndefined();
+    expect(
+      checkAvailabilityBodySchema.parse({ date: 'today', consultation: true }).consultation,
+    ).toBe(true);
+  });
+
+  it('keeps an area and a city as said, and refuses one longer than a place name', () => {
+    expect(bookBodySchema.parse({ ...booking, area: ' Satellite ', city: '' })).toMatchObject({
+      area: 'Satellite',
+    });
+    expect(bookBodySchema.parse({ ...booking, city: '' }).city).toBeUndefined();
+    expect(bookBodySchema.safeParse({ ...booking, area: 'x'.repeat(121) }).success).toBe(false);
+    expect(bookBodySchema.safeParse({ ...booking, otherReports: 'x'.repeat(501) }).success).toBe(
+      false,
+    );
+  });
+
+  it('asks for this caller’s consultation fee as its own topic', () => {
+    expect(
+      clinicInfoBodySchema.parse({ topic: 'visit_fee', callerNumber: '+919876500000' }),
+    ).toMatchObject({ topic: 'visit_fee', callerNumber: '+919876500000' });
+    expect(clinicInfoBodySchema.parse({})).toEqual({ topic: 'general' });
   });
 });

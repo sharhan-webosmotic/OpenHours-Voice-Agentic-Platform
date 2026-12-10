@@ -73,6 +73,8 @@ export type PatientView = {
   readonly email: string | null;
   readonly contactPhone: string | null;
   readonly notes: string | null;
+  readonly area: string | null;
+  readonly city: string | null;
   readonly lastAppointmentAt: string | null;
   readonly nextAppointmentAt: string | null;
   readonly nextAppointment: {
@@ -86,7 +88,7 @@ export type PatientView = {
 };
 
 export type PatientListPage = {
-  readonly items: readonly Omit<PatientView, 'notes' | 'updatedAt'>[];
+  readonly items: readonly Omit<PatientView, 'notes' | 'area' | 'city' | 'updatedAt'>[];
   readonly nextCursor: string | null;
 };
 
@@ -294,6 +296,8 @@ export const get = async (
       email: patient.email,
       contactPhone: patient.contactPhone,
       notes: patient.notes,
+      area: patient.area,
+      city: patient.city,
       lastAppointmentAt: bounds[0]?.lastAppointmentAt?.toISOString() ?? null,
       nextAppointmentAt: bounds[0]?.nextAppointmentAt?.toISOString() ?? null,
       nextAppointment: nextView(bounds[0]?.next ?? null),
@@ -360,6 +364,8 @@ export const createWithin = async (
     email: input.email ?? null,
     contactPhone: input.contactPhone ?? null,
     notes: input.notes,
+    area: input.area ?? null,
+    city: input.city ?? null,
   });
 
   await record(db, {
@@ -372,6 +378,8 @@ export const createWithin = async (
       hasSex: input.sex != null,
       hasEmail: input.email != null,
       hasContactPhone: input.contactPhone != null,
+      hasArea: input.area != null,
+      hasCity: input.city != null,
     },
   });
 
@@ -414,6 +422,8 @@ export const update = async (
       ...(input.email === undefined ? {} : { email: input.email }),
       ...(input.contactPhone === undefined ? {} : { contactPhone: input.contactPhone }),
       ...(input.notes === undefined ? {} : { notes: input.notes }),
+      ...(input.area === undefined ? {} : { area: input.area }),
+      ...(input.city === undefined ? {} : { city: input.city }),
     });
 
     if (changed === 0) {

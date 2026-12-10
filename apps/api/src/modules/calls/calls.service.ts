@@ -67,6 +67,13 @@ export type CallView = {
    * caller. Null for a platform role, as whether a number is a patient's is the clinic's to know.
    */
   readonly knownCaller: boolean | null;
+  /**
+   * The agent flagged the call as something it could not handle (D-037). The flag is shown to
+   * every reader, as it says nothing about the caller. The reason is PHI, so it is null for a
+   * platform role.
+   */
+  readonly needsAttention: boolean;
+  readonly attentionReason: string | null;
   readonly createdAt: string;
 };
 
@@ -102,6 +109,8 @@ const toView = (row: repository.CallRow, registered: ReadonlyMap<string, Date>):
   summary: row.summary,
   callerName: row.callerName,
   knownCaller: isKnownCaller(row, registered),
+  needsAttention: row.needsAttention,
+  attentionReason: row.attentionReason,
   createdAt: row.createdAt.toISOString(),
 });
 
@@ -114,6 +123,7 @@ const toMetadataView = (view: CallView): CallView => ({
   summary: null,
   callerName: null,
   knownCaller: null,
+  attentionReason: null,
 });
 
 /**
@@ -186,6 +196,7 @@ export const list = async (
       ...(query.direction === undefined ? {} : { direction: query.direction }),
       ...(query.status === undefined ? {} : { status: query.status }),
       ...(query.q === undefined ? {} : { search: query.q }),
+      ...(query.needsAttention === true ? { needsAttention: true } : {}),
       ...(doctorId === undefined ? {} : { ownDoctorId: doctorId }),
     };
     const rows = await repository.list(db, {
@@ -205,6 +216,7 @@ export const list = async (
       count: page.length,
       // WHETHER a search ran, never the digits: a caller's number is patient data.
       searched: query.q !== undefined,
+      needsAttention: query.needsAttention === true,
       scope,
     });
 

@@ -109,6 +109,9 @@ beforeAll(async () => {
         status: 'MISSED',
         fromE164: '+919812377002',
         toE164: '+918000000001',
+        // The one call the agent flagged (D-037).
+        needsAttention: true,
+        attentionReason: 'Wants Panchakarma timings',
       },
     });
 
@@ -241,6 +244,26 @@ describe('a clinic role reads its own calls', () => {
     expect(searched.total).toBe(1);
   });
 
+  it('lists only the calls the agent flagged, with its reason (D-037)', async () => {
+    const response = await list('CLINIC_OWNER', '?needsAttention=true&limit=100');
+    const body = jsonBody<{
+      readonly items: readonly {
+        readonly id: string;
+        readonly needsAttention: boolean;
+        readonly attentionReason: string | null;
+      }[];
+      readonly total: number;
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(body.items.map((item) => item.id)).toEqual([unlinkedCallId]);
+    expect(body.items[0]).toMatchObject({
+      needsAttention: true,
+      attentionReason: 'Wants Panchakarma timings',
+    });
+    expect(body.total).toBe(1);
+  });
+
   it('returns the transcript with each turn attributed', async () => {
     const response = await request(app)
       .get(`/api/v1/calls/${recordedCallId}`)
@@ -290,6 +313,18 @@ describe('a platform role reads the call and not the people on it', () => {
       expect(item.patient).toBeNull();
       expect(item.knownCaller).toBeNull();
     }
+
+    // The flag says nothing about the caller, so it shows. The agent's reason is PHI.
+    const flagged = jsonBody<{
+      readonly items: readonly {
+        readonly needsAttention: boolean;
+        readonly attentionReason: unknown;
+      }[];
+    }>(await list('SUPER_ADMIN', `?organisationId=${clinic.organisationId}&needsAttention=true`));
+    expect(flagged.items).toHaveLength(1);
+    expect(flagged.items[0]).toEqual(
+      expect.objectContaining({ needsAttention: true, attentionReason: null }),
+    );
 
     const detail = await request(app)
       .get(`/api/v1/calls/${recordedCallId}?organisationId=${clinic.organisationId}`)
@@ -349,7 +384,7 @@ describe('a doctor reads only calls that are theirs', () => {
     const result = await service.list(
       { userId: unlinked.id, role: 'DOCTOR', organisationId: clinic.organisationId },
       undefined,
-      { limit: 25, status: undefined },
+      { limit: 25, status: undefined, needsAttention: undefined },
     );
 
     expect(result.items).toEqual([]);

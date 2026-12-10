@@ -94,6 +94,10 @@ export const appointmentSchema = z.object({
   rescheduledFromId: z.uuid().nullable(),
   /** PHI. Null for a platform role's masked read. */
   notes: z.string().nullable(),
+  /** PHI: what the patient was asked when booking (2026-12-10). Null is not asked, or masked. */
+  bloodReport: z.boolean().nullable(),
+  otherReports: z.string().nullable(),
+  angiography: z.boolean().nullable(),
   prescription: z
     .object({ id: z.uuid(), issuedAt: z.string().nullable(), contentType: z.string().nullable() })
     .nullable(),
@@ -122,6 +126,8 @@ export const appointmentSchema = z.object({
     .nullable(),
   /** The service's price when booked, in paise (D-031). */
   bookedPriceMinor: z.number().int().nonnegative().nullable(),
+  /** The start it had when confirmed, which bounds a confirmed move (D-036). Null until then. */
+  confirmedStartAt: z.string().nullable(),
 });
 
 export const appointmentListResponseSchema = z.object({

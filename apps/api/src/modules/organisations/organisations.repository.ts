@@ -11,6 +11,7 @@ import type {
   AgentTone,
   OrganisationStatus,
   RecordingConsentMode,
+  VisitRule,
   Weekday,
 } from '@clinicai/shared';
 import { PhoneKind, Provider } from '../../generated/prisma/enums.js';
@@ -192,6 +193,11 @@ export type ServiceRow = {
   readonly active: boolean;
   readonly bookable: boolean;
   readonly priceAtVisit: boolean;
+  readonly visitRule: VisitRule | null;
+  readonly followUpWithinMonths: number | null;
+  readonly advanceMinor: number | null;
+  readonly offeredToCallers: boolean;
+  readonly bookedByCallback: boolean;
 };
 
 export type DoctorRow = {
@@ -328,6 +334,11 @@ export const findClinicConfiguration = async (
           active: true,
           bookable: true,
           priceAtVisit: true,
+          visitRule: true,
+          followUpWithinMonths: true,
+          advanceMinor: true,
+          offeredToCallers: true,
+          bookedByCallback: true,
         },
         orderBy: { name: 'asc' },
       },
@@ -628,6 +639,11 @@ export const createService = async (
     readonly active: boolean;
     readonly bookable: boolean;
     readonly priceAtVisit: boolean;
+    readonly visitRule: VisitRule | null;
+    readonly followUpWithinMonths: number | null;
+    readonly advanceMinor: number | null;
+    readonly offeredToCallers: boolean;
+    readonly bookedByCallback: boolean;
   },
 ): Promise<string> => {
   const id = uuidV7();
@@ -654,6 +670,11 @@ export const updateService = async (
     readonly active?: boolean;
     readonly bookable?: boolean;
     readonly priceAtVisit?: boolean;
+    readonly visitRule?: VisitRule | null;
+    readonly followUpWithinMonths?: number | null;
+    readonly advanceMinor?: number | null;
+    readonly offeredToCallers?: boolean;
+    readonly bookedByCallback?: boolean;
   },
 ): Promise<boolean> => {
   const where = { id: serviceId, organisationId, deletedAt: null };
@@ -1041,13 +1062,25 @@ export const uniqueViolationTarget = (error: unknown): string | undefined => {
     return undefined;
   }
 
-  const candidate = error as { code?: unknown; meta?: { target?: unknown } };
+  const candidate = error as {
+    code?: unknown;
+    meta?: {
+      target?: unknown;
+      driverAdapterError?: { cause?: { constraint?: { index?: unknown; fields?: unknown } } };
+    };
+  };
 
   if (candidate.code !== 'P2002') {
     return undefined;
   }
 
-  const target = candidate.meta?.target;
+  /**
+   * THROUGH THE DRIVER ADAPTER (Prisma 7 with `@prisma/adapter-pg`) there is no `meta.target`:
+   * the constraint is on the adapter's error, as an index name or a list of columns. Found when
+   * the one-service-per-visit-rule index was reported as a duplicate name (CI, 2026-12-10).
+   */
+  const constraint = candidate.meta?.driverAdapterError?.cause?.constraint;
+  const target = candidate.meta?.target ?? constraint?.index ?? constraint?.fields;
 
   if (typeof target === 'string') {
     return target;

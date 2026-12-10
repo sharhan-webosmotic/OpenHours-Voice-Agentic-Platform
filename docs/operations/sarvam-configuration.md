@@ -121,9 +121,13 @@ treated as new: nothing is looked up, moved or cancelled.
 
 Request body:
 
-| Field   | Type   | Required | Values                                                                | Source       |
-| ------- | ------ | -------- | --------------------------------------------------------------------- | ------------ |
-| `topic` | string | no       | `hours`, `address`, `services`, `fees`, `general` (default `general`) | Conversation |
+| Field          | Type   | Required | Values                                                                              | Source                            |
+| -------------- | ------ | -------- | ----------------------------------------------------------------------------------- | --------------------------------- |
+| `topic`        | string | no       | `hours`, `address`, `services`, `fees`, `visit_fee`, `general` (default `general`)  | Conversation                      |
+| `callerNumber` | string | no       | Read only for `visit_fee`                                                           | **Call context: User Identifier** |
+| `fullName`     | string | no       | Read only for `visit_fee`, on a line several patients share                         | Conversation                      |
+| `newPatient`   | string | no       | Read only for `visit_fee`: `yes` when the caller said it is for someone new         | Conversation                      |
+| `angiography`  | string | no       | Read only for `visit_fee`: `yes` or `no` if the caller said. Leave out if not asked | Conversation                      |
 
 Example:
 
@@ -149,10 +153,21 @@ The `message` per topic, which is what the model actually receives (see section 
 - `address`: the address
 - `services`: each service with its length and no fee, "Heart check-up, 45 minutes". A fee
   is said only when the caller asks for one (client feedback, 2026-12-09)
-- `fees`: each service with its fee in rupees, "Heart check-up, ₹3,000". A price nobody set
-  is said as "fee not listed", never as free. Call it only when the caller asks about cost
+- `services` lists the clinic's consultations as ONE entry, "Consultation, for a first visit or
+  a follow-up", never their tiers (client requirements, 2026-12-10)
+- `fees`: each service that is not a consultation with its fee in rupees, "ECG, ₹500", then a
+  sentence that the consultation fee depends on whether it is a first visit or a follow-up. A
+  price nobody set is said as "fee not listed", never as free. Call it only when the caller
+  asks about cost
+- `visit_fee`: THIS caller's consultation fee, from their own line and the clinic's Services
+  page. A first visit's fee comes with its advance and "Any tests the doctor suggests are
+  charged separately." Unasked, both fees are said: "₹6,000, or ₹7,000 with an angiography".
+  A patient with no completed visit hears that reception will confirm the fee. Call it only
+  when the caller asks what the consultation costs. No price is ever in the prompt
 - `general`: the clinic's name, the services (without fees), the address, and every FAQ as
   written
+- a service the clinic keeps off the lists (D-038, such as Panchakarma) is in none of these,
+  neither its name nor its fee
 
 Every topic ends with today's weekday, date and time.
 
@@ -248,12 +263,18 @@ Request body:
 | `serviceId`   | uuid   | no       | `clinic-info` `services[].id`                                                                                                                                     |
 | `serviceName` | string | no       | The caller's words for the visit: `first visit`, `follow-up`, `ECG`. Send it on every call: a clinic with several services refuses without it, naming the choices |
 
-There is no `callerNumber` here: a slot list names nobody. Send an id when one is known,
-otherwise the name the caller used. If neither is sent, the clinic's only doctor or service is
-used, and the agent is asked which one when there is more than one.
+| `consultation` | string | no | `yes` when the caller wants a consultation. The server picks first visit or follow-up (client requirements, 2026-12-10) |
+| `angiography` | string | no | `yes` or `no` if the caller said. Leave out if not asked |
+| `callerNumber` | string | no | **Call context: User Identifier**. Read only for a consultation, whose length depends on which one it is |
+| `fullName` | string | no | Conversation. Read only for a consultation, on a line several patients share |
+| `newPatient` | string | no | `yes` when the caller said it is for someone new. Read only for a consultation |
+
+A slot list names nobody. For anything but a consultation the caller's line is not read. Send
+an id when one is known, otherwise the name the caller used. If neither is sent, the clinic's
+only doctor or service is used, and the agent is asked which one when there is more than one.
 
 ```json
-{ "date": "tomorrow", "serviceName": "first visit" }
+{ "date": "tomorrow", "consultation": "yes" }
 ```
 
 Response `data` when there are free slots:
@@ -275,6 +296,13 @@ When the day has nothing free, `ok` is still `true`, `slots` is `[]`, and `reaso
 `HOURS_NOT_COLLECTED`, `CLINIC_CLOSED`, `DOCTOR_NOT_WORKING`, `DAY_IN_THE_PAST`,
 `BEYOND_MAXIMUM_ADVANCE`, or another value meaning simply fully booked. The `message` already
 says the right thing. `HOURS_NOT_COLLECTED` is never "closed".
+
+**A service booked by callback (D-038, 2026-12-10).** When the caller names a service the clinic
+books by calling back, such as Panchakarma, `ok` is `true`, `slots` is `[]`, `reason` is
+`BOOKED_BY_CALLBACK`, and `message` says the reception will call back with the times. Offer
+no times and do not call `book` for it: `book` refuses it and creates nothing. A service kept
+off the lists is found only when the caller says its whole name, so the prompt must never
+mention it first. Set `needs_attention` for such a call so reception sees it.
 
 When the doctor or service cannot be resolved, `ok` is `false` and `message` is the question to
 ask ("Which doctor would you like to see?").
@@ -312,6 +340,12 @@ Request body:
 | `doctorName`   | string         | no       | Conversation, if no id                                                                                                                                                                    |
 | `serviceId`    | uuid           | no       | `check-availability` `data.serviceId`                                                                                                                                                     |
 | `serviceName`  | string         | no       | The same value as sent to `check-availability`                                                                                                                                            |
+| `consultation` | string         | no       | `yes` for a consultation, as sent to `check-availability`. The server picks the service                                                                                                   |
+| `angiography`  | string         | no       | `yes` or `no` if the caller said. Leave out if not asked. Decides the consultation and is kept for the desk                                                                               |
+| `bloodReport`  | string         | no       | `yes` or `no`: whether the patient is bringing a blood report. Leave out if not asked                                                                                                     |
+| `otherReports` | string         | no       | Which other reports they are bringing, in the caller's words. Up to 500 characters                                                                                                        |
+| `area`         | string         | no       | A NEW caller's area, as said. Kept only on a new record                                                                                                                                   |
+| `city`         | string         | no       | A NEW caller's city, as said. Kept only on a new record                                                                                                                                   |
 | `callId`       | string         | no       | Call context: Interaction ID. **Leave out** for now, see below                                                                                                                            |
 | `toolCallId`   | string         | no       | **Leave out.** No known source                                                                                                                                                            |
 
@@ -369,6 +403,14 @@ a contact number given for a patient already on record is not saved.
 In Sarvam, the `book` tool's body needs `phone` and `newPatient` as fields the agent fills
 ("Let the agent decide"), beside `callerNumber` (User identifier), `fullName`, `date`, `time`
 and `serviceName`.
+
+**The consultation fields (2026-12-10).** Add `consultation`, `angiography`, `bloodReport`,
+`otherReports`, `area` and `city` to `book` as fields the agent fills. Add `consultation`,
+`angiography`, `newPatient` and `fullName` to `check-availability` the same way, and
+`callerNumber` as User identifier. Add `callerNumber` (User identifier) and `fullName`,
+`newPatient` and `angiography` (agent fills) to `clinic-info`, and `visit_fee` to its `topic`
+values. A yes or no that was not asked is left out, never sent as "no": a stored "no" means
+the patient said no. The answers are patient data and are never logged.
 
 **Warning on duplicate protection.** A retried call is recognised as a replay only when the
 body carries **both** `callId` and `toolCallId`, or when the `Idempotency-Key` header is set.
@@ -434,6 +476,15 @@ appointment is left where it was, and the `message` names the times still free t
 November there are free times between 5:00 PM and 7:45 PM. …" `book` answers a refused time
 the same way.
 
+**A confirmed appointment moves within 7 days (D-036, 2026-12-10).** Once reception has
+confirmed a booking, it can move only to a later time, up to the seventh day after the day it
+was confirmed for, counted from that first confirmation however often it is moved. Anything
+else is refused with `ok: false` and "The appointment has not been moved yet. As per the clinic
+policy, I can move this appointment only to a later time, up to Tuesday 29 December. I will not
+be able to move it after that date. If you like, I can move it to another day up to Tuesday 29
+December." The agent says it as it is and offers a day within the window. Nothing is said about
+refunds. A booking the agent made that reception has not confirmed yet has no such limit.
+
 ### 2.6 `cancel`
 
 `POST https://<api host>/voice/tools/cancel`
@@ -488,21 +539,21 @@ What we answer:
 
 What we do with each field of Sarvam's payload:
 
-| Field                                             | Required | What happens to it                                                                                                                                                                                                                    |
-| ------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `interaction_id`                                  | **yes**  | The deduplication key and the call's provider id. Printable ASCII, at most 200. Used later to fetch the recording and to verify the call                                                                                              |
-| `user_phone_number`                               | no       | Normalised to E.164 and stored as the call's caller. If exactly one patient has that number, the call is linked to them. Unusable becomes empty                                                                                       |
-| `agent_phone_number`                              | no       | Normalised and stored as the number dialled. Parsed for routing but **not used** to choose the clinic                                                                                                                                 |
-| `deployment_id`                                   | no       | Parsed, **not used**. The clinic comes from the URL secret                                                                                                                                                                            |
-| `app_id`, `app_version`                           | no       | Validated, **not used**. The recording fetch uses the app id saved in our console                                                                                                                                                     |
-| `duration`                                        | no       | Seconds, number or numeric string. Above 0 marks the call `COMPLETED`, otherwise `MISSED`                                                                                                                                             |
-| `start_datetime`, `end_datetime`                  | no       | Parsed as dates. An unparseable value is stored as empty, never as a wrong date                                                                                                                                                       |
-| `interaction_transcript[]`                        | no       | Each turn's `role` maps `assistant`/`agent`/`bot` to Agent, `user`/`caller`/`customer` to Caller, anything else to Other. `en_text` is stored, `indic_text` only when there is no English. Empty turns are dropped. Up to 2,000 turns |
-| `metadata.clinic_id`                              | no       | Cross-check only. A mismatch with the secret's clinic is logged and ignored                                                                                                                                                           |
-| `final_agent_variables`, `output_agent_variables` | no       | Validated, **not used**                                                                                                                                                                                                               |
-| `attempt_id`                                      | no       | Its presence marks the call as outbound                                                                                                                                                                                               |
-| `status`, `failure_reason`                        | no       | Validated, **not used**                                                                                                                                                                                                               |
-| any other field                                   | no       | Ignored by the parser                                                                                                                                                                                                                 |
+| Field                                             | Required | What happens to it                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `interaction_id`                                  | **yes**  | The deduplication key and the call's provider id. Printable ASCII, at most 200. Used later to fetch the recording and to verify the call                                                                                                                                                                                                                                                           |
+| `user_phone_number`                               | no       | Normalised to E.164 and stored as the call's caller. If exactly one patient has that number, the call is linked to them. Unusable becomes empty                                                                                                                                                                                                                                                    |
+| `agent_phone_number`                              | no       | Normalised and stored as the number dialled. Parsed for routing but **not used** to choose the clinic                                                                                                                                                                                                                                                                                              |
+| `deployment_id`                                   | no       | Parsed, **not used**. The clinic comes from the URL secret                                                                                                                                                                                                                                                                                                                                         |
+| `app_id`, `app_version`                           | no       | Validated, **not used**. The recording fetch uses the app id saved in our console                                                                                                                                                                                                                                                                                                                  |
+| `duration`                                        | no       | Seconds, number or numeric string. Above 0 marks the call `COMPLETED`, otherwise `MISSED`                                                                                                                                                                                                                                                                                                          |
+| `start_datetime`, `end_datetime`                  | no       | Parsed as dates. An unparseable value is stored as empty, never as a wrong date                                                                                                                                                                                                                                                                                                                    |
+| `interaction_transcript[]`                        | no       | Each turn's `role` maps `assistant`/`agent`/`bot` to Agent, `user`/`caller`/`customer` to Caller, anything else to Other. `en_text` is stored, `indic_text` only when there is no English. Empty turns are dropped. Up to 2,000 turns                                                                                                                                                              |
+| `metadata.clinic_id`                              | no       | Cross-check only. A mismatch with the secret's clinic is logged and ignored                                                                                                                                                                                                                                                                                                                        |
+| `final_agent_variables`, `output_agent_variables` | no       | The agent's output variables, read from either: `call_summary` (the call sheet's summary), `user_name` or `caller_name` (the name said on the call), and `needs_attention` (`yes` flags the call, anything else does not) with `attention_reason` (why, up to 300 characters) for a call the agent could not handle (D-037). Text only, whitespace collapsed. A later delivery never clears a flag |
+| `attempt_id`                                      | no       | Its presence marks the call as outbound                                                                                                                                                                                                                                                                                                                                                            |
+| `status`, `failure_reason`                        | no       | Validated, **not used**                                                                                                                                                                                                                                                                                                                                                                            |
+| any other field                                   | no       | Ignored by the parser                                                                                                                                                                                                                                                                                                                                                                              |
 
 The **whole raw body** is stored unaltered in `webhook_events.payload`, so every field above,
 used or not, can be compared against the contract afterwards. A job then creates the call and

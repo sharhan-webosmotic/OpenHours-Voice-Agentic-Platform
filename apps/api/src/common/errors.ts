@@ -45,6 +45,22 @@ export class ValidationError extends AppError {
   readonly title = 'Validation Failed';
 }
 
+/**
+ * A move outside a confirmed appointment's window (D-036). A validation failure on the wire, its
+ * own class so the voice agent can say the clinic's policy in its own words. `lastDay` is the
+ * last day it may move to, as it is said: "Tuesday 29 December".
+ */
+export class OutsideConfirmedWindowError extends ValidationError {
+  constructor(
+    message: string,
+    detail: string,
+    errors: readonly FieldError[],
+    readonly lastDay: string,
+  ) {
+    super(message, detail, errors);
+  }
+}
+
 /** Malformed or missing credentials. Pair with a `WWW-Authenticate` header at the edge. */
 export class UnauthorizedError extends AppError {
   readonly status = 401;

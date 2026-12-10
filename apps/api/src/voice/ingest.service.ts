@@ -169,6 +169,8 @@ export const processWebhookEvent = async (
       patientId,
       summary: authoritative.outputs.summary,
       callerName: authoritative.outputs.callerName,
+      needsAttention: authoritative.outputs.needsAttention,
+      attentionReason: authoritative.outputs.attentionReason,
     });
 
     if (call.claimedElsewhere === true) {

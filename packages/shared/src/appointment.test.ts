@@ -3,6 +3,9 @@ import {
   APPOINTMENT_STATUSES,
   APPOINTMENT_TRANSITIONS,
   canTransition,
+  CONFIRMED_MOVE_DAYS,
+  confirmedMoveWindow,
+  withinConfirmedMoveWindow,
   createAppointmentSchema,
   holdsSlot,
   rescheduleAppointmentSchema,
@@ -142,5 +145,35 @@ describe('rescheduleAppointmentSchema', () => {
     expect(parsed.doctorId).toBeUndefined();
     expect(parsed.serviceId).toBeUndefined();
     expect(parsed.reason).toBeNull();
+  });
+});
+
+describe('the window a confirmed appointment may move within (client requirements, 2026-12-10)', () => {
+  const ZONE = 'Asia/Kolkata';
+  // Confirmed for 22 December at 10:00 in the clinic, which is 04:30 UTC.
+  const window = confirmedMoveWindow(new Date('2026-12-22T04:30:00.000Z'), ZONE);
+  const at = (instant: string) => withinConfirmedMoveWindow(window, new Date(instant), ZONE);
+
+  it('runs to the seventh day after the confirmed day, and not one day more', () => {
+    expect(window.lastDay).toBe('2026-12-29');
+    expect(at('2026-12-25T04:30:00.000Z')).toBe(true);
+    // 29 December at 11:00 PM in the clinic is still the 29th there.
+    expect(at('2026-12-29T17:29:00.000Z')).toBe(true);
+    expect(at('2026-12-29T18:30:00.000Z')).toBe(false);
+    expect(at('2026-12-30T04:30:00.000Z')).toBe(false);
+  });
+
+  it('refuses any earlier time, on the same day too, and allows the same or a later one', () => {
+    expect(at('2026-12-21T04:30:00.000Z')).toBe(false);
+    expect(at('2026-12-22T04:00:00.000Z')).toBe(false);
+    expect(at('2026-12-22T04:30:00.000Z')).toBe(true);
+    expect(at('2026-12-22T08:00:00.000Z')).toBe(true);
+  });
+
+  it('counts days on the clinic’s calendar, not in UTC', () => {
+    // 22 December at 2:00 AM in the clinic is still 21 December in UTC.
+    const early = confirmedMoveWindow(new Date('2026-12-21T20:30:00.000Z'), ZONE);
+    expect(early.lastDay).toBe('2026-12-29');
+    expect(CONFIRMED_MOVE_DAYS).toBe(7);
   });
 });

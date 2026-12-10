@@ -4,6 +4,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  OutsideConfirmedWindowError,
   ServiceUnavailableError,
   TooManyRequestsError,
   UnauthorizedError,
@@ -68,6 +69,21 @@ describe('AppError subclasses render as problem+json', () => {
     expect(withFields.errors).toHaveLength(1);
     expect(withFields.errors?.[0]?.field).toBe('body.email');
     expect(withoutFields).not.toHaveProperty('errors');
+  });
+
+  it('renders a move outside the confirmed window as a plain 400, the last day kept aside', () => {
+    const error = new OutsideConfirmedWindowError(
+      'moved outside',
+      'A confirmed appointment can only be moved to a later time, up to Tuesday 29 December.',
+      [{ field: 'body.startAt', message: 'choose a later time, up to Tuesday 29 December' }],
+      'Tuesday 29 December',
+    );
+    const problem = toProblemDetails(error, 'req-3');
+
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error.lastDay).toBe('Tuesday 29 December');
+    expect(problem).toMatchObject({ status: 400, title: 'Validation Failed' });
+    expect(problem).not.toHaveProperty('lastDay');
   });
 
   it('omits requestId when there is no context', () => {

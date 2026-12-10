@@ -1043,3 +1043,96 @@ Managers keep what they had, and reach no phone route because they lack `devices
 account as the gate, and wants the hours visible and editable from the dashboard while knowing
 which phone and SIM each one belongs to. A pairing code was a second credential to issue and
 explain for no gain.
+
+## D-035 The server picks a caller's consultation, and no price is ever in the agent's prompt
+
+Decided 2026-12-10 with the clinic (client requirements 2 to 4 and 8).
+
+**What:** a consultation service carries a visit rule on the Services page: first visit, first
+visit with an angiography, follow-up within so many months, or follow-up with an angiography,
+plus an optional advance. One live service per rule (per gap for follow-ups), enforced by a
+partial unique index. The agent offers one "Consultation" and the server picks the service:
+
+- not in the records: a first visit. In the records, imported patients included: a follow-up
+- the gap runs from the last COMPLETED visit in calendar months, and the shortest follow-up
+  that covers it is booked. An angiography books the angiography follow-up whatever the gap
+- no completed visit, or a case the clinic has not set up: the nearest consultation is booked
+  and the fee is left for reception to confirm, never quoted from the wrong service
+
+A fee is said only when the caller asks, through `clinic-info` `visit_fee`, worked out the same
+way from the caller's own line. The prompt holds the questions and the tool calls, never a
+price, so a price changed on the Services page is the price the next caller hears.
+
+**The first visit's questions** (blood report, other reports, angiography) are stored on the
+appointment, and a patient's location is an area and a city, never an address. All are patient
+data: masked for platform roles, redacted from logs, and audited only as whether they were given.
+A yes or no that was not asked is stored as null, never as no.
+
+**Why:** the clinic prices a follow-up by how long since the last visit, which the agent cannot
+know and the records can. Prices in the prompt would go stale the day the clinic changed one,
+and letting the agent choose between tiers would let a caller choose their own price.
+
+## D-036 A confirmed appointment moves only later, and at most 7 days after its confirmed date
+
+Decided 2026-12-10 with the clinic (client requirement 1).
+
+**What:** once an appointment is CONFIRMED (a desk booking, or the agent's booking once
+reception confirms it), a reschedule may move it only to the same or a later time, and no later
+than the seventh day after the day it was confirmed for, on the clinic's calendar. Confirmed for
+22 December, it may move to 29 December but not to the 30th, and not to an earlier time even on
+the 22nd. The rule applies to the desk and to the voice agent alike, with no override.
+
+The window is counted from the FIRST confirmation, kept on the appointment as
+`confirmed_start_at` and carried across every reschedule, so moving a booking twice cannot walk it
+further out than moving it once. A row confirmed before the column existed uses its own start. A
+booking still awaiting confirmation (SCHEDULED, shown as Pending) has no window.
+
+The rule is in `packages/shared` (`confirmedMoveWindow`), enforced in the appointments service
+before the slot engine, and read by the reschedule form, which offers no day or time outside it.
+The refusal names the last day, so the desk sees it and the agent can say it. The agent's
+refusal is its own wording (the clinic's, 2026-12-10): the clinic policy, the last day it can
+move to, and an offer to move it to a day up to then. It says nothing about refunds.
+
+**Why:** the clinic holds a confirmed slot for the patient and wants a move to stay close to it.
+A booking reception has not confirmed yet is still being arranged, so it is left free.
+
+## D-037 The agent flags a call it could not handle, and the flag is a badge, not a task
+
+Decided 2026-12-10 with the clinic (client requirement 7). WhatsApp hand-off is out for now.
+
+**What:** the agent has two post-call output variables, `needs_attention` (yes or no) and
+`attention_reason` (why, in its words). A yes marks the call `needs_attention`, with the reason
+kept as patient data: masked for platform roles, redacted from logs, bounded at 300 characters.
+A later delivery may set the flag, never clear it.
+
+The Calls page shows a "Needs attention" badge on a flagged call ahead of how it ended, a filter
+for flagged calls (`?attention=flagged` opens it), and the reason in the call sheet, marked as
+the AI receptionist's. The flag is never cleared: every role stays read-only on `call_history`,
+so there is no "handled" state, by the clinic's choice.
+
+The overview's "Needs Attention" card is unchanged and still counts unanswered calls (missed,
+abandoned, failed). The two are different things under similar names, which is a known overlap
+to revisit if the clinic wants one count.
+
+**Why:** a call the agent cannot handle is one reception has to return, and the agent is the only
+party that knows it at the end of the call. A flag the clinic cannot clear avoids a permission
+change, and the date filter keeps the list workable.
+
+## D-038 A service can be kept off the agent's lists, and booked only by a callback
+
+Decided 2026-12-10 with the clinic (client requirement 8, Panchakarma).
+
+**What:** each service has two settings. `offered_to_callers` (default true) false keeps it out
+of everything the agent reads out: the services, fees and general answers of `clinic-info`, the
+questions that name the choices, the one-service default and the rendered prompt. The agent still
+finds it when the caller says its whole name. `booked_by_callback` (default false) true means
+`check-availability` offers no times and says reception will call back, and `book` refuses it
+before any patient record is made. Consultations ignore both settings.
+
+The prompt says nothing about such a service. The agent confirms it is offered only when the
+caller names it, and flags the call (D-037) so reception returns it.
+
+**Why:** the clinic offers Panchakarma but does not want callers steered to it, and its sessions
+are arranged by hand. Keeping it in the Services table, rather than in the prompt, means the
+clinic can change it from the dashboard and no prompt version has to change. Matching only the
+whole name keeps a vague question from revealing it.

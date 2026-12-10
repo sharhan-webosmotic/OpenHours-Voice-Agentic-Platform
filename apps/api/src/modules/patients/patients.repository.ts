@@ -28,6 +28,8 @@ export type PatientRow = {
   readonly email: string | null;
   readonly contactPhone: string | null;
   readonly notes: string | null;
+  readonly area: string | null;
+  readonly city: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 };
@@ -41,6 +43,8 @@ const PATIENT_SELECT = {
   email: true,
   contactPhone: true,
   notes: true,
+  area: true,
+  city: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -176,6 +180,8 @@ export type CreateInput = {
   readonly email: string | null;
   readonly contactPhone: string | null;
   readonly notes: string | null;
+  readonly area: string | null;
+  readonly city: string | null;
 };
 
 /**
@@ -202,6 +208,8 @@ export const create = async (
       email: input.email,
       contactPhone: input.contactPhone,
       notes: input.notes,
+      area: input.area,
+      city: input.city,
     },
     select: { id: true },
   });
@@ -217,6 +225,8 @@ export type UpdateInput = {
   readonly email?: string | null;
   readonly contactPhone?: string | null;
   readonly notes?: string | null;
+  readonly area?: string | null;
+  readonly city?: string | null;
 };
 
 /**

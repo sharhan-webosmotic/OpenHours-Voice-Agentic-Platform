@@ -123,6 +123,15 @@ export const PatientProfilePage = () => {
     },
     { label: 'Date of birth', value: formatDateOfBirth(patient.dateOfBirth) },
     { label: 'Email', value: patient.email ?? 'Not recorded' },
+    // A masked read nulls these as well, so the main phone says which null this is.
+    {
+      label: 'Area and city',
+      value:
+        patient.phone === null
+          ? 'Hidden'
+          : [patient.area, patient.city].filter((part) => part !== null).join(', ') ||
+            'Not recorded',
+    },
   ];
 
   return (

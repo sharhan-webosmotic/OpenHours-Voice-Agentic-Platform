@@ -56,6 +56,27 @@ describe('redactValue, nested objects', () => {
     expect(serialized).toContain(REDACTED);
   });
 
+  it('redacts where a patient lives and what they were asked when booking (2026-12-10)', () => {
+    const serialized = JSON.stringify(
+      redactValue({
+        patient: { area: 'Navrangpura', city: 'Ahmedabad' },
+        appointment: { otherReports: 'Lipid profile', bloodReport: true, angiography: false },
+        call: { attentionReason: 'Wants Panchakarma timings' },
+      }),
+    );
+
+    for (const value of [
+      'Navrangpura',
+      'Ahmedabad',
+      'Lipid profile',
+      'true',
+      'false',
+      'Panchakarma',
+    ]) {
+      expect(serialized).not.toContain(value);
+    }
+  });
+
   it('redacts PHI inside arrays', () => {
     const redacted = redactValue({ patients: [{ phone: PHONE }, { phone: PHONE }] });
 

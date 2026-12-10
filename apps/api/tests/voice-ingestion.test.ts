@@ -145,6 +145,8 @@ afterAll(async () => {
 const storeEvent = async (
   body: object,
   organisationId: string | null = clinic.organisationId,
+  /** A second delivery about the same call is a different event, so it needs its own id. */
+  externalEventId?: string,
 ): Promise<string> => {
   const id = uuidV7();
 
@@ -154,7 +156,10 @@ const storeEvent = async (
         id,
         organisationId,
         provider: 'SARVAM',
-        externalEventId: (body as { interaction_id?: string }).interaction_id ?? `unparsed:${id}`,
+        externalEventId:
+          externalEventId ??
+          (body as { interaction_id?: string }).interaction_id ??
+          `unparsed:${id}`,
         eventType: 'call.finished',
         payload: body as never,
       },
@@ -362,6 +367,35 @@ describe('the agent output variables (2026-11-30)', () => {
       summary: 'Caller booked an ECG for Tuesday.',
       callerName: 'Test Caller',
     });
+  });
+
+  it('flags a call the agent could not handle, and a later delivery does not clear it (D-037)', async () => {
+    const interactionId = `20261210/attention_${Date.now()}`;
+    const flagged = await storeEvent(
+      payload(interactionId, {
+        output_agent_variables: {
+          needs_attention: 'yes',
+          attention_reason: 'Asked for Panchakarma availability.',
+        },
+      }),
+    );
+    await processWebhookEvent(flagged, stub({ interaction: confirmed(interactionId) }));
+
+    const repeat = await storeEvent(
+      payload(interactionId, { output_agent_variables: { call_summary: 'A later delivery.' } }),
+      clinic.organisationId,
+      `${interactionId}:later`,
+    );
+    await processWebhookEvent(repeat, stub({ interaction: confirmed(interactionId) }));
+
+    expect(
+      await asPlatform(ownerClient(), (tx) =>
+        tx.call.findFirst({
+          where: { externalCallId: interactionId },
+          select: { needsAttention: true, attentionReason: true },
+        }),
+      ),
+    ).toEqual({ needsAttention: true, attentionReason: 'Asked for Panchakarma availability.' });
   });
 
   it('backfills them from stored events, fills only what is empty, and is safe to repeat', async () => {

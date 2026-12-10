@@ -102,6 +102,11 @@ export const clinic: ClinicDetailView = {
       active: true,
       bookable: true,
       priceAtVisit: false,
+      visitRule: null,
+      followUpWithinMonths: null,
+      advanceMinor: null,
+      offeredToCallers: true,
+      bookedByCallback: false,
     },
     {
       id: '0199ff00-0000-7000-8000-00000000f445',
@@ -111,6 +116,11 @@ export const clinic: ClinicDetailView = {
       active: false,
       bookable: true,
       priceAtVisit: false,
+      visitRule: null,
+      followUpWithinMonths: null,
+      advanceMinor: null,
+      offeredToCallers: true,
+      bookedByCallback: false,
     },
     // Priced at the visit and never booked (D-031): offered only when a visit is closed.
     {
@@ -121,6 +131,11 @@ export const clinic: ClinicDetailView = {
       active: true,
       bookable: false,
       priceAtVisit: true,
+      visitRule: null,
+      followUpWithinMonths: null,
+      advanceMinor: null,
+      offeredToCallers: true,
+      bookedByCallback: false,
     },
   ],
   doctors: [
@@ -161,11 +176,15 @@ export const appointment: AppointmentView = {
   cancellationReason: null,
   rescheduledFromId: null,
   notes: 'Prefers the first slot of the morning.',
+  bloodReport: null,
+  otherReports: null,
+  angiography: null,
   prescription: null,
   followUp: null,
   createdAt: '2026-11-01T00:00:00.000Z',
   billing: null,
   bookedPriceMinor: 50000,
+  confirmedStartAt: null,
 };
 
 export const patientList: PatientListPage = {
@@ -195,6 +214,8 @@ export const patientList: PatientListPage = {
 export const patientDetail: PatientDetail = {
   ...patientList.items[0]!,
   notes: 'Prefers morning appointments.',
+  area: null,
+  city: null,
   updatedAt: '2026-10-01T00:00:00.000Z',
   appointments: [
     {
@@ -301,6 +322,8 @@ export const call: CallView = {
   summary: null,
   callerName: null,
   knownCaller: true,
+  needsAttention: false,
+  attentionReason: null,
   createdAt: '2026-11-02T06:31:40.000Z',
 };
 

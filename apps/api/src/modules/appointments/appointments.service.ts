@@ -2,10 +2,12 @@ import {
   addDays,
   canTransition,
   clinicDayOf,
+  confirmedMoveWindow,
   holdsSlot,
   permissionScope,
   startOfClinicDay,
   weekdayOf,
+  withinConfirmedMoveWindow,
   type AgendaRange,
   type AppointmentSource,
   type AppointmentStatus,
@@ -17,6 +19,7 @@ import {
 import {
   ConflictError,
   NotFoundError,
+  OutsideConfirmedWindowError,
   SlotUnavailableError,
   ValidationError,
 } from '../../common/errors.js';
@@ -101,6 +104,14 @@ export type AppointmentView = {
   readonly rescheduledFromId: string | null;
   /** PHI. Null for a platform role's masked read, as the patient's name is. */
   readonly notes: string | null;
+  /**
+   * PHI: what the patient was asked when booking (client requirements, 2026-12-10). Whether
+   * they will bring a blood report, the names of their other reports, and whether they have
+   * had an angiography. Null is not asked, and all three are null when masked.
+   */
+  readonly bloodReport: boolean | null;
+  readonly otherReports: string | null;
+  readonly angiography: boolean | null;
   /** The prescription the visit was closed with (D-024). Null until then, and when masked. */
   readonly prescription: {
     readonly id: string;
@@ -129,6 +140,8 @@ export type AppointmentView = {
    * Null when no price was set, or for a booking made before prices were kept.
    */
   readonly bookedPriceMinor: number | null;
+  /** ISO UTC. The start it had when confirmed, which bounds a confirmed move (D-036). */
+  readonly confirmedStartAt: string | null;
 };
 
 export type AppointmentBilling = {
@@ -172,6 +185,9 @@ const toView = (row: repository.AppointmentListRow): AppointmentView => ({
   cancellationReason: row.cancellationReason,
   rescheduledFromId: row.rescheduledFromId,
   notes: row.notes,
+  bloodReport: row.bloodReport,
+  otherReports: row.otherReports,
+  angiography: row.angiography,
   prescription:
     row.prescriptions[0] === undefined
       ? null
@@ -191,6 +207,7 @@ const toView = (row: repository.AppointmentListRow): AppointmentView => ({
   createdAt: row.createdAt.toISOString(),
   billing: billingOf(row),
   bookedPriceMinor: row.priceMinor,
+  confirmedStartAt: row.confirmedStartAt?.toISOString() ?? null,
 });
 
 /**
@@ -209,6 +226,10 @@ const maskView = (view: AppointmentView): AppointmentView => ({
    * can see the shape of a clinic's day without seeing who is in it.
    */
   notes: null,
+  // Health facts about the patient, as identifying as the note (2026-12-10).
+  bloodReport: null,
+  otherReports: null,
+  angiography: null,
   // Clinical records: a platform role has no grant to prescriptions or follow-ups at all.
   prescription: null,
   followUp: null,
@@ -674,9 +695,14 @@ export const bookWithin = async (
      * confirmation" on the overview counts.
      */
     status: options.source === 'DASHBOARD' ? 'CONFIRMED' : 'SCHEDULED',
+    // Confirmed as it is made, so this is the time a later move is bounded by (D-036).
+    confirmedStartAt: options.source === 'DASHBOARD' ? startAt : null,
     source: options.source,
     ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
     notes: input.notes ?? null,
+    bloodReport: input.bloodReport ?? null,
+    otherReports: input.otherReports ?? null,
+    angiography: input.angiography ?? null,
     priceMinor,
   });
 
@@ -689,6 +715,11 @@ export const bookWithin = async (
       source: options.source,
       doctorId: input.doctorId,
       hasNotes: (input.notes ?? null) !== null,
+      // Whether the booking questions were answered, never the answers (rule 5).
+      hasBookingAnswers:
+        (input.bloodReport ?? null) !== null ||
+        (input.otherReports ?? null) !== null ||
+        (input.angiography ?? null) !== null,
     },
   });
 
@@ -698,6 +729,46 @@ export const bookWithin = async (
     endAt: endAt.toISOString(),
     replayed: false,
   };
+};
+
+const MOVE_DAY = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'UTC',
+});
+
+/**
+ * A CONFIRMED appointment moves only to a later time, up to the seventh day after the day it was
+ * confirmed for (client requirements, 2026-12-10, D-036). The desk and the agent alike: the
+ * clinic holds the confirmed slot for the patient, and the window is how long it holds it.
+ *
+ * A booking still awaiting confirmation has no window, so the agent's own bookings move freely
+ * until reception confirms them. The refusal names the last day, so the desk sees it and the
+ * agent can say it.
+ */
+const refuseOutsideConfirmedWindow = async (
+  db: TenantDb,
+  organisationId: string,
+  existing: repository.AppointmentRow,
+  startAt: Date,
+): Promise<void> => {
+  if (existing.status !== 'CONFIRMED') {
+    return;
+  }
+
+  const timeZone = await repository.organisationTimeZone(db, organisationId);
+  const window = confirmedMoveWindow(existing.confirmedStartAt ?? existing.startAt, timeZone);
+
+  if (!withinConfirmedMoveWindow(window, startAt, timeZone)) {
+    const lastDay = MOVE_DAY.format(new Date(`${window.lastDay}T00:00:00.000Z`));
+    throw new OutsideConfirmedWindowError(
+      `appointment ${existing.id} moved outside its confirmed window`,
+      `A confirmed appointment can only be moved to a later time, up to ${lastDay}.`,
+      [{ field: 'body.startAt', message: `choose a later time, up to ${lastDay}` }],
+      lastDay,
+    );
+  }
 };
 
 const rescheduleWithin = async (
@@ -739,6 +810,8 @@ const rescheduleWithin = async (
   }
 
   const startAt = new Date(input.startAt);
+
+  await refuseOutsideConfirmedWindow(db, organisationId, existing, startAt);
 
   const offerable = await placeAppointment(db, organisationId, {
     // The voice agent names itself; every other mover is the desk (D-026).
@@ -797,11 +870,23 @@ const rescheduleWithin = async (
        * appointment, lost without anybody deleting it.
        */
       notes: existing.notes,
+      // The booking answers travel with it too, for the same reason (2026-12-10).
+      bloodReport: existing.bloodReport,
+      otherReports: existing.otherReports,
+      angiography: existing.angiography,
       /**
        * A move keeps the price it was booked at: it is the same visit at another time. A
        * change of SERVICE is a different visit, so it takes that service's price now.
        */
       priceMinor: serviceId === existing.serviceId ? existing.priceMinor : offerable.priceMinor,
+      /**
+       * The confirmed time travels with the appointment, so a second move is bounded by the
+       * first confirmation and a booking cannot be walked out a week at a time (D-036).
+       */
+      confirmedStartAt:
+        existing.status === 'CONFIRMED'
+          ? (existing.confirmedStartAt ?? existing.startAt)
+          : existing.confirmedStartAt,
     });
   });
 
@@ -924,6 +1009,8 @@ export const changeStatusWithin = async (
     existing.status,
     to,
     to === 'CANCELLED' ? { cancelledAt: now, reason: null } : undefined,
+    // Reception confirming the agent's booking fixes the time a move is bounded by (D-036).
+    to === 'CONFIRMED' ? (existing.confirmedStartAt ?? existing.startAt) : undefined,
   );
 
   if (changed === 0) {

@@ -46,6 +46,14 @@ const REDACTED_KEYS: ReadonlySet<string> = new Set([
   'sex',
   'gender',
   'address',
+  // Where a patient lives and what they were asked when booking (2026-12-10).
+  'area',
+  'city',
+  'otherreports',
+  'bloodreport',
+  'angiography',
+  // Why the agent flagged a call, in its words from the conversation (D-037).
+  'attentionreason',
   'notes',
   'transcript',
   'prescription',

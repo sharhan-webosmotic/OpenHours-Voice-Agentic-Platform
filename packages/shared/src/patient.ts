@@ -34,6 +34,9 @@ const fullName = z
   .describe('patient name');
 
 /** Blank means not collected, exactly as in the clinic sections (D-013). */
+/** The longest area or city name stored. A name, not an address. */
+export const PATIENT_PLACE_MAX = 120;
+
 const optionalText = (max: number) =>
   z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
@@ -116,6 +119,13 @@ export const patientSchema = z.object({
   sex: sex.optional(),
   email: email.optional(),
   notes: optionalText(2000),
+  /**
+   * Where the patient lives, as they said it: an area and a city, never a full address
+   * (client requirements, 2026-12-10). Optional, so every caller that predates them keeps
+   * working, and blank is "not asked". The database holds the same bound.
+   */
+  area: optionalText(PATIENT_PLACE_MAX).optional(),
+  city: optionalText(PATIENT_PLACE_MAX).optional(),
 });
 
 export type PatientInput = z.infer<typeof patientSchema>;

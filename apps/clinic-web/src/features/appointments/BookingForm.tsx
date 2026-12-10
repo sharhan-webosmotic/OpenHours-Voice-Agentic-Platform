@@ -1,10 +1,16 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { bookableServicesFor } from '../clinic/bookableServices';
 import type { AvailabilityReason } from '@clinicai/api-client';
-import { APPOINTMENT_NOTES_MAX, isClinicDay, zonedTimeToUtc } from '@clinicai/shared';
+import {
+  APPOINTMENT_NOTES_MAX,
+  OTHER_REPORTS_MAX,
+  isClinicDay,
+  zonedTimeToUtc,
+} from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { DatePicker } from '../../components/ui/DatePicker';
+import { Field } from '../../components/ui/Field';
 import { Overlay } from '../../components/ui/Overlay';
 import { SelectField, TextAreaField } from '../../components/ui/Input';
 import { Loading } from '../../components/ui/Loading';
@@ -24,6 +30,15 @@ import { usePatientQuery } from '../patients/api';
 import { PatientPicker } from '../patients/PatientPicker';
 import { PatientForm } from '../patients/PatientForm';
 import { useAvailabilityQuery, useBookMutation } from './api';
+
+type YesNo = '' | 'yes' | 'no';
+
+const YES_NO = [
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+] as const;
+
+const yesNo = (value: string): YesNo => (value === 'yes' || value === 'no' ? value : '');
 
 /**
  * Booking an appointment: one scrolling sheet, as the clinic's reference draws it.
@@ -128,6 +143,13 @@ export const BookingForm = ({
   const [timeMode, setTimeMode] = useState<TimeMode>('slot');
   const [otherTime, setOtherTime] = useState('');
   const [notes, setNotes] = useState('');
+  /**
+   * What the patient was asked (client requirements, 2026-12-10), the same three questions the
+   * voice agent asks, so a desk booking records the same facts. Empty is "not asked".
+   */
+  const [bloodReport, setBloodReport] = useState<YesNo>('');
+  const [angiography, setAngiography] = useState<YesNo>('');
+  const [otherReports, setOtherReports] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const toast = useToast();
   const [addingPatient, setAddingPatient] = useState(false);
@@ -268,6 +290,9 @@ export const BookingForm = ({
           serviceId,
           startAt: chosen,
           ...(notes.trim() === '' ? {} : { notes: notes.trim() }),
+          ...(bloodReport === '' ? {} : { bloodReport: bloodReport === 'yes' }),
+          ...(angiography === '' ? {} : { angiography: angiography === 'yes' }),
+          ...(otherReports.trim() === '' ? {} : { otherReports: otherReports.trim() }),
         },
         idempotencyKey,
       }).unwrap();
@@ -540,7 +565,36 @@ export const BookingForm = ({
                 )}
               </Step>
 
-              <Step number={4} title="Notes">
+              <Step number={4} title="Reports and notes">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <SelectField
+                    label="Bringing a blood report"
+                    placeholder="Not asked"
+                    options={YES_NO}
+                    value={bloodReport}
+                    onChange={(value) => {
+                      setBloodReport(yesNo(value));
+                    }}
+                  />
+                  <SelectField
+                    label="Had an angiography"
+                    placeholder="Not asked"
+                    options={YES_NO}
+                    value={angiography}
+                    onChange={(value) => {
+                      setAngiography(yesNo(value));
+                    }}
+                  />
+                </div>
+                <Field
+                  label="Other reports (optional)"
+                  hint="Their names, such as an ECG or an echo report."
+                  maxLength={OTHER_REPORTS_MAX}
+                  value={otherReports}
+                  onChange={(event) => {
+                    setOtherReports(event.target.value);
+                  }}
+                />
                 <TextAreaField
                   label="Notes (optional)"
                   placeholder="Add helpful appointment notes"

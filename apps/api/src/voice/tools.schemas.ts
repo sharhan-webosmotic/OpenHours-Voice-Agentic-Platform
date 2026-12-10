@@ -171,13 +171,67 @@ const newPatient = optional(
 );
 
 /**
+ * A caller's yes or no, kept as not asked when it is neither.
+ *
+ * Unlike `newPatient`, "no" is an answer here and is stored as one: a first visit records
+ * whether the patient is bringing a blood report, and "not asked" is a different fact.
+ */
+const yesNo = optional(
+  z
+    .union([z.boolean(), z.string().trim().toLowerCase()])
+    .transform((value) =>
+      value === true || value === 'true' || value === 'yes'
+        ? true
+        : value === false || value === 'false' || value === 'no'
+          ? false
+          : undefined,
+    ),
+);
+
+/**
+ * The caller wants a consultation, and the SERVER picks which one (client requirements,
+ * 2026-12-10): a first visit for somebody new, a follow-up by the gap since their last
+ * completed visit, each with or without an angiography. The agent never names a tier.
+ */
+const consultation = optional(
+  z
+    .union([z.boolean(), z.string().trim().toLowerCase()])
+    .transform((value) => value === true || value === 'true' || value === 'yes'),
+);
+
+/**
+ * What a consultation turns on, which the caller may be asked: whether they have had an
+ * angiography. Absent is not asked, and a fee is then said both ways.
+ */
+const consultationAnswers = {
+  consultation,
+  angiography: yesNo,
+};
+
+/**
  * `fees` is its own topic so a fee is said only when the caller asks for one (client
  * feedback, 2026-12-09): `services` and `general` name the services without their fees.
+ *
+ * `visit_fee` is THIS CALLER's consultation fee (2026-12-10). It depends on whether they are
+ * in the records and how long since their last visit, so it is worked out from their line,
+ * and no price is ever written into the agent's prompt.
  */
-export const CLINIC_INFO_TOPICS = ['hours', 'address', 'services', 'fees', 'general'] as const;
+export const CLINIC_INFO_TOPICS = [
+  'hours',
+  'address',
+  'services',
+  'fees',
+  'visit_fee',
+  'general',
+] as const;
 
 export const clinicInfoBodySchema = z.object({
   topic: z.enum(CLINIC_INFO_TOPICS).default('general'),
+  /** Read only for `visit_fee`, which is the one answer that depends on who is calling. */
+  callerNumber,
+  fullName: optional(spokenName),
+  newPatient,
+  angiography: yesNo,
 });
 
 /**
@@ -190,10 +244,21 @@ export const lookupPatientBodySchema = z.object({
   fullName: optional(spokenName),
 });
 
+/**
+ * The caller's line, name and answers are read only for a consultation, whose length depends
+ * on whether it is a first visit or a follow-up.
+ */
 export const checkAvailabilityBodySchema = z.object({
   date: clinicDay,
   ...targets,
+  ...consultationAnswers,
+  callerNumber,
+  fullName: optional(spokenName),
+  newPatient,
 });
+
+/** Where a NEW patient lives, as they said it: an area and a city, never an address. */
+const place = optional(z.string().trim().max(120));
 
 export const bookBodySchema = z.object({
   callerNumber,
@@ -213,6 +278,16 @@ export const bookBodySchema = z.object({
   date: clinicDay,
   time: clinicTime,
   ...targets,
+  ...consultationAnswers,
+  /**
+   * A first visit's questions (client requirements, 2026-12-10), stored on the appointment for
+   * the desk. Patient data: never logged, never in an audit row.
+   */
+  bloodReport: yesNo,
+  otherReports: optional(z.string().trim().max(500)),
+  /** Kept only on a NEW record. No tool edits an existing patient. */
+  area: place,
+  city: place,
   ...callIdentifiers,
 });
 

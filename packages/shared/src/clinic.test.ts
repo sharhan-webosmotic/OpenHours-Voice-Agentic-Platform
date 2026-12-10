@@ -414,6 +414,75 @@ describe('serviceSchema', () => {
     expect(updateServiceSchema.parse({ name: 'Medicines' })).toEqual({ name: 'Medicines' });
   });
 
+  it('creates an ordinary service with no visit rule, gap or advance', () => {
+    expect(serviceSchema.parse({ ...medicine, priceMinor: 100 })).toMatchObject({
+      visitRule: null,
+      followUpWithinMonths: null,
+      advanceMinor: null,
+    });
+  });
+
+  it('accepts a follow-up with a gap, and a first visit with an advance', () => {
+    expect(
+      serviceSchema.safeParse({
+        ...medicine,
+        priceMinor: 370_000,
+        visitRule: 'FOLLOW_UP',
+        followUpWithinMonths: 18,
+      }).success,
+    ).toBe(true);
+    expect(
+      serviceSchema.safeParse({
+        ...medicine,
+        priceMinor: 600_000,
+        visitRule: 'FIRST_VISIT',
+        advanceMinor: 60_000,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('refuses a gap on anything but a follow-up', () => {
+    const result = serviceSchema.safeParse({
+      ...medicine,
+      priceMinor: 600_000,
+      visitRule: 'FIRST_VISIT',
+      followUpWithinMonths: 18,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(['followUpWithinMonths']);
+  });
+
+  it('refuses an unknown rule, a zero gap and a negative or fractional advance', () => {
+    expect(
+      serviceSchema.safeParse({ ...medicine, priceMinor: 1, visitRule: 'CHECKUP' }).success,
+    ).toBe(false);
+    expect(
+      serviceSchema.safeParse({
+        ...medicine,
+        priceMinor: 1,
+        visitRule: 'FOLLOW_UP',
+        followUpWithinMonths: 0,
+      }).success,
+    ).toBe(false);
+    expect(serviceSchema.safeParse({ ...medicine, priceMinor: 1, advanceMinor: -1 }).success).toBe(
+      false,
+    );
+    expect(serviceSchema.safeParse({ ...medicine, priceMinor: 1, advanceMinor: 0.5 }).success).toBe(
+      false,
+    );
+  });
+
+  it('takes a gap on update only together with its rule', () => {
+    expect(updateServiceSchema.safeParse({ followUpWithinMonths: 18 }).success).toBe(false);
+    expect(
+      updateServiceSchema.safeParse({ visitRule: 'FOLLOW_UP', followUpWithinMonths: 18 }).success,
+    ).toBe(true);
+    expect(
+      updateServiceSchema.safeParse({ visitRule: 'FIRST_VISIT', followUpWithinMonths: 18 }).success,
+    ).toBe(false);
+    expect(updateServiceSchema.parse({ visitRule: null })).toEqual({ visitRule: null });
+  });
+
   it('rejects a non-positive duration', () => {
     expect(
       serviceSchema.safeParse({
@@ -483,5 +552,25 @@ describe('sarvamMappingSchema', () => {
     const result = sarvamMappingSchema.safeParse({ ...base, toolSecret: 'supplied-by-hand' });
     expect(result.success).toBe(true);
     expect(result.success ? Object.keys(result.data) : []).not.toContain('toolSecret');
+  });
+});
+
+describe('a service the agent does not offer, booked by a call back (D-038)', () => {
+  const base = { name: 'Panchakarma', durationMinutes: 60, priceMinor: null, active: true };
+
+  it('is offered and booked into a slot unless the form says otherwise', () => {
+    expect(serviceSchema.parse(base)).toMatchObject({
+      offeredToCallers: true,
+      bookedByCallback: false,
+    });
+  });
+
+  it('keeps both flags as sent, and an update leaves alone what it does not name', () => {
+    expect(
+      serviceSchema.parse({ ...base, offeredToCallers: false, bookedByCallback: true }),
+    ).toMatchObject({ offeredToCallers: false, bookedByCallback: true });
+    expect(updateServiceSchema.parse({ name: 'Panchakarma therapy' })).not.toHaveProperty(
+      'offeredToCallers',
+    );
   });
 });

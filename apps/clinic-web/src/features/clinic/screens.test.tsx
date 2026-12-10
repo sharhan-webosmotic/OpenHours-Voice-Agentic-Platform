@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWith, stubClient, toasts, user } from '../../test-support/harness';
+import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import {
   agenda,
   appointment,
@@ -168,6 +168,147 @@ describe('services', () => {
       expect(sent?.body).not.toHaveProperty('doctorIds');
     });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('adds a follow-up consultation with its gap and an advance (client requirements, 2026-12-10)', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`POST /api/v1/organisations/${ORGANISATION_ID}/services`]: {
+        status: 201,
+        body: { serviceId: SERVICE_ID },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+    await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
+
+    await userEvent.type(screen.getByLabelText('Service name'), 'Follow-up within 1.5 years');
+    await userEvent.type(screen.getByLabelText('Price in rupees'), '3700');
+    // A gap belongs to a follow-up only, so it waits for the rule.
+    expect(screen.getByLabelText('Follow-up gap in months')).toBeDisabled();
+    await chooseOption(screen.getByRole('combobox', { name: 'Consultation type' }), 'Follow-up');
+    await userEvent.type(screen.getByLabelText('Follow-up gap in months'), '18');
+    await userEvent.type(screen.getByLabelText('Advance in rupees'), '600');
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'POST');
+      expect(sent?.body).toMatchObject({
+        name: 'Follow-up within 1.5 years',
+        priceMinor: 370_000,
+        visitRule: 'FOLLOW_UP',
+        followUpWithinMonths: 18,
+        advanceMinor: 60_000,
+      });
+    });
+  });
+
+  it('sends no rule, gap or advance for an ordinary service', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`POST /api/v1/organisations/${ORGANISATION_ID}/services`]: {
+        status: 201,
+        body: { serviceId: SERVICE_ID },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+    await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
+    await userEvent.type(screen.getByLabelText('Service name'), 'ECG');
+    await userEvent.type(screen.getByLabelText('Price in rupees'), '600');
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'POST');
+      expect(sent?.body).toMatchObject({
+        name: 'ECG',
+        visitRule: null,
+        followUpWithinMonths: null,
+        advanceMinor: null,
+        // A new service is mentioned to callers and booked by the agent, as before D-038.
+        offeredToCallers: true,
+        bookedByCallback: false,
+      });
+    });
+  });
+
+  it('adds a service the agent confirms only when named, booked by callback (D-038)', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`POST /api/v1/organisations/${ORGANISATION_ID}/services`]: {
+        status: 201,
+        body: { serviceId: SERVICE_ID },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+    await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
+    await userEvent.type(screen.getByLabelText('Service name'), 'Panchakarma');
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('switch', { name: 'Mention to callers' })).toBeChecked();
+    expect(dialog.getByRole('switch', { name: 'Booked by callback' })).not.toBeChecked();
+    await userEvent.click(dialog.getByRole('switch', { name: 'Mention to callers' }));
+    await userEvent.click(dialog.getByRole('switch', { name: 'Booked by callback' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'POST');
+      expect(sent?.body).toMatchObject({
+        name: 'Panchakarma',
+        offeredToCallers: false,
+        bookedByCallback: true,
+      });
+    });
+  });
+
+  it('says on the card how the agent treats a hidden, callback service', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+        body: {
+          ...clinic,
+          services: [
+            {
+              ...clinic.services[0],
+              name: 'Panchakarma',
+              offeredToCallers: false,
+              bookedByCallback: true,
+            },
+          ],
+        },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+
+    expect(
+      await screen.findByText(
+        'Confirmed to callers only when they name it. The reception calls the caller back to book.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a consultation rule and its advance on the service card', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+        body: {
+          ...clinic,
+          services: [
+            {
+              ...clinic.services[0],
+              name: 'First visit',
+              visitRule: 'FIRST_VISIT',
+              advanceMinor: 60_000,
+            },
+          ],
+        },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+
+    expect(await screen.findByText('First visit. Advance ₹600.')).toBeInTheDocument();
   });
 
   const editConsultation = async () => {
