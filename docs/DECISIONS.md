@@ -1013,10 +1013,10 @@ on phones per clinic. Each phone reports its model and its SIMs (slot, SIM name,
 where the phone knows it, forwarding status).
 
 **AI hours** are rows per SIM (days as a Monday-first bitmask, a clinic-local start and end, an
-optional name, on or off), created, edited and deleted from the phone or the owner's dashboard
-Phones page, on the same rows. Each row records where it was created and last changed: the phone,
-or the dashboard and the user. The routing mode (always AI, reception, follow the hours) stays in
-the app and never reaches the API. The contract is `docs/features/callflow-devices.md`.
+optional name, on or off), created, edited and deleted from the phone or from the Clinic phones
+tab of the dashboard's Mobile App page (owner only), on the same rows. Each row records
+where it was created and last changed: the phone, or the dashboard and the user. The routing
+mode (always AI, reception, follow the hours) stays in the app and never reaches the API. The contract is `docs/features/callflow-devices.md`.
 
 **Rules that close the gaps:**
 
