@@ -10,7 +10,7 @@ import {
   verifyPassword,
 } from '../../common/passwords.js';
 import { generateOpaqueToken, hashToken } from '../../common/tokens.js';
-import { asSystem } from '../../db/tenant-client.js';
+import { asSystem, type TenantDb } from '../../db/tenant-client.js';
 import * as audit from '../audit/audit.service.js';
 import { signAccessToken } from './auth.tokens.js';
 import * as repository from './auth.repository.js';
@@ -41,7 +41,7 @@ export type LoginResult = {
 };
 
 /** One error for every failure mode, so login never reveals which accounts exist. */
-const loginFailed = (): UnauthorizedError =>
+export const loginFailed = (): UnauthorizedError =>
   new UnauthorizedError('login failed', 'Email or password is incorrect.');
 
 /**
@@ -56,7 +56,7 @@ const loginFailed = (): UnauthorizedError =>
  * enum later is refused until someone decides otherwise, which is the direction that
  * fails closed.
  */
-const organisationAllowsSignIn = (organisationStatus: string | null): boolean =>
+export const organisationAllowsSignIn = (organisationStatus: string | null): boolean =>
   organisationStatus === null || organisationStatus === 'ACTIVE';
 
 const refreshTtl = (): Date =>
@@ -125,60 +125,93 @@ type LoginOutcome =
       readonly audience: LoginAudience;
     };
 
+/** The outcome of checking an email and password, before any session or token exists. */
+export type CredentialCheck =
+  | { readonly kind: 'failed'; readonly reason: string; readonly userId?: string }
+  | { readonly kind: 'verified'; readonly user: repository.AuthUser };
+
+/**
+ * Checks an email and password, and nothing about what they are for.
+ *
+ * SHARED by dashboard login and CallFlow phone sign-in (D-034), so both get the same
+ * lockout, the same decoy work on every refusal, and the same refusal of a deactivated user
+ * or clinic. A second copy would be a second set of rules to keep in step, and the one that
+ * fell behind would be the way in.
+ *
+ * Returns rather than throws, for the reason above `LoginOutcome`: the failed-login counter
+ * written here must commit. It records nothing on success, because a caller may still refuse
+ * a correct password (wrong application, wrong role) and that must not clear a lockout count.
+ */
+export const verifyCredentials = async (
+  db: TenantDb,
+  email: string,
+  password: string,
+): Promise<CredentialCheck> => {
+  const user = await repository.findUserByEmail(db, email);
+
+  if (user === null) {
+    // Spend the same argon2 work as a real verification: otherwise the response time
+    // answers "does this address exist?".
+    await spendVerificationWork(password);
+    return { kind: 'failed', reason: 'unknown-email' };
+  }
+
+  if (user.lockedUntil !== null && user.lockedUntil > new Date()) {
+    await spendVerificationWork(password);
+    return { kind: 'failed', reason: 'locked', userId: user.id };
+  }
+
+  if (user.lockedUntil !== null) {
+    // Reached only when a lock has EXPIRED, because the branch above returns while it
+    // is live. Clearing the counter here, before this attempt is counted, is what stops
+    // an unauthenticated attacker holding an account locked for ever with one wrong
+    // password per window.
+    await repository.clearExpiredLockout(db, user.id);
+  }
+
+  if (user.status !== 'ACTIVE') {
+    await spendVerificationWork(password);
+    return { kind: 'failed', reason: 'inactive', userId: user.id };
+  }
+
+  /**
+   * A deactivated clinic cannot be signed in to, by any of its users.
+   *
+   * Checked here rather than in a middleware because the organisation is a RESULT of
+   * authenticating: there is nothing to check until the user is known. The decoy work
+   * is spent so the response time does not separate this from a wrong password.
+   */
+  if (!organisationAllowsSignIn(user.organisationStatus)) {
+    await spendVerificationWork(password);
+    return { kind: 'failed', reason: 'org-inactive', userId: user.id };
+  }
+
+  if (!(await verifyPassword(user.passwordHash, password))) {
+    await repository.recordFailedLogin(
+      db,
+      user.id,
+      config.LOGIN_MAX_FAILURES,
+      config.LOCKOUT_MINUTES,
+    );
+    return { kind: 'failed', reason: 'bad-password', userId: user.id };
+  }
+
+  return { kind: 'verified', user };
+};
+
 export const login = async (
   email: string,
   password: string,
   audience?: LoginAudience,
 ): Promise<LoginResult> => {
   const outcome = await asSystem('auth.login', async (db): Promise<LoginOutcome> => {
-    const user = await repository.findUserByEmail(db, email);
+    const checked = await verifyCredentials(db, email, password);
 
-    if (user === null) {
-      // Spend the same argon2 work as a real verification: otherwise the response time
-      // answers "does this address exist?".
-      await spendVerificationWork(password);
-      return { kind: 'failed', reason: 'unknown-email' };
+    if (checked.kind === 'failed') {
+      return checked;
     }
 
-    if (user.lockedUntil !== null && user.lockedUntil > new Date()) {
-      await spendVerificationWork(password);
-      return { kind: 'failed', reason: 'locked', userId: user.id };
-    }
-
-    if (user.lockedUntil !== null) {
-      // Reached only when a lock has EXPIRED, because the branch above returns while it
-      // is live. Clearing the counter here, before this attempt is counted, is what stops
-      // an unauthenticated attacker holding an account locked for ever with one wrong
-      // password per window.
-      await repository.clearExpiredLockout(db, user.id);
-    }
-
-    if (user.status !== 'ACTIVE') {
-      await spendVerificationWork(password);
-      return { kind: 'failed', reason: 'inactive', userId: user.id };
-    }
-
-    /**
-     * A deactivated clinic cannot be signed in to, by any of its users.
-     *
-     * Checked here rather than in a middleware because the organisation is a RESULT of
-     * authenticating: there is nothing to check until the user is known. The decoy work
-     * is spent so the response time does not separate this from a wrong password.
-     */
-    if (!organisationAllowsSignIn(user.organisationStatus)) {
-      await spendVerificationWork(password);
-      return { kind: 'failed', reason: 'org-inactive', userId: user.id };
-    }
-
-    if (!(await verifyPassword(user.passwordHash, password))) {
-      await repository.recordFailedLogin(
-        db,
-        user.id,
-        config.LOGIN_MAX_FAILURES,
-        config.LOCKOUT_MINUTES,
-      );
-      return { kind: 'failed', reason: 'bad-password', userId: user.id };
-    }
+    const { user } = checked;
 
     /**
      * AFTER the password has verified, deliberately. Checking before would answer "does

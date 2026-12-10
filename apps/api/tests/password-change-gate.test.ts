@@ -28,6 +28,8 @@ import { createOrganisationGraph, type OrganisationGraph } from './support/fixtu
  */
 
 const PASSWORD = 'correct-horse-battery-staple';
+/** A well-formed id that names nothing: the gate answers before any lookup. */
+const GATE_ID = '00000000-0000-7000-8000-000000000000';
 const app = createApp({ readiness: () => Promise.resolve() });
 
 let org: OrganisationGraph;
@@ -59,12 +61,11 @@ const EXEMPT = new Map<string, string>([
  * a comment: mounting `requireAuth` on one of them later would turn its refusal into a
  * success and fail this suite.
  *
- * DEVICE PAIRING deserves the explicit statement, because issuing a device token is
- * privileged and a temporary password may have been read off a screen or forwarded. Both
- * halves of that chain are closed. `POST /devices/pairing-codes`, which mints a code, is
- * in RECIPES above and refuses a gated user with the gate. `POST /devices/pair` only
- * redeems a code, which a gated user therefore cannot obtain, and it ignores an
- * `Authorization` header entirely.
+ * PHONE SIGN-IN deserves the explicit statement, because issuing a device token is
+ * privileged and a temporary password may have been read off a screen or forwarded.
+ * `POST /devices/sign-in` takes an email and password, not a session, and refuses a
+ * temporary password itself (D-034). The phone's own `/devices/me` routes take a device
+ * token, which a user access token is not.
  */
 const VOICE_TOOL_PATHS = [
   'book',
@@ -108,6 +109,56 @@ const voiceToolEntries = VOICE_TOOL_PATHS.map(
   ],
 );
 
+/**
+ * The CallFlow phone's own routes (D-034), which authenticate with a device token and
+ * nothing else. NOT exemptions, for the same reason as the voice tools: a user access token
+ * is not a credential there, so the proof is that one is refused with a 401.
+ */
+const DEVICE_APP_ROUTES = [
+  ['PUT', '/api/v1/devices/me', '/api/v1/devices/me'],
+  ['POST', '/api/v1/devices/me/sign-out', '/api/v1/devices/me/sign-out'],
+  ['GET', '/api/v1/devices/me/ai-hours', '/api/v1/devices/me/ai-hours'],
+  ['POST', '/api/v1/devices/me/ai-hours', '/api/v1/devices/me/ai-hours'],
+  [
+    'PATCH',
+    '/api/v1/devices/me/ai-hours/:aiHoursId',
+    '/api/v1/devices/me/ai-hours/00000000-0000-7000-8000-000000000000',
+  ],
+  [
+    'DELETE',
+    '/api/v1/devices/me/ai-hours/:aiHoursId',
+    '/api/v1/devices/me/ai-hours/00000000-0000-7000-8000-000000000000?version=1',
+  ],
+] as const;
+
+const deviceAppEntries = DEVICE_APP_ROUTES.map(
+  ([method, path, url]): [
+    string,
+    { readonly reason: string; readonly prove: (token: string) => Promise<void> },
+  ] => [
+    `${method} ${path}`,
+    {
+      reason: 'authenticated by a CallFlow device token; a user access token is not one',
+      prove: async (token: string) => {
+        const agent = request(app);
+        const call =
+          method === 'GET'
+            ? agent.get(url)
+            : method === 'PUT'
+              ? agent.put(url)
+              : method === 'PATCH'
+                ? agent.patch(url)
+                : method === 'DELETE'
+                  ? agent.delete(url)
+                  : agent.post(url);
+        const response = await call.set('Authorization', `Bearer ${token}`).send({});
+
+        expect(response.status).toBe(401);
+      },
+    },
+  ],
+);
+
 const NO_USER_SESSION = new Map<
   string,
   { readonly reason: string; readonly prove: (token: string, email: string) => Promise<void> }
@@ -130,35 +181,33 @@ const NO_USER_SESSION = new Map<
     },
   ],
   [
-    'POST /api/v1/devices/pair',
+    'POST /api/v1/devices/sign-in',
     {
-      reason: 'redeems a code a gated user cannot obtain, and ignores an Authorization header',
-      prove: async (token) => {
+      reason: 'a credential exchange, which ignores an Authorization header',
+      prove: async (token, email) => {
+        // The header is ignored, and the credentials are checked on their own merits: this
+        // user is not a clinic owner, so the phone is refused rather than signed in.
         const response = await request(app)
-          .post('/api/v1/devices/pair')
+          .post('/api/v1/devices/sign-in')
           .set('Authorization', `Bearer ${token}`)
-          .send({ code: 'ZZZZZZ', label: 'Reception phone' });
+          .send({
+            email,
+            password: PASSWORD,
+            installId: 'gate-install-0001',
+            device: {
+              manufacturer: 'Test',
+              model: 'Phone',
+              androidVersion: '14',
+              appVersion: '1.0.0',
+            },
+            sims: [],
+          });
 
-        // Refused on the code, not authenticated by the token.
-        expect(response.status).toBe(401);
+        expect(response.status).toBe(403);
       },
     },
   ],
-  [
-    'GET /api/v1/forwarding/schedules',
-    {
-      reason: 'authenticates a paired device, which has no user and no password',
-      prove: async (token) => {
-        // `requireDevice` wants `x-device-token`, and a JWT is not one, so a user access
-        // token is not a credential on this route at all.
-        const response = await request(app)
-          .get('/api/v1/forwarding/schedules')
-          .set('Authorization', `Bearer ${token}`);
-
-        expect(response.status).toBe(401);
-      },
-    },
-  ],
+  ...deviceAppEntries,
   ...voiceToolEntries,
   [
     'POST /webhooks/sarvam/:secret',
@@ -188,18 +237,63 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
     async (token) =>
       (await request(app).get('/api/v1/audit-logs').set('Authorization', `Bearer ${token}`)).status,
   ],
+  /**
+   * The dashboard's view of the clinic's phones and their AI hours (D-034). A temporary
+   * password may not list, sign out or change a phone. The gate answers before the body is
+   * read, so the ids need not exist.
+   */
   [
-    'POST /api/v1/devices/pairing-codes',
+    'GET /api/v1/devices',
+    async (token) =>
+      (await request(app).get('/api/v1/devices').set('Authorization', `Bearer ${token}`)).status,
+  ],
+  [
+    'GET /api/v1/devices/:deviceId',
+    async (token) =>
+      (await request(app).get(`/api/v1/devices/${GATE_ID}`).set('Authorization', `Bearer ${token}`))
+        .status,
+  ],
+  [
+    'POST /api/v1/devices/:deviceId/sign-out',
     async (token) =>
       (
         await request(app)
-          .post('/api/v1/devices/pairing-codes')
+          .post(`/api/v1/devices/${GATE_ID}/sign-out`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
+    'POST /api/v1/devices/:deviceId/ai-hours',
+    async (token) =>
+      (
+        await request(app)
+          .post(`/api/v1/devices/${GATE_ID}/ai-hours`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({})
+      ).status,
+  ],
+  [
+    'PATCH /api/v1/devices/:deviceId/ai-hours/:aiHoursId',
+    async (token) =>
+      (
+        await request(app)
+          .patch(`/api/v1/devices/${GATE_ID}/ai-hours/${GATE_ID}`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({})
+      ).status,
+  ],
+  [
+    'DELETE /api/v1/devices/:deviceId/ai-hours/:aiHoursId',
+    async (token) =>
+      (
+        await request(app)
+          .delete(`/api/v1/devices/${GATE_ID}/ai-hours/${GATE_ID}?version=1`)
           .set('Authorization', `Bearer ${token}`)
       ).status,
   ],
   [
     // A temporary password must not be enough to fetch the app, which is the step before
-    // pairing a phone to the clinic.
+    // signing a phone in to the clinic.
     'GET /api/v1/devices/android-apk-url',
     async (token) =>
       (

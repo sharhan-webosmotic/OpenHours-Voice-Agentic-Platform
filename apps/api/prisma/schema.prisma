@@ -99,6 +99,8 @@ model Organisation {
   phoneNumbers        PhoneNumber[]
   voiceAgents         VoiceAgent[]
   devices             Device[]
+  deviceSims          DeviceSim[]
+  aiHours             AiHours[]
   pairingCodes        PairingCode[]
   notifications       Notification[]
   auditLogs           AuditLog[]
@@ -164,6 +166,9 @@ model User {
   addedVisitCharges VisitCharge[]
   chargeRevisions   VisitChargeRevision[]
   supportSessions   SupportSession[]
+  signedInDevices   Device[]              @relation("DeviceSignedInUser")
+  createdAiHours    AiHours[]             @relation("AiHoursCreatedBy")
+  updatedAiHours    AiHours[]             @relation("AiHoursUpdatedBy")
 
   @@index([organisationId, status])
   @@index([organisationId, role])
@@ -279,21 +284,124 @@ model VoiceAgent {
   @@map("voice_agents")
 }
 
+/// A CallFlow phone signed in to a clinic (D-034).
 model Device {
   id             String    @id @db.Uuid
   organisationId String    @map("organisation_id") @db.Uuid
   label          String
-  /// SHA-256 of the device token. Scoped to forwarding endpoints only.
+  /// SHA-256 of the device token. Accepted only by the device endpoints.
   tokenHash      String    @unique @map("token_hash")
   lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  /// Set when the phone is signed out, from the phone or the dashboard. Cleared by signing in again.
   revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+  /// The phone's own identifier (Android's ANDROID_ID), so signing in again on the same
+  /// phone finds the same row and its AI hours. Unique within a clinic only: it is sent by
+  /// the phone, so it must never reach another clinic's row.
+  installId      String?   @map("install_id")
+  manufacturer   String?
+  model          String?
+  androidVersion String?   @map("android_version")
+  appVersion     String?   @map("app_version")
+  /// The owner whose password signed the phone in. The phone stops working when this user
+  /// can no longer sign one in (deactivated, moved, no longer the owner).
+  signedInUserId String?   @map("signed_in_user_id") @db.Uuid
+  signedInAt     DateTime? @map("signed_in_at") @db.Timestamptz(6)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  signedInUser User?        @relation("DeviceSignedInUser", fields: [signedInUserId], references: [id], onDelete: Restrict)
+  sims         DeviceSim[]
+  aiHours      AiHours[]
 
+  @@unique([organisationId, installId])
   @@index([organisationId, revokedAt])
   @@map("devices")
+}
+
+enum SimForwardingStatus {
+  NOT_SET
+  SET_NOT_TESTED
+  VERIFIED
+
+  @@map("sim_forwarding_status")
+}
+
+enum AiHoursSource {
+  DASHBOARD
+  DEVICE
+
+  @@map("ai_hours_source")
+}
+
+/// One SIM slot of a CallFlow phone, as the phone last reported it (D-034).
+///
+/// One row per slot for the life of the device. A SIM the phone no longer reports is
+/// marked removed rather than deleted, so a SIM taken out for a moment does not take its
+/// AI hours with it.
+model DeviceSim {
+  id               String              @id @db.Uuid
+  organisationId   String              @map("organisation_id") @db.Uuid
+  deviceId         String              @map("device_id") @db.Uuid
+  slot             Int
+  /// What Android calls the SIM, e.g. "Jio True5G".
+  simName          String?             @map("sim_name")
+  /// The network, e.g. "Jio", "Vi", "Airtel".
+  carrierName      String?             @map("carrier_name")
+  /// The clinic's own number on this SIM, E.164. Often unknown: Android rarely reveals it.
+  phoneNumber      String?             @map("phone_number")
+  forwardingStatus SimForwardingStatus @default(NOT_SET) @map("forwarding_status")
+  verifiedAt       DateTime?           @map("verified_at") @db.Timestamptz(6)
+  removedAt        DateTime?           @map("removed_at") @db.Timestamptz(6)
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  device       Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  aiHours      AiHours[]
+
+  @@unique([deviceId, slot])
+  /// The target of ai_hours' composite key, which is what ties hours to a SIM of THEIR phone.
+  @@unique([id, deviceId])
+  @@index([organisationId, deviceId])
+  @@map("device_sims")
+}
+
+/// A window of AI hours on one SIM of one phone (D-034).
+///
+/// Clinic-local minutes from midnight, resolved against organisations.timezone. An end
+/// before the start runs past midnight. `version` rises with every edit, so a stale edit
+/// from the phone or the dashboard is refused instead of silently overwriting the other.
+model AiHours {
+  id              String        @id @db.Uuid
+  organisationId  String        @map("organisation_id") @db.Uuid
+  deviceId        String        @map("device_id") @db.Uuid
+  deviceSimId     String        @map("device_sim_id") @db.Uuid
+  name            String?
+  /// Bit 0 is Monday, bit 6 is Sunday.
+  daysMask        Int           @map("days_mask")
+  startMinute     Int           @map("start_minute")
+  endMinute       Int           @map("end_minute")
+  enabled         Boolean       @default(true)
+  version         Int           @default(1)
+  /// Where the row was created. DEVICE means on the phone it belongs to.
+  source          AiHoursSource
+  /// The dashboard user who created it. NULL when it was created on the phone.
+  createdByUserId String?       @map("created_by_user_id") @db.Uuid
+  updatedSource   AiHoursSource @map("updated_source")
+  updatedByUserId String?       @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organisation  Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  device        Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceSim     DeviceSim    @relation(fields: [deviceSimId, deviceId], references: [id, deviceId], onDelete: Cascade)
+  createdByUser User?        @relation("AiHoursCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedByUser User?        @relation("AiHoursUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, deviceId])
+  @@index([deviceSimId])
+  @@map("ai_hours")
 }
 
 model PairingCode {

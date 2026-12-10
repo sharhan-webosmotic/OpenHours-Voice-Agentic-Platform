@@ -98,6 +98,29 @@ export class ConflictError extends AppError {
  */
 export class SlotUnavailableError extends ConflictError {}
 
+/**
+ * Two windows of AI hours on one SIM would share time (D-034).
+ *
+ * Its own `type` because the CallFlow app answers it differently from a stale edit: this one
+ * asks the person to change the times, the other reloads the list.
+ */
+export class AiHoursOverlapError extends AppError {
+  readonly status = 409;
+  readonly type = `${PROBLEM_BASE}/ai-hours-overlap`;
+  readonly title = 'AI Hours Overlap';
+}
+
+/**
+ * An edit named a version that is no longer the current one: the phone or the dashboard
+ * changed the row first (D-034). The client reloads and tries again rather than overwriting
+ * a change it never saw.
+ */
+export class StaleVersionError extends AppError {
+  readonly status = 409;
+  readonly type = `${PROBLEM_BASE}/stale-version`;
+  readonly title = 'Stale Version';
+}
+
 export class TooManyRequestsError extends AppError {
   readonly status = 429;
   readonly type = `${PROBLEM_BASE}/too-many-requests`;

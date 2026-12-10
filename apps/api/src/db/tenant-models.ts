@@ -7,6 +7,7 @@
  * loudly instead of quietly escaping the application lock.
  */
 export const TENANT_MODELS: ReadonlySet<string> = new Set([
+  'AiHours',
   'Appointment',
   'AuditLog',
   'Call',
@@ -18,6 +19,7 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'ClinicProfile',
   'ClinicTelephony',
   'Device',
+  'DeviceSim',
   'Doctor',
   'DoctorService',
   'DoctorTimeOff',

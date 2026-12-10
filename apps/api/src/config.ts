@@ -140,8 +140,6 @@ const configSchema = z
     AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
     AUTH_RATE_LIMIT_MAX_PER_IP: z.coerce.number().int().positive().default(10),
     AUTH_RATE_LIMIT_MAX_PER_EMAIL: z.coerce.number().int().positive().default(5),
-    /** Lifetime of a device pairing code, in minutes. */
-    PAIRING_CODE_TTL_MINUTES: z.coerce.number().int().positive().default(10),
     /** Set Secure on cookies. Off only for plain-HTTP local development. */
     COOKIE_SECURE: z
       .enum(['true', 'false'])

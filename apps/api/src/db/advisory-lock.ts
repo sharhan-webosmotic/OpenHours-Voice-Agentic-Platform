@@ -37,3 +37,35 @@ export const lockVisitCharges = async (
 ): Promise<void> => {
   await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`visit_charges:${organisationId}:${appointmentId}`}, 0))`;
 };
+
+/**
+ * Holds one phone's sign-in for the rest of the transaction (D-034).
+ *
+ * Signing in finds the clinic's device by the phone's install id and either reuses it or
+ * creates it. Two sign-ins from one phone arriving together would both find nothing and both
+ * create, and the second would fail on the unique key. Holding this makes the second wait and
+ * find the first's row. Same rules and the same reason for raw SQL as `lockDoctorTimeline`.
+ */
+export const lockDeviceInstall = async (
+  db: TenantDb,
+  organisationId: string,
+  installId: string,
+): Promise<void> => {
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`device_install:${organisationId}:${installId}`}, 0))`;
+};
+
+/**
+ * Holds one SIM's AI hours for the rest of the transaction (D-034).
+ *
+ * Two windows that overlap must never both be saved on one SIM, and the check reads the SIM's
+ * other windows before writing. The phone and the dashboard saving together would each read
+ * before the other wrote. Holding this makes the second wait and read what the first wrote.
+ * Same rules and the same reason for raw SQL as `lockDoctorTimeline`.
+ */
+export const lockSimAiHours = async (
+  db: TenantDb,
+  organisationId: string,
+  deviceSimId: string,
+): Promise<void> => {
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`ai_hours:${organisationId}:${deviceSimId}`}, 0))`;
+};

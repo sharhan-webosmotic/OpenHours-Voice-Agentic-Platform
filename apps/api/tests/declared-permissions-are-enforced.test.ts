@@ -524,6 +524,63 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       return response.status;
     },
   ],
+  /**
+   * The clinic's CallFlow phones (D-034), driven against the fixture's phone. A granted role
+   * reaches the route and may get a 404 for an id that names nothing (an AI hours window or a
+   * SIM), which is not a 403 and so proves the permission check let it through.
+   */
+  [
+    'GET /api/v1/devices',
+    async (token) =>
+      (await request(app).get('/api/v1/devices').set('Authorization', `Bearer ${token}`)).status,
+  ],
+  [
+    'GET /api/v1/devices/:deviceId',
+    async (token) =>
+      (
+        await request(app)
+          .get(`/api/v1/devices/${org.ids.devices ?? ''}`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
+    'POST /api/v1/devices/:deviceId/sign-out',
+    async (token) =>
+      (
+        await request(app)
+          .post(`/api/v1/devices/${org.ids.devices ?? ''}/sign-out`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
+    'POST /api/v1/devices/:deviceId/ai-hours',
+    async (token) =>
+      (
+        await request(app)
+          .post(`/api/v1/devices/${org.ids.devices ?? ''}/ai-hours`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ simId: uuidV7(), daysMask: 1, startMinute: 600, endMinute: 660 })
+      ).status,
+  ],
+  [
+    'PATCH /api/v1/devices/:deviceId/ai-hours/:aiHoursId',
+    async (token) =>
+      (
+        await request(app)
+          .patch(`/api/v1/devices/${org.ids.devices ?? ''}/ai-hours/${uuidV7()}`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ version: 1, enabled: false })
+      ).status,
+  ],
+  [
+    'DELETE /api/v1/devices/:deviceId/ai-hours/:aiHoursId',
+    async (token) =>
+      (
+        await request(app)
+          .delete(`/api/v1/devices/${org.ids.devices ?? ''}/ai-hours/${uuidV7()}?version=1`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
   [
     'GET /api/v1/calls/:callId/recording-url',
     async (token) => {
@@ -837,6 +894,14 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/calls/:callId/recording-url': 'recordings:read',
   // The cell that admits a user to the dashboard's Mobile App page (2026-12-08).
   'GET /api/v1/devices/android-apk-url': 'clinic_settings:read',
+  // D-034: the clinic's CallFlow phones. Reaching a phone at all is `devices:read`, which the
+  // AI hours routes declare. The service then checks the `forwarding_schedules` action too.
+  'GET /api/v1/devices': 'devices:read',
+  'GET /api/v1/devices/:deviceId': 'devices:read',
+  'POST /api/v1/devices/:deviceId/sign-out': 'devices:write',
+  'POST /api/v1/devices/:deviceId/ai-hours': 'devices:read',
+  'PATCH /api/v1/devices/:deviceId/ai-hours/:aiHoursId': 'devices:read',
+  'DELETE /api/v1/devices/:deviceId/ai-hours/:aiHoursId': 'devices:read',
   'GET /api/v1/patients': 'patients:read',
   'POST /api/v1/patients': 'patients:write',
   'GET /api/v1/patients/:patientId': 'patients:read',

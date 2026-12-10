@@ -25,7 +25,7 @@ import { requestContextMiddleware } from './common/request-context.middleware.js
 import type { ReadinessProbe } from './health/health.service.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { devicesRouter } from './modules/devices/devices.routes.js';
-import { forwardingRouter } from './modules/devices/forwarding.routes.js';
+import { deviceAppRouter } from './modules/devices/device-app.routes.js';
 import { supportSessionsRouter } from './modules/support-sessions/support-sessions.routes.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { organisationsRouter } from './modules/organisations/organisations.routes.js';
@@ -99,8 +99,10 @@ const buildCorsOptions = (config: Config): CorsOptions => ({
  */
 export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   ['/api/v1/auth', authRouter],
+  // The phone's own `/me` routes before the dashboard's `/:deviceId` ones on the same prefix,
+  // so `me` is never read as a device id (D-034).
+  ['/api/v1/devices', deviceAppRouter],
   ['/api/v1/devices', devicesRouter],
-  ['/api/v1/forwarding', forwardingRouter],
   ['/api/v1/support-sessions', supportSessionsRouter],
   ['/api/v1/audit-logs', auditRouter],
   ['/api/v1/organisations', organisationsRouter],

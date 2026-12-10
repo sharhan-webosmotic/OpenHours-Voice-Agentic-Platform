@@ -58,12 +58,16 @@ const refreshCookieOptions = (expiresAt: Date): CookieOptions => ({
  * cannot be ground down from many addresses. Lockout handles the slow case; these handle
  * the fast one. Both are module singletons with an in-memory store, which is why
  * authRouter lets a test supply its own.
+ *
+ * Exported because CallFlow phone sign-in (D-034) takes the same email and password and
+ * counts against the SAME buckets: two endpoints with a bucket each would double the guesses
+ * an attacker gets per minute.
  */
-const loginIpLimiter = createRateLimiter({
+export const loginIpLimiter = createRateLimiter({
   windowMs: config.AUTH_RATE_LIMIT_WINDOW_MS,
   limit: config.AUTH_RATE_LIMIT_MAX_PER_IP,
 });
-const loginEmailLimiter = createRateLimiter({
+export const loginEmailLimiter = createRateLimiter({
   windowMs: config.AUTH_RATE_LIMIT_WINDOW_MS,
   limit: config.AUTH_RATE_LIMIT_MAX_PER_EMAIL,
   // Lower-cased so capitalisation cannot buy a fresh bucket; emails are citext anyway.
