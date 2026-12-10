@@ -32,6 +32,11 @@ export const listCallsQuerySchema = z.object({
     ),
   /** Matched against the caller's number. Digits only; two or more or it is ignored. */
   q: z.string().trim().min(1).max(100).optional(),
+  /** `true` lists only the calls the agent flagged as needing attention (D-037). */
+  needsAttention: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === 'true')),
   cursor: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   /** A platform role must name the clinic it is asking about, as elsewhere. */
@@ -65,6 +70,9 @@ const callViewSchema = z.object({
   callerName: z.string().nullable(),
   /** The line was a patient's before the call began. Null for a platform role. */
   knownCaller: z.boolean().nullable(),
+  /** The agent flagged the call (D-037). The reason is PHI; null for a platform role. */
+  needsAttention: z.boolean(),
+  attentionReason: z.string().nullable(),
   createdAt: z.string(),
 });
 

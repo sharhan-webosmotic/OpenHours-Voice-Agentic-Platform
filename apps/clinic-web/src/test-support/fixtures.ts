@@ -316,6 +316,8 @@ export const call: CallView = {
   summary: null,
   callerName: null,
   knownCaller: true,
+  needsAttention: false,
+  attentionReason: null,
   createdAt: '2026-11-02T06:31:40.000Z',
 };
 

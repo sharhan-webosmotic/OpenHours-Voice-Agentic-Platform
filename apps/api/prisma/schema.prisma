@@ -896,6 +896,11 @@ model Call {
   /// PHI: the name the caller gave on the call, as Sarvam's model heard it (`user_name`). Not a
   /// patient record and never matched against one; speech recognition mishears names.
   callerName      String?          @map("caller_name")
+  /// The agent flagged a call it could not handle, its `needs_attention` output variable
+  /// (D-037). Only ever set true by a delivery, never cleared: nothing clears it by design.
+  needsAttention  Boolean          @default(false) @map("needs_attention")
+  /// PHI: why, in the agent's words (`attention_reason`). Model-written from the conversation.
+  attentionReason String?          @map("attention_reason")
   createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 

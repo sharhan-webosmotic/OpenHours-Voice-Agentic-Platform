@@ -364,6 +364,33 @@ describe('the agent output variables (2026-11-30)', () => {
     });
   });
 
+  it('flags a call the agent could not handle, and a later delivery does not clear it (D-037)', async () => {
+    const interactionId = `20261210/attention_${Date.now()}`;
+    const flagged = await storeEvent(
+      payload(interactionId, {
+        output_agent_variables: {
+          needs_attention: 'yes',
+          attention_reason: 'Asked for Panchakarma availability.',
+        },
+      }),
+    );
+    await processWebhookEvent(flagged, stub({ interaction: confirmed(interactionId) }));
+
+    const repeat = await storeEvent(
+      payload(interactionId, { output_agent_variables: { call_summary: 'A later delivery.' } }),
+    );
+    await processWebhookEvent(repeat, stub({ interaction: confirmed(interactionId) }));
+
+    expect(
+      await asPlatform(ownerClient(), (tx) =>
+        tx.call.findFirst({
+          where: { externalCallId: interactionId },
+          select: { needsAttention: true, attentionReason: true },
+        }),
+      ),
+    ).toEqual({ needsAttention: true, attentionReason: 'Asked for Panchakarma availability.' });
+  });
+
   it('backfills them from stored events, fills only what is empty, and is safe to repeat', async () => {
     const interactionId = `20261130/backfill_${Date.now()}`;
     const eventId = await storeEvent(

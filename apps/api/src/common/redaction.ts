@@ -52,6 +52,8 @@ const REDACTED_KEYS: ReadonlySet<string> = new Set([
   'otherreports',
   'bloodreport',
   'angiography',
+  // Why the agent flagged a call, in its words from the conversation (D-037).
+  'attentionreason',
   'notes',
   'transcript',
   'prescription',

@@ -1093,3 +1093,25 @@ The refusal names the last day, so the desk sees it and the agent can say it.
 
 **Why:** the clinic holds a confirmed slot for the patient and wants a move to stay close to it.
 A booking reception has not confirmed yet is still being arranged, so it is left free.
+
+## D-037 The agent flags a call it could not handle, and the flag is a badge, not a task
+
+Decided 2026-12-10 with the clinic (client requirement 7). WhatsApp hand-off is out for now.
+
+**What:** the agent has two post-call output variables, `needs_attention` (yes or no) and
+`attention_reason` (why, in its words). A yes marks the call `needs_attention`, with the reason
+kept as patient data: masked for platform roles, redacted from logs, bounded at 300 characters.
+A later delivery may set the flag, never clear it.
+
+The Calls page shows a "Needs attention" badge on a flagged call ahead of how it ended, a filter
+for flagged calls (`?attention=flagged` opens it), and the reason in the call sheet, marked as
+the AI receptionist's. The flag is never cleared: every role stays read-only on `call_history`,
+so there is no "handled" state, by the clinic's choice.
+
+The overview's "Needs Attention" card is unchanged and still counts unanswered calls (missed,
+abandoned, failed). The two are different things under similar names, which is a known overlap
+to revisit if the clinic wants one count.
+
+**Why:** a call the agent cannot handle is one reception has to return, and the agent is the only
+party that knows it at the end of the call. A flag the clinic cannot clear avoids a permission
+change, and the date filter keeps the list workable.

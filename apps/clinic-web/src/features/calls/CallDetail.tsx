@@ -157,6 +157,22 @@ export const CallDetail = ({
             <Badge kind={statusBadge(call.status)}>{statusLabel(call.status)}</Badge>
           </div>
 
+          {call.needsAttention && (
+            <Alert kind="danger">
+              {/*
+               * D-037: the agent flagged a call it could not handle. Its reason is its own words,
+               * and says so, as the summary does.
+               */}
+              <strong className="font-semibold">Needs attention.</strong>{' '}
+              {call.attentionReason ?? 'The AI receptionist flagged this call and gave no reason.'}
+              {call.attentionReason !== null && (
+                <span className="block text-xs">
+                  Flagged by the AI receptionist after the call.
+                </span>
+              )}
+            </Alert>
+          )}
+
           {call.summary === null ? (
             <p className="m-0 text-muted text-xs leading-relaxed">
               {/*

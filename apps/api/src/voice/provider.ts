@@ -52,6 +52,10 @@ export type CallEvent = {
     readonly summary: string | null;
     /** The name the caller gave, as heard. Not a patient record. */
     readonly callerName: string | null;
+    /** The agent flagged the call for the clinic: something it could not handle (D-037). */
+    readonly needsAttention: boolean;
+    /** Why, in the agent's words. PHI. Null when it gave none. */
+    readonly attentionReason: string | null;
   };
 };
 

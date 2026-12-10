@@ -61,10 +61,18 @@ describe('redactValue, nested objects', () => {
       redactValue({
         patient: { area: 'Navrangpura', city: 'Ahmedabad' },
         appointment: { otherReports: 'Lipid profile', bloodReport: true, angiography: false },
+        call: { attentionReason: 'Wants Panchakarma timings' },
       }),
     );
 
-    for (const value of ['Navrangpura', 'Ahmedabad', 'Lipid profile', 'true', 'false']) {
+    for (const value of [
+      'Navrangpura',
+      'Ahmedabad',
+      'Lipid profile',
+      'true',
+      'false',
+      'Panchakarma',
+    ]) {
       expect(serialized).not.toContain(value);
     }
   });

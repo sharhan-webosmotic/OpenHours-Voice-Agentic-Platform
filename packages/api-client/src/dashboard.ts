@@ -541,6 +541,12 @@ export type CallView = {
    * caller's (2026-12-01). Null for a platform role.
    */
   readonly knownCaller: boolean | null;
+  /**
+   * The AI receptionist flagged the call as one it could not handle (D-037), and why, in its
+   * words. The reason is null for a platform role.
+   */
+  readonly needsAttention: boolean;
+  readonly attentionReason: string | null;
   readonly createdAt: string;
 };
 
@@ -666,6 +672,8 @@ export type CallListQuery = {
   readonly status?: readonly CallStatus[] | undefined;
   /** Matched against the CALLER's number. The clinic's own number matches nothing. */
   readonly q?: string | undefined;
+  /** Only the calls the AI receptionist flagged (D-037). */
+  readonly needsAttention?: boolean | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 };
