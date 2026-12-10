@@ -104,8 +104,6 @@ const configuration = (overrides: Partial<ClinicConfiguration> = {}): ClinicConf
       visitRule: null,
       followUpWithinMonths: null,
       advanceMinor: null,
-      offeredToCallers: true,
-      bookedByCallback: false,
     },
     {
       id: 's2',
@@ -118,8 +116,6 @@ const configuration = (overrides: Partial<ClinicConfiguration> = {}): ClinicConf
       visitRule: null,
       followUpWithinMonths: null,
       advanceMinor: null,
-      offeredToCallers: true,
-      bookedByCallback: false,
     },
   ],
   doctors: [
@@ -289,8 +285,6 @@ describe('what is baked in', () => {
           visitRule: null,
           followUpWithinMonths: null,
           advanceMinor: null,
-          offeredToCallers: true,
-          bookedByCallback: false,
         },
         {
           id: 's2',
@@ -303,8 +297,6 @@ describe('what is baked in', () => {
           visitRule: null,
           followUpWithinMonths: null,
           advanceMinor: null,
-          offeredToCallers: true,
-          bookedByCallback: false,
         },
       ],
     });
@@ -329,8 +321,6 @@ describe('what is baked in', () => {
           visitRule: null,
           followUpWithinMonths: null,
           advanceMinor: null,
-          offeredToCallers: true,
-          bookedByCallback: false,
         },
         {
           id: 's2',
@@ -343,37 +333,12 @@ describe('what is baked in', () => {
           visitRule: null,
           followUpWithinMonths: null,
           advanceMinor: null,
-          offeredToCallers: true,
-          bookedByCallback: false,
         },
       ],
     });
 
     expect(text).not.toContain('Medicine');
     expect(text).toMatch(/Dressing: 20 minutes, price decided at the visit, so do not quote one/);
-  });
-
-  it('leaves out a service kept off the lists the agent reads (D-038)', () => {
-    const text = render({
-      services: [
-        {
-          id: 's1',
-          name: 'Panchakarma',
-          durationMinutes: 60,
-          priceMinor: null,
-          active: true,
-          bookable: true,
-          priceAtVisit: false,
-          visitRule: null,
-          followUpWithinMonths: null,
-          advanceMinor: null,
-          offeredToCallers: false,
-          bookedByCallback: true,
-        },
-      ],
-    });
-
-    expect(text).not.toContain('Panchakarma');
   });
 
   it('includes only the active frequently asked answers, verbatim', () => {

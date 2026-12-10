@@ -225,67 +225,8 @@ describe('services', () => {
         visitRule: null,
         followUpWithinMonths: null,
         advanceMinor: null,
-        // A new service is mentioned to callers and booked by the agent, as before D-038.
-        offeredToCallers: true,
-        bookedByCallback: false,
       });
     });
-  });
-
-  it('adds a service the agent confirms only when named, booked by callback (D-038)', async () => {
-    const stub = signedIn({
-      ...baseRoutes,
-      [`POST /api/v1/organisations/${ORGANISATION_ID}/services`]: {
-        status: 201,
-        body: { serviceId: SERVICE_ID },
-      },
-    });
-
-    renderWith(<ServicesPage />, stub);
-    await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
-    await userEvent.type(screen.getByLabelText('Service name'), 'Panchakarma');
-    const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByRole('switch', { name: 'Mention to callers' })).toBeChecked();
-    expect(dialog.getByRole('switch', { name: 'Booked by callback' })).not.toBeChecked();
-    await userEvent.click(dialog.getByRole('switch', { name: 'Mention to callers' }));
-    await userEvent.click(dialog.getByRole('switch', { name: 'Booked by callback' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
-
-    await waitFor(() => {
-      const sent = stub.calls.requests.find((request) => request.method === 'POST');
-      expect(sent?.body).toMatchObject({
-        name: 'Panchakarma',
-        offeredToCallers: false,
-        bookedByCallback: true,
-      });
-    });
-  });
-
-  it('says on the card how the agent treats a hidden, callback service', async () => {
-    const stub = signedIn({
-      ...baseRoutes,
-      [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
-        body: {
-          ...clinic,
-          services: [
-            {
-              ...clinic.services[0],
-              name: 'Panchakarma',
-              offeredToCallers: false,
-              bookedByCallback: true,
-            },
-          ],
-        },
-      },
-    });
-
-    renderWith(<ServicesPage />, stub);
-
-    expect(
-      await screen.findByText(
-        'Confirmed to callers only when they name it. The reception calls the caller back to book.',
-      ),
-    ).toBeInTheDocument();
   });
 
   it('shows a consultation rule and its advance on the service card', async () => {

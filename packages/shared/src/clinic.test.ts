@@ -554,23 +554,3 @@ describe('sarvamMappingSchema', () => {
     expect(result.success ? Object.keys(result.data) : []).not.toContain('toolSecret');
   });
 });
-
-describe('a service the agent does not offer, booked by a call back (D-038)', () => {
-  const base = { name: 'Panchakarma', durationMinutes: 60, priceMinor: null, active: true };
-
-  it('is offered and booked into a slot unless the form says otherwise', () => {
-    expect(serviceSchema.parse(base)).toMatchObject({
-      offeredToCallers: true,
-      bookedByCallback: false,
-    });
-  });
-
-  it('keeps both flags as sent, and an update leaves alone what it does not name', () => {
-    expect(
-      serviceSchema.parse({ ...base, offeredToCallers: false, bookedByCallback: true }),
-    ).toMatchObject({ offeredToCallers: false, bookedByCallback: true });
-    expect(updateServiceSchema.parse({ name: 'Panchakarma therapy' })).not.toHaveProperty(
-      'offeredToCallers',
-    );
-  });
-});

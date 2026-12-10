@@ -171,8 +171,6 @@ export const clinicDetailResponseSchema = z.object({
       visitRule: z.enum(VISIT_RULES).nullable(),
       followUpWithinMonths: z.number().int().nullable(),
       advanceMinor: z.number().int().nullable(),
-      offeredToCallers: z.boolean(),
-      bookedByCallback: z.boolean(),
     }),
   ),
   doctors: z.array(

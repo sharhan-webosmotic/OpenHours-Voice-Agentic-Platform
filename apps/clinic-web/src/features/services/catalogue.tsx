@@ -45,18 +45,6 @@ export const visitRuleSummary = (service: ServiceView): string | undefined => {
   return `${VISIT_RULE_LABELS[service.visitRule]}${gap}.${advance === '' ? '' : ` ${advance}`}`;
 };
 
-/**
- * How the voice agent treats the service (D-038), shown only when it differs from the usual:
- * a service the agent keeps to itself, or one the reception books by calling back.
- */
-export const callerSummary = (service: ServiceView): string | undefined => {
-  const parts = [
-    service.offeredToCallers ? undefined : 'Confirmed to callers only when they name it.',
-    service.bookedByCallback ? 'The reception calls the caller back to book.' : undefined,
-  ].filter((part) => part !== undefined);
-  return parts.length === 0 ? undefined : parts.join(' ');
-};
-
 const TONES = [
   { tile: 'bg-accent-surface text-accent', Icon: Stethoscope },
   { tile: 'bg-success-surface text-success', Icon: RotateCw },
@@ -80,7 +68,6 @@ export const ServiceCard = ({
 }) => {
   const tone = TONES[index % TONES.length] ?? TONES[0];
   const rule = visitRuleSummary(service);
-  const callers = callerSummary(service);
 
   return (
     <Card
@@ -134,7 +121,6 @@ export const ServiceCard = ({
       </dl>
 
       {rule !== undefined && <p className="m-0 mt-3 text-muted text-xs">{rule}</p>}
-      {callers !== undefined && <p className="m-0 mt-3 text-muted text-xs">{callers}</p>}
 
       {canWrite && (
         <div className="mt-auto flex items-center justify-between gap-3 pt-5">

@@ -502,16 +502,6 @@ const serviceFields = z.object({
   followUpWithinMonths,
   /** Taken at booking, integer paise. Null is no advance. */
   advanceMinor: z.number().int().min(0).max(100_000_000).nullable(),
-  /**
-   * The voice agent names it when a caller asks what the clinic offers (D-038). Off, it is never
-   * listed or offered, and is recognised only when the caller names it, as Panchakarma is.
-   */
-  offeredToCallers: z.boolean(),
-  /**
-   * Not booked into a slot on a call (D-038): the agent takes the request and reception calls
-   * the patient back with the times, as Panchakarma is arranged.
-   */
-  bookedByCallback: z.boolean(),
 });
 
 /**
@@ -536,8 +526,6 @@ export const serviceSchema = serviceFields
     visitRule: z.enum(VISIT_RULES).nullable().default(null),
     followUpWithinMonths: followUpWithinMonths.default(null),
     advanceMinor: z.number().int().min(0).max(100_000_000).nullable().default(null),
-    offeredToCallers: z.boolean().default(true),
-    bookedByCallback: z.boolean().default(false),
     doctorIds: serviceDoctorIds.optional(),
   })
   .refine((value) => !value.priceAtVisit || value.priceMinor === null, {
