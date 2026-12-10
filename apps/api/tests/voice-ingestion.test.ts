@@ -145,6 +145,8 @@ afterAll(async () => {
 const storeEvent = async (
   body: object,
   organisationId: string | null = clinic.organisationId,
+  /** A second delivery about the same call is a different event, so it needs its own id. */
+  externalEventId?: string,
 ): Promise<string> => {
   const id = uuidV7();
 
@@ -154,7 +156,10 @@ const storeEvent = async (
         id,
         organisationId,
         provider: 'SARVAM',
-        externalEventId: (body as { interaction_id?: string }).interaction_id ?? `unparsed:${id}`,
+        externalEventId:
+          externalEventId ??
+          (body as { interaction_id?: string }).interaction_id ??
+          `unparsed:${id}`,
         eventType: 'call.finished',
         payload: body as never,
       },
@@ -378,6 +383,8 @@ describe('the agent output variables (2026-11-30)', () => {
 
     const repeat = await storeEvent(
       payload(interactionId, { output_agent_variables: { call_summary: 'A later delivery.' } }),
+      clinic.organisationId,
+      `${interactionId}:later`,
     );
     await processWebhookEvent(repeat, stub({ interaction: confirmed(interactionId) }));
 

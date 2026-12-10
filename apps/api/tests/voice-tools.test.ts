@@ -758,7 +758,7 @@ describe('moving and cancelling', () => {
   });
 
   it('says the clinic policy and the last day when a confirmed booking is moved too far (D-036)', async () => {
-    const phone = '+919812300799';
+    const phone = '+919812300733';
     const appointmentId = await bookFor(phone);
     // Reception confirms it.
     const row = await asPlatform(ownerClient(), (tx) =>

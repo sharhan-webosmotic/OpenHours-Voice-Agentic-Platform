@@ -1062,13 +1062,25 @@ export const uniqueViolationTarget = (error: unknown): string | undefined => {
     return undefined;
   }
 
-  const candidate = error as { code?: unknown; meta?: { target?: unknown } };
+  const candidate = error as {
+    code?: unknown;
+    meta?: {
+      target?: unknown;
+      driverAdapterError?: { cause?: { constraint?: { index?: unknown; fields?: unknown } } };
+    };
+  };
 
   if (candidate.code !== 'P2002') {
     return undefined;
   }
 
-  const target = candidate.meta?.target;
+  /**
+   * THROUGH THE DRIVER ADAPTER (Prisma 7 with `@prisma/adapter-pg`) there is no `meta.target`:
+   * the constraint is on the adapter's error, as an index name or a list of columns. Found when
+   * the one-service-per-visit-rule index was reported as a duplicate name (CI, 2026-12-10).
+   */
+  const constraint = candidate.meta?.driverAdapterError?.cause?.constraint;
+  const target = candidate.meta?.target ?? constraint?.index ?? constraint?.fields;
 
   if (typeof target === 'string') {
     return target;
