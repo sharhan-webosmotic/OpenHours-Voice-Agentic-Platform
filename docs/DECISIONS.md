@@ -1000,3 +1000,46 @@ did before. A follow-up is never left unbooked without the desk seeing it.
 
 **Why:** the clinic reads a follow-up date as an appointment, and asking for a time every visit was
 a step the desk did not want. The first free time is predictable and the desk can move it.
+
+## D-034 The CallFlow phone signs in with the owner's credentials and shares AI hours with the dashboard
+
+Decided 2026-12-10 with the clinic. Replaces the pairing-code flow.
+
+**What:** the CallFlow Android app (its own repository, so `apps/android` and its rules do not
+apply) signs in with the clinic owner's dashboard email and password. Only `CLINIC_OWNER` may sign
+in for now. The phone gets an opaque device token, stored as a hash, sent as `X-Device-Token`, and
+it carries no role: once the owner signs in, anyone at the clinic uses the app. There is no limit
+on phones per clinic. Each phone reports its model and its SIMs (slot, SIM name, carrier, number
+where the phone knows it, forwarding status).
+
+**AI hours** are rows per SIM (days as a Monday-first bitmask, a clinic-local start and end, an
+optional name, on or off), created, edited and deleted from the phone or the owner's dashboard
+Phones page, on the same rows. Each row records where it was created and last changed: the phone,
+or the dashboard and the user. The routing mode (always AI, reception, follow the hours) stays in
+the app and never reaches the API. The contract is `docs/features/callflow-devices.md`.
+
+**Rules that close the gaps:**
+
+- Sign-in shares the dashboard's rate limits, lockout and failure answer. A manager, staff member
+  or a user with a temporary password is refused with a reason.
+- Every phone request re-checks the owner who signed in and the clinic. A deactivated owner, a
+  reset password or a suspended clinic signs the phone out on its next request, and every refusal
+  is one 401, after which the app rings for every call.
+- Signing in again on the same install id rotates the token and keeps the phone's hours.
+  Install ids are unique per clinic, not globally.
+- Enabled windows on one SIM may not overlap, past midnight and Sunday into Monday included,
+  checked under an advisory lock on the SIM. Hours may run past midnight.
+- Every edit and delete carries the row's `version`, and a stale one is refused with 409, so the
+  phone and the dashboard never silently overwrite each other. A phone create carries its own id,
+  so a retry returns the existing row.
+- A row is tied to a SIM of the same phone by a composite foreign key. A removed SIM keeps its
+  rows, which cannot be edited onto it until it returns.
+
+**Permissions:** a new `devices` resource, owner read and write, everyone else none. The owner
+gains delete on `forwarding_schedules`, which the AI hours routes use for writes and deletes.
+Managers keep what they had, and reach no phone route because they lack `devices` read.
+
+**Why:** the clinic wants the login only to keep strangers out of the app, with the owner's
+account as the gate, and wants the hours visible and editable from the dashboard while knowing
+which phone and SIM each one belongs to. A pairing code was a second credential to issue and
+explain for no gain.

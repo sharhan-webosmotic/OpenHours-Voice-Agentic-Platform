@@ -29,6 +29,7 @@ the work lands, not marked done.
 | [F3R](#f3r-what-the-trimmed-feature-3-review-did-not-cover)                              | The rest of what the trimmed Feature 3 review did not cover    | Before go-live                                                    |
 | [F2M](#f2m-feature-2-minor-findings-left-open)                                           | Feature 2 Minor findings left open                             | Before a second clinic                                            |
 | [I10](#i10-uniform-login-timing-is-claimed-as-a-control-and-asserted-nowhere)            | Uniform login timing claimed and not asserted                  | With the M7 security audit                                        |
+| [CF1](#cf1-the-pre-callflow-forwarding-tables-are-still-in-the-schema)                   | Old pairing and forwarding tables still in the schema          | Before a second clinic                                            |
 
 ---
 
@@ -397,6 +398,20 @@ be mistaken for a settled one.
 guarantee is acceptable (and on what basis, for DPDP), or that data must stay in India. If the
 second, move to AWS S3 in `ap-south-1` (four environment variables plus a data migration) or price
 R2's jurisdictional restriction. Either way D-018's open question is replaced by a decision.
+
+---
+
+## CF1 The pre-CallFlow forwarding tables are still in the schema
+
+**Due: before a second clinic.**
+
+D-034 replaced the pairing-code flow and its forwarding schedules with sign-in and AI hours. The
+code that read `pairing_codes`, `forwarding_schedules` and `forwarding_events` is gone, but the
+tables and their RLS policies are still there, because a migration that drops tables is not
+additive and needs its own review.
+
+**What must be true before it is done:** a reviewed migration drops the three tables, after checking production holds no rows that matter, and
+`tests/tenant-isolation.test.ts` loses their entries in the same change.
 
 ---
 
