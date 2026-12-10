@@ -88,6 +88,7 @@ export const RESOURCES = [
   'audit_log',
   'integration_errors',
   'reports',
+  'devices',
 ] as const;
 
 export type Resource = (typeof RESOURCES)[number];
@@ -297,10 +298,14 @@ export const PERMISSIONS: Matrix = {
     STAFF: r(),
     VOICE_AGENT: none,
   },
+  /**
+   * AI hours on a CallFlow phone (D-034). The owner may also delete them from the dashboard.
+   * The phone itself is a device principal with no role, so this row does not govern it.
+   */
   forwarding_schedules: {
     SUPER_ADMIN: r(),
     INTERNAL_ADMIN: r(),
-    CLINIC_OWNER: rw(),
+    CLINIC_OWNER: rwd(),
     CLINIC_MANAGER: rw(),
     DOCTOR: none,
     STAFF: none,
@@ -341,6 +346,19 @@ export const PERMISSIONS: Matrix = {
     SUPER_ADMIN: none,
     INTERNAL_ADMIN: none,
     CLINIC_OWNER: r(),
+    CLINIC_MANAGER: none,
+    DOCTOR: none,
+    STAFF: none,
+    VOICE_AGENT: none,
+  },
+  /**
+   * The CallFlow phones signed in to the clinic (D-034): reading the list and signing a phone
+   * out. The clinic owner only, because the owner is the only role that may sign a phone in.
+   */
+  devices: {
+    SUPER_ADMIN: none,
+    INTERNAL_ADMIN: none,
+    CLINIC_OWNER: rw(),
     CLINIC_MANAGER: none,
     DOCTOR: none,
     STAFF: none,

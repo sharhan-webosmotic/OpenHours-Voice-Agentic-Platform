@@ -34,6 +34,7 @@ describe('the sidebar', () => {
       'Services',
       'Clinic Settings',
       'Mobile App',
+      'Phones',
     ]);
   });
 
@@ -80,7 +81,7 @@ describe('the sidebar toggle', () => {
       'title',
       'Appointments',
     );
-    expect(within(menu).getAllByRole('link')).toHaveLength(8);
+    expect(within(menu).getAllByRole('link')).toHaveLength(9);
 
     await userEvent.click(expand);
 

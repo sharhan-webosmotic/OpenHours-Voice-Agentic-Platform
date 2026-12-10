@@ -20,7 +20,7 @@ ask for the ticket text. Work only on the ticket I name, and do not start other 
   Each is standalone and holds its own copy of the tokens, primitives, session and shell
   (D-009), because the two are to be split into separate repositories. A change to one of
   those shared pieces must be applied to both: nothing enforces it
-- `apps/android` call-forwarding app only (no patient data on device). BUILT LAST: do not start it until the API, admin-web and clinic-web are complete and signed off. Ignore it for all earlier work, except that the API's device-pairing and forwarding endpoints exist.
+- `apps/android` call-forwarding app only (no patient data on device). BUILT LAST: do not start it until the API, admin-web and clinic-web are complete and signed off. Ignore it for all earlier work. The CallFlow phone app is a separate repository and does not follow these rules: its API (owner sign-in and AI hours, D-034) is in `apps/api/src/modules/devices`.
 - `packages/shared` zod schemas, enums, permission matrix. `packages/api-client` the typed API
   client, hand-written for the five auth endpoints until M1-03 generates it from OpenAPI
 - `docs/` DECISIONS.md (binding choices), BACKLOG.md (committed debt and its due point),

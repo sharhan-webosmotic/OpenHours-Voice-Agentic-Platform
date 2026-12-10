@@ -30,7 +30,6 @@ export const makeTestConfig = (overrides: Partial<Config> = {}): Config =>
     AUTH_RATE_LIMIT_WINDOW_MS: 60_000,
     AUTH_RATE_LIMIT_MAX_PER_IP: 10,
     AUTH_RATE_LIMIT_MAX_PER_EMAIL: 5,
-    PAIRING_CODE_TTL_MINUTES: 10,
     COOKIE_SECURE: true,
     /**
      * Object storage, pointed at a port nothing listens on, like the database URL above.

@@ -28,6 +28,7 @@ import { uuidV7 } from '../src/common/uuid.js';
  * loudly instead of silently going untested.
  */
 const TENANT_TABLES = [
+  'ai_hours',
   'appointments',
   'audit_logs',
   'call_transcript_turns',
@@ -38,6 +39,7 @@ const TENANT_TABLES = [
   'clinic_hours',
   'clinic_profiles',
   'clinic_telephony',
+  'device_sims',
   'devices',
   'doctor_services',
   'doctor_time_off',

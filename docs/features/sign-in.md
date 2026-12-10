@@ -95,11 +95,11 @@ discover the state, `POST /auth/change-password` to leave it, and refresh and lo
 refusal carries its own problem type, `.../password-change-required`, so the client can route
 to the change screen rather than meeting a generic 403 it cannot act on.
 
-Three other routes take no user access token at all and so have no gate to apply: login,
-`POST /devices/pair` (which redeems a pairing code a gated user cannot obtain) and
-`GET /forwarding/schedules` (which authenticates a device). `apps/api/tests/password-change-gate.test.ts`
-walks the whole route registry and drives each of those to prove a user token is not a
-credential there.
+Other routes take no user access token at all and so have no gate to apply: login,
+`POST /devices/sign-in` (which checks the password itself and refuses a user who still has a
+temporary one, D-034) and the CallFlow phone's `/devices/me` routes (which authenticate a device).
+`apps/api/tests/password-change-gate.test.ts` walks the whole route registry and drives each of
+those to prove a user token is not a credential there.
 
 Changing the password revokes every session for that user, this one included, so they sign in
 again afterwards. That is not a rough edge: it is also the only proof the new password took

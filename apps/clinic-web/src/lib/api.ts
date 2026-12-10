@@ -43,6 +43,11 @@ export const api = createApi({
     'DoctorHours',
     /** A patient's previous medical reports (D-028), keyed by the patient. */
     'PatientReport',
+    /**
+     * The clinic's CallFlow phones (D-034): 'LIST' for the list, and one entry per phone that
+     * holds its SIMs and the AI hours on them, so an edit to the hours re-reads one phone.
+     */
+    'Device',
   ],
 
   endpoints: () => ({}),

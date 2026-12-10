@@ -106,6 +106,32 @@ export const createOrganisationGraph = async (
     },
   });
 
+  const deviceSimId = uuidV7();
+  await tx.deviceSim.create({
+    data: {
+      id: deviceSimId,
+      organisationId,
+      deviceId,
+      slot: 1,
+      carrierName: 'Test Carrier',
+    },
+  });
+
+  const aiHoursId = uuidV7();
+  await tx.aiHours.create({
+    data: {
+      id: aiHoursId,
+      organisationId,
+      deviceId,
+      deviceSimId,
+      daysMask: 31,
+      startMinute: 13 * 60,
+      endMinute: 14 * 60,
+      source: 'DEVICE',
+      updatedSource: 'DEVICE',
+    },
+  });
+
   const pairingCodeId = uuidV7();
   await tx.pairingCode.create({
     data: {
@@ -486,6 +512,8 @@ export const createOrganisationGraph = async (
       phone_numbers: clinicLineId,
       voice_agents: voiceAgentId,
       devices: deviceId,
+      device_sims: deviceSimId,
+      ai_hours: aiHoursId,
       pairing_codes: pairingCodeId,
       notifications: notificationId,
       audit_logs: auditLogId,

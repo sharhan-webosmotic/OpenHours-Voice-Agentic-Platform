@@ -161,7 +161,7 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
   forwarding_schedules: {
     SUPER_ADMIN: 'R',
     INTERNAL_ADMIN: 'R',
-    CLINIC_OWNER: 'RW',
+    CLINIC_OWNER: 'RWD',
     CLINIC_MANAGER: 'RW',
     DOCTOR: '-',
     STAFF: '-',
@@ -198,6 +198,16 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
     SUPER_ADMIN: '-',
     INTERNAL_ADMIN: '-',
     CLINIC_OWNER: 'R',
+    CLINIC_MANAGER: '-',
+    DOCTOR: '-',
+    STAFF: '-',
+    VOICE_AGENT: '-',
+  },
+  // D-034: the CallFlow phones signed in to the clinic, the owner only.
+  devices: {
+    SUPER_ADMIN: '-',
+    INTERNAL_ADMIN: '-',
+    CLINIC_OWNER: 'RW',
     CLINIC_MANAGER: '-',
     DOCTOR: '-',
     STAFF: '-',

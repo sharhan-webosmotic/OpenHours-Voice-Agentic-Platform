@@ -47,9 +47,6 @@ type MeBody = {
   readonly role: string;
   readonly fullName: string;
 };
-type PairingBody = { readonly code: string; readonly expiresAt: string };
-type PairedBody = { readonly deviceToken: string; readonly deviceId: string };
-type SchedulesBody = { readonly items: readonly unknown[] };
 
 /** Pulls the refresh cookie value out of a Set-Cookie header. */
 const refreshCookieFrom = (headers: Record<string, unknown>): string | undefined => {
@@ -818,80 +815,6 @@ describe('access tokens', () => {
 
   it('rejects a missing Authorization header', async () => {
     const response = await request(app).get('/api/v1/auth/me');
-    expect(response.status).toBe(401);
-  });
-});
-
-describe('device tokens are confined to forwarding endpoints', () => {
-  let deviceToken: string;
-  let accessToken: string;
-
-  beforeAll(async () => {
-    const session = await login(ownerEmail, PASSWORD);
-    accessToken = jsonBody<LoginBody>(session).accessToken;
-
-    const issued = await request(app)
-      .post('/api/v1/devices/pairing-codes')
-      .set('Authorization', `Bearer ${accessToken}`);
-    expect(issued.status).toBe(201);
-
-    const paired = await request(app)
-      .post('/api/v1/devices/pair')
-      .send({ code: jsonBody<PairingBody>(issued).code, label: 'Test Phone' });
-    expect(paired.status).toBe(201);
-
-    deviceToken = jsonBody<PairedBody>(paired).deviceToken;
-  });
-
-  it('a device token reaches the forwarding endpoint', async () => {
-    const response = await request(app)
-      .get('/api/v1/forwarding/schedules')
-      .set('X-Device-Token', deviceToken);
-
-    expect(response.status).toBe(200);
-    expect(Array.isArray(jsonBody<SchedulesBody>(response).items)).toBe(true);
-  });
-
-  it('a device token CANNOT call a user endpoint', async () => {
-    const response = await request(app)
-      .get('/api/v1/auth/me')
-      .set('X-Device-Token', deviceToken)
-      // Also offered as a bearer token, in case anything treats the two alike.
-      .set('Authorization', `Bearer ${deviceToken}`);
-
-    expect(response.status).toBe(401);
-  });
-
-  it('a user access token CANNOT call the forwarding endpoint', async () => {
-    const response = await request(app)
-      .get('/api/v1/forwarding/schedules')
-      .set('Authorization', `Bearer ${accessToken}`);
-
-    // The reverse direction: a clinic login is not a device credential.
-    expect(response.status).toBe(401);
-  });
-
-  it('a pairing code is single use', async () => {
-    const issued = await request(app)
-      .post('/api/v1/devices/pairing-codes')
-      .set('Authorization', `Bearer ${accessToken}`);
-
-    const first = await request(app)
-      .post('/api/v1/devices/pair')
-      .send({ code: jsonBody<PairingBody>(issued).code, label: 'First' });
-    const second = await request(app)
-      .post('/api/v1/devices/pair')
-      .send({ code: jsonBody<PairingBody>(issued).code, label: 'Second' });
-
-    expect(first.status).toBe(201);
-    expect(second.status).toBe(401);
-  });
-
-  it('an unknown pairing code is rejected like a used one', async () => {
-    const response = await request(app)
-      .post('/api/v1/devices/pair')
-      .send({ code: 'ZZZZZZ', label: 'Nope' });
-
     expect(response.status).toBe(401);
   });
 });
