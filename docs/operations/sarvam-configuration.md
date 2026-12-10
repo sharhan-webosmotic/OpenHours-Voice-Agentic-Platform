@@ -479,9 +479,11 @@ the same way.
 **A confirmed appointment moves within 7 days (D-036, 2026-12-10).** Once reception has
 confirmed a booking, it can move only to a later time, up to the seventh day after the day it
 was confirmed for, counted from that first confirmation however often it is moved. Anything
-else is refused with `ok: false` and "A confirmed appointment can only be moved to a later
-time, up to Tuesday 29 December." A booking the agent made that reception has not confirmed
-yet has no such limit.
+else is refused with `ok: false` and "The appointment has not been moved yet. As per the clinic
+policy, I can move this appointment only to a later time, up to Tuesday 29 December. I will not
+be able to move it after that date. If you like, I can move it to another day up to Tuesday 29
+December." The agent says it as it is and offers a day within the window. Nothing is said about
+refunds. A booking the agent made that reception has not confirmed yet has no such limit.
 
 ### 2.6 `cancel`
 

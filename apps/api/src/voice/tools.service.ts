@@ -8,7 +8,7 @@ import {
   type AppointmentSource,
   type ClinicDay,
 } from '@clinicai/shared';
-import { SlotUnavailableError } from '../common/errors.js';
+import { OutsideConfirmedWindowError, SlotUnavailableError } from '../common/errors.js';
 import { logger } from '../common/logger.js';
 import { requirePermission } from '../common/permissions.js';
 import {
@@ -1881,6 +1881,15 @@ export const reschedule = async (
       { actorSource: SOURCE },
     );
   } catch (error) {
+    /**
+     * THE CLINIC'S POLICY, IN THE AGENT'S WORDS (D-036, client wording 2026-12-10): how far it
+     * can move, and an offer to move it within that. Nothing about refunds.
+     */
+    if (error instanceof OutsideConfirmedWindowError) {
+      return refusal(
+        `As per the clinic policy, I can move this appointment only to a later time, up to ${error.lastDay}. I will not be able to move it after that date. If you like, I can move it to another day up to ${error.lastDay}.`,
+      );
+    }
     if (error instanceof SlotUnavailableError && located.serviceId !== null) {
       return stillFree(
         identity,

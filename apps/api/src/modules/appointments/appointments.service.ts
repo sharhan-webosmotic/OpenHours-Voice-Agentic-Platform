@@ -19,6 +19,7 @@ import {
 import {
   ConflictError,
   NotFoundError,
+  OutsideConfirmedWindowError,
   SlotUnavailableError,
   ValidationError,
 } from '../../common/errors.js';
@@ -761,10 +762,11 @@ const refuseOutsideConfirmedWindow = async (
 
   if (!withinConfirmedMoveWindow(window, startAt, timeZone)) {
     const lastDay = MOVE_DAY.format(new Date(`${window.lastDay}T00:00:00.000Z`));
-    throw new ValidationError(
+    throw new OutsideConfirmedWindowError(
       `appointment ${existing.id} moved outside its confirmed window`,
       `A confirmed appointment can only be moved to a later time, up to ${lastDay}.`,
       [{ field: 'body.startAt', message: `choose a later time, up to ${lastDay}` }],
+      lastDay,
     );
   }
 };

@@ -1089,7 +1089,9 @@ booking still awaiting confirmation (SCHEDULED, shown as Pending) has no window.
 
 The rule is in `packages/shared` (`confirmedMoveWindow`), enforced in the appointments service
 before the slot engine, and read by the reschedule form, which offers no day or time outside it.
-The refusal names the last day, so the desk sees it and the agent can say it.
+The refusal names the last day, so the desk sees it and the agent can say it. The agent's
+refusal is its own wording (the clinic's, 2026-12-10): the clinic policy, the last day it can
+move to, and an offer to move it to a day up to then. It says nothing about refunds.
 
 **Why:** the clinic holds a confirmed slot for the patient and wants a move to stay close to it.
 A booking reception has not confirmed yet is still being arranged, so it is left free.

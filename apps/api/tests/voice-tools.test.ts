@@ -757,6 +757,43 @@ describe('moving and cancelling', () => {
     expect(envelope.data).toMatchObject({ found: true, upcoming: [] });
   });
 
+  it('says the clinic policy and the last day when a confirmed booking is moved too far (D-036)', async () => {
+    const phone = '+919812300799';
+    const appointmentId = await bookFor(phone);
+    // Reception confirms it.
+    const row = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status: 'CONFIRMED' },
+        select: { startAt: true },
+      }),
+    );
+    const day = clinicDayOf(row.startAt, 'Asia/Kolkata');
+    const plusDays = (days: number): string =>
+      new Date(Date.parse(`${day}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const lastDay = new Intl.DateTimeFormat('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'UTC',
+    }).format(new Date(`${plusDays(7)}T00:00:00.000Z`));
+
+    const envelope = envelopeOf(
+      await tool('reschedule', secret).send({
+        callerNumber: phone,
+        appointmentId,
+        date: plusDays(10),
+        time: '11:00',
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toBe(
+      `The appointment has not been moved yet. As per the clinic policy, I can move this appointment only to a later time, up to ${lastDay}. I will not be able to move it after that date. If you like, I can move it to another day up to ${lastDay}.`,
+    );
+    expect(envelope.message).not.toMatch(/refund/i);
+  });
+
   it('does not move an appointment to a time the clinic cannot take, and offers what it can', async () => {
     const phone = '+919812300766';
     const appointmentId = await bookFor(phone);
