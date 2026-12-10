@@ -505,6 +505,102 @@ describe('rescheduling', () => {
     expect(response.status).toBe(201);
   }, 120_000);
 
+  describe('a confirmed appointment moves within 7 days of its confirmed date (D-036)', () => {
+    /**
+     * The quiet doctor, whom nobody else books, on slots the overlap test above does not use,
+     * so these moves cannot take a slot from another test or be refused by one.
+     */
+    const DAY_MS = 24 * 60 * 60_000;
+    const later = (instant: string, ms: number): string =>
+      new Date(new Date(instant).getTime() + ms).toISOString();
+
+    const move = async (token: string, id: string, startAt: string) =>
+      request(app)
+        .post(`/api/v1/appointments/${id}/reschedule`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ startAt, reason: '' });
+
+    const bookQuiet = async (token: string, startAt: string): Promise<string> => {
+      const created = await book(token, { startAt, doctorId: quietDoctorId });
+      expect(created.status).toBe(201);
+      return (created.body as Booking).appointmentId;
+    };
+
+    it('refuses an earlier time, on the same day too, and names the last day', async () => {
+      const token = await tokenFor(ownerEmail);
+      const startAt = bookableStart(4);
+      const id = await bookQuiet(token, startAt);
+
+      const response = await move(token, id, later(startAt, -30 * 60_000));
+
+      expect(response.status).toBe(400);
+      expect(problemBody(response).detail).toMatch(
+        /^A confirmed appointment can only be moved to a later time, up to \w+ \d+ \w+\.$/,
+      );
+    }, 120_000);
+
+    it('refuses a day past the seventh after the confirmed one', async () => {
+      const token = await tokenFor(ownerEmail);
+      const startAt = bookableStart(6);
+      const id = await bookQuiet(token, startAt);
+
+      expect((await move(token, id, later(startAt, 8 * DAY_MS))).status).toBe(400);
+    }, 120_000);
+
+    it('allows the seventh day, and still counts from the first confirmation after a move', async () => {
+      const token = await tokenFor(ownerEmail);
+      const startAt = bookableStart(8);
+      const id = await bookQuiet(token, startAt);
+
+      const moved = await move(token, id, later(startAt, 7 * DAY_MS));
+      expect(moved.status).toBe(201);
+
+      // One more day is inside a window counted from the move, and outside the real one.
+      const again = await move(
+        token,
+        jsonBody<Booking>(moved).appointmentId,
+        later(startAt, 8 * DAY_MS),
+      );
+      expect(again.status).toBe(400);
+    }, 120_000);
+
+    it('lets the agent’s booking move freely until reception confirms it', async () => {
+      const token = await tokenFor(ownerEmail);
+      const startAt = bookableStart(12);
+      const byAgent = uuidV7();
+      await asPlatform(ownerClient(), (tx) =>
+        tx.appointment.create({
+          data: {
+            id: byAgent,
+            organisationId: clinic.organisationId,
+            patientId: clinic.ids.patients ?? '',
+            doctorId: quietDoctorId,
+            serviceId: clinic.ids.services ?? '',
+            startAt: new Date(startAt),
+            endAt: new Date(later(startAt, 30 * 60_000)),
+            status: 'SCHEDULED',
+            source: 'VOICE_AGENT',
+          },
+        }),
+      );
+
+      // Awaiting confirmation: an earlier time is an ordinary move.
+      const earlier = later(startAt, -60 * 60_000);
+      const moved = await move(token, byAgent, earlier);
+      expect(moved.status).toBe(201);
+      const movedId = jsonBody<Booking>(moved).appointmentId;
+
+      const confirmed = await request(app)
+        .post(`/api/v1/appointments/${movedId}/status`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ status: 'CONFIRMED' });
+      expect(confirmed.status).toBeLessThan(300);
+
+      // Confirmed now, for the time it was moved to: nothing earlier than that.
+      expect((await move(token, movedId, later(earlier, -30 * 60_000))).status).toBe(400);
+    }, 120_000);
+  });
+
   it('refuses to reschedule an appointment that is no longer active', async () => {
     const token = await tokenFor(ownerEmail);
     const created = await book(token);

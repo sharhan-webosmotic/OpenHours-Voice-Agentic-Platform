@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
+import {
+  CONFIRMED_MOVE_DAYS,
+  confirmedMoveWindow,
+  withinConfirmedMoveWindow,
+} from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
@@ -10,7 +15,13 @@ import { DateInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
-import { clinicDay, clinicToday, formatDateTime, formatTime } from '../../lib/clinicTime';
+import {
+  clinicDay,
+  clinicToday,
+  formatDateTime,
+  formatLongDay,
+  formatTime,
+} from '../../lib/clinicTime';
 import { useAvailabilityQuery, useRescheduleMutation } from './api';
 
 /**
@@ -26,6 +37,10 @@ import { useAvailabilityQuery, useRescheduleMutation } from './api';
  * being moved from its own availability check, so 09:00 to 09:15 is a legitimate reschedule;
  * without the exclusion the appointment would block its own new time and the clinic would be
  * told the slot was taken by itself.
+ *
+ * A CONFIRMED APPOINTMENT MOVES WITHIN A WINDOW (D-036): to a later time, up to the seventh day
+ * after the day it was confirmed for. The days outside it offer no times and say why, and the
+ * API refuses them whatever this form shows.
  *
  * A RESCHEDULE MAKES A NEW APPOINTMENT and cancels this one, which the API does in one
  * transaction and the wording here reflects: the patient's history keeps both rows.
@@ -45,6 +60,16 @@ export const RescheduleForm = ({
   const [reschedule, moving] = useRescheduleMutation();
 
   const [date, setDate] = useState(() => clinicDay(appointment.startAt, timeZone));
+  const moveWindow =
+    appointment.status === 'CONFIRMED'
+      ? confirmedMoveWindow(new Date(appointment.confirmedStartAt ?? appointment.startAt), timeZone)
+      : undefined;
+  const windowStartDay =
+    moveWindow === undefined ? undefined : clinicDay(moveWindow.from.toISOString(), timeZone);
+  const outsideWindow =
+    moveWindow !== undefined &&
+    windowStartDay !== undefined &&
+    (date < windowStartDay || date > moveWindow.lastDay);
   const [startAt, setStartAt] = useState('');
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -61,7 +86,14 @@ export const RescheduleForm = ({
       serviceId: appointment.service?.id ?? '',
       date,
     },
-    { skip: appointment.service === null || date === '' },
+    { skip: appointment.service === null || date === '' || outsideWindow },
+  );
+
+  /** The day's free times, without any earlier than a confirmed appointment may move to. */
+  const slots = (availability.data?.slots ?? []).filter(
+    (slot) =>
+      moveWindow === undefined ||
+      withinConfirmedMoveWindow(moveWindow, new Date(slot.startAt), timeZone),
   );
 
   /** Re-reads the slot list, but only if it was ever read. `refetch` throws otherwise. */
@@ -142,10 +174,24 @@ export const RescheduleForm = ({
               label="New date"
               value={date}
               today={clinicToday(timeZone)}
-              min={clinicToday(timeZone)}
+              min={
+                windowStartDay !== undefined && windowStartDay > clinicToday(timeZone)
+                  ? windowStartDay
+                  : clinicToday(timeZone)
+              }
               clearable={false}
               onChange={setDate}
             />
+
+            {moveWindow !== undefined && (
+              <p className="m-0 text-muted text-sm">
+                This appointment is confirmed, so it can move to a later time, up to{' '}
+                <strong className="font-semibold text-default">
+                  {formatLongDay(moveWindow.lastDay)}
+                </strong>
+                , {String(CONFIRMED_MOVE_DAYS)} days after its confirmed date.
+              </p>
+            )}
 
             <div className="flex flex-col gap-2">
               <span className="font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
@@ -154,9 +200,16 @@ export const RescheduleForm = ({
 
               {availability.isFetching && <Loading label="Loading the free times" />}
 
-              {availability.data !== undefined && availability.data.slots.length > 0 && (
+              {outsideWindow && moveWindow !== undefined && (
+                <Alert kind="warning">
+                  Choose a day up to {formatLongDay(moveWindow.lastDay)}. A confirmed appointment
+                  cannot move earlier or further out.
+                </Alert>
+              )}
+
+              {!outsideWindow && availability.data !== undefined && slots.length > 0 && (
                 <div className="flex flex-wrap gap-2">
-                  {availability.data.slots.map((slot) => (
+                  {slots.map((slot) => (
                     <button
                       key={slot.startAt}
                       type="button"
@@ -177,7 +230,7 @@ export const RescheduleForm = ({
                 </div>
               )}
 
-              {availability.data !== undefined && availability.data.slots.length === 0 && (
+              {!outsideWindow && availability.data !== undefined && slots.length === 0 && (
                 <Alert kind="warning">No times are available that day.</Alert>
               )}
             </div>

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isClinicDay } from './clinic-time.js';
+import { addDays, clinicDayOf, isClinicDay, type ClinicDay } from './clinic-time.js';
 
 /**
  * The appointment contract: statuses, sources, and the rules for moving between statuses.
@@ -78,6 +78,40 @@ export const SLOT_HOLDING_STATUSES: readonly AppointmentStatus[] = ['SCHEDULED',
 
 export const holdsSlot = (status: AppointmentStatus): boolean =>
   SLOT_HOLDING_STATUSES.includes(status);
+
+/** How many days after its confirmed date a confirmed appointment may be moved to. */
+export const CONFIRMED_MOVE_DAYS = 7;
+
+/**
+ * Where a CONFIRMED appointment may be moved (client requirements, 2026-12-10): no earlier than
+ * the time it was confirmed for, and no later than the seventh day after that day, on the
+ * clinic's calendar. Confirmed on 22 December, it may move to 29 December but not 30, and not
+ * to an earlier time even on the 22nd.
+ *
+ * COUNTED FROM THE CONFIRMED DATE, NOT THE LATEST MOVE, so moving a booking twice cannot walk it
+ * further out than once. A booking still awaiting confirmation (the agent's) has no window.
+ */
+export type ConfirmedMoveWindow = {
+  /** The earliest start, the time it was confirmed for. */
+  readonly from: Date;
+  /** The last clinic day a new start may fall on. */
+  readonly lastDay: ClinicDay;
+};
+
+export const confirmedMoveWindow = (
+  confirmedStartAt: Date,
+  timeZone: string,
+): ConfirmedMoveWindow => ({
+  from: confirmedStartAt,
+  lastDay: addDays(clinicDayOf(confirmedStartAt, timeZone), CONFIRMED_MOVE_DAYS),
+});
+
+export const withinConfirmedMoveWindow = (
+  window: ConfirmedMoveWindow,
+  startAt: Date,
+  timeZone: string,
+): boolean =>
+  startAt.getTime() >= window.from.getTime() && clinicDayOf(startAt, timeZone) <= window.lastDay;
 
 const clinicDay = z
   .string()

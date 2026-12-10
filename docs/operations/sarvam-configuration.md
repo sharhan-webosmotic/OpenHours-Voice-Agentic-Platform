@@ -467,6 +467,13 @@ appointment is left where it was, and the `message` names the times still free t
 November there are free times between 5:00 PM and 7:45 PM. …" `book` answers a refused time
 the same way.
 
+**A confirmed appointment moves within 7 days (D-036, 2026-12-10).** Once reception has
+confirmed a booking, it can move only to a later time, up to the seventh day after the day it
+was confirmed for, counted from that first confirmation however often it is moved. Anything
+else is refused with `ok: false` and "A confirmed appointment can only be moved to a later
+time, up to Tuesday 29 December." A booking the agent made that reception has not confirmed
+yet has no such limit.
+
 ### 2.6 `cancel`
 
 `POST https://<api host>/voice/tools/cancel`

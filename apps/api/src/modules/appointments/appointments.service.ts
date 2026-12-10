@@ -2,10 +2,12 @@ import {
   addDays,
   canTransition,
   clinicDayOf,
+  confirmedMoveWindow,
   holdsSlot,
   permissionScope,
   startOfClinicDay,
   weekdayOf,
+  withinConfirmedMoveWindow,
   type AgendaRange,
   type AppointmentSource,
   type AppointmentStatus,
@@ -137,6 +139,8 @@ export type AppointmentView = {
    * Null when no price was set, or for a booking made before prices were kept.
    */
   readonly bookedPriceMinor: number | null;
+  /** ISO UTC. The start it had when confirmed, which bounds a confirmed move (D-036). */
+  readonly confirmedStartAt: string | null;
 };
 
 export type AppointmentBilling = {
@@ -202,6 +206,7 @@ const toView = (row: repository.AppointmentListRow): AppointmentView => ({
   createdAt: row.createdAt.toISOString(),
   billing: billingOf(row),
   bookedPriceMinor: row.priceMinor,
+  confirmedStartAt: row.confirmedStartAt?.toISOString() ?? null,
 });
 
 /**
@@ -689,6 +694,8 @@ export const bookWithin = async (
      * confirmation" on the overview counts.
      */
     status: options.source === 'DASHBOARD' ? 'CONFIRMED' : 'SCHEDULED',
+    // Confirmed as it is made, so this is the time a later move is bounded by (D-036).
+    confirmedStartAt: options.source === 'DASHBOARD' ? startAt : null,
     source: options.source,
     ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
     notes: input.notes ?? null,
@@ -721,6 +728,45 @@ export const bookWithin = async (
     endAt: endAt.toISOString(),
     replayed: false,
   };
+};
+
+const MOVE_DAY = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'UTC',
+});
+
+/**
+ * A CONFIRMED appointment moves only to a later time, up to the seventh day after the day it was
+ * confirmed for (client requirements, 2026-12-10, D-036). The desk and the agent alike: the
+ * clinic holds the confirmed slot for the patient, and the window is how long it holds it.
+ *
+ * A booking still awaiting confirmation has no window, so the agent's own bookings move freely
+ * until reception confirms them. The refusal names the last day, so the desk sees it and the
+ * agent can say it.
+ */
+const refuseOutsideConfirmedWindow = async (
+  db: TenantDb,
+  organisationId: string,
+  existing: repository.AppointmentRow,
+  startAt: Date,
+): Promise<void> => {
+  if (existing.status !== 'CONFIRMED') {
+    return;
+  }
+
+  const timeZone = await repository.organisationTimeZone(db, organisationId);
+  const window = confirmedMoveWindow(existing.confirmedStartAt ?? existing.startAt, timeZone);
+
+  if (!withinConfirmedMoveWindow(window, startAt, timeZone)) {
+    const lastDay = MOVE_DAY.format(new Date(`${window.lastDay}T00:00:00.000Z`));
+    throw new ValidationError(
+      `appointment ${existing.id} moved outside its confirmed window`,
+      `A confirmed appointment can only be moved to a later time, up to ${lastDay}.`,
+      [{ field: 'body.startAt', message: `choose a later time, up to ${lastDay}` }],
+    );
+  }
 };
 
 const rescheduleWithin = async (
@@ -762,6 +808,8 @@ const rescheduleWithin = async (
   }
 
   const startAt = new Date(input.startAt);
+
+  await refuseOutsideConfirmedWindow(db, organisationId, existing, startAt);
 
   const offerable = await placeAppointment(db, organisationId, {
     // The voice agent names itself; every other mover is the desk (D-026).
@@ -829,6 +877,14 @@ const rescheduleWithin = async (
        * change of SERVICE is a different visit, so it takes that service's price now.
        */
       priceMinor: serviceId === existing.serviceId ? existing.priceMinor : offerable.priceMinor,
+      /**
+       * The confirmed time travels with the appointment, so a second move is bounded by the
+       * first confirmation and a booking cannot be walked out a week at a time (D-036).
+       */
+      confirmedStartAt:
+        existing.status === 'CONFIRMED'
+          ? (existing.confirmedStartAt ?? existing.startAt)
+          : existing.confirmedStartAt,
     });
   });
 
@@ -951,6 +1007,8 @@ export const changeStatusWithin = async (
     existing.status,
     to,
     to === 'CANCELLED' ? { cancelledAt: now, reason: null } : undefined,
+    // Reception confirming the agent's booking fixes the time a move is bounded by (D-036).
+    to === 'CONFIRMED' ? (existing.confirmedStartAt ?? existing.startAt) : undefined,
   );
 
   if (changed === 0) {

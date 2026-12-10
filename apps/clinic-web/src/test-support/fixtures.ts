@@ -178,6 +178,7 @@ export const appointment: AppointmentView = {
   createdAt: '2026-11-01T00:00:00.000Z',
   billing: null,
   bookedPriceMinor: 50000,
+  confirmedStartAt: null,
 };
 
 export const patientList: PatientListPage = {

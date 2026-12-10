@@ -190,6 +190,8 @@ export type AppointmentView = {
   readonly billing: AppointmentBilling | null;
   /** The service's price when booked, which the visit charges for it (D-031). */
   readonly bookedPriceMinor: number | null;
+  /** ISO UTC. The start it had when confirmed, which bounds a confirmed move (D-036). */
+  readonly confirmedStartAt: string | null;
 };
 
 export type AppointmentBilling = {

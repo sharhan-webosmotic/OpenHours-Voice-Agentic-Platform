@@ -126,6 +126,8 @@ export const appointmentSchema = z.object({
     .nullable(),
   /** The service's price when booked, in paise (D-031). */
   bookedPriceMinor: z.number().int().nonnegative().nullable(),
+  /** The start it had when confirmed, which bounds a confirmed move (D-036). Null until then. */
+  confirmedStartAt: z.string().nullable(),
 });
 
 export const appointmentListResponseSchema = z.object({

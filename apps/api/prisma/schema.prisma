@@ -824,6 +824,10 @@ model Appointment {
   /// because a service's price changes and a past booking's must not change with it. Null
   /// for appointments booked before the column existed, which cannot be recovered.
   priceMinor         Int?              @map("price_minor")
+  /// The start this appointment had when it was CONFIRMED, carried across every reschedule. A
+  /// confirmed appointment moves only from this time to 7 days after its day (D-036). Null until
+  /// confirmed, and for rows confirmed before the column existed, which use their own start.
+  confirmedStartAt   DateTime?         @map("confirmed_start_at") @db.Timestamptz(6)
   /// How the visit was paid for, set with its charges (D-031). Null before the visit is billed.
   paymentMode        PaymentMode?      @map("payment_mode")
   notes              String?

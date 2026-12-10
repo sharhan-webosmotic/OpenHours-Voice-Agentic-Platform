@@ -1071,3 +1071,25 @@ A yes or no that was not asked is stored as null, never as no.
 **Why:** the clinic prices a follow-up by how long since the last visit, which the agent cannot
 know and the records can. Prices in the prompt would go stale the day the clinic changed one,
 and letting the agent choose between tiers would let a caller choose their own price.
+
+## D-036 A confirmed appointment moves only later, and at most 7 days after its confirmed date
+
+Decided 2026-12-10 with the clinic (client requirement 1).
+
+**What:** once an appointment is CONFIRMED (a desk booking, or the agent's booking once
+reception confirms it), a reschedule may move it only to the same or a later time, and no later
+than the seventh day after the day it was confirmed for, on the clinic's calendar. Confirmed for
+22 December, it may move to 29 December but not to the 30th, and not to an earlier time even on
+the 22nd. The rule applies to the desk and to the voice agent alike, with no override.
+
+The window is counted from the FIRST confirmation, kept on the appointment as
+`confirmed_start_at` and carried across every reschedule, so moving a booking twice cannot walk it
+further out than moving it once. A row confirmed before the column existed uses its own start. A
+booking still awaiting confirmation (SCHEDULED, shown as Pending) has no window.
+
+The rule is in `packages/shared` (`confirmedMoveWindow`), enforced in the appointments service
+before the slot engine, and read by the reschedule form, which offers no day or time outside it.
+The refusal names the last day, so the desk sees it and the agent can say it.
+
+**Why:** the clinic holds a confirmed slot for the patient and wants a move to stay close to it.
+A booking reception has not confirmed yet is still being arranged, so it is left free.

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AppointmentView } from '@clinicai/api-client';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link } from 'react-router';
@@ -1746,5 +1747,64 @@ describe('rescheduling', () => {
     ).toHaveTextContent(/^Error:/);
     expect(screen.getByRole('dialog', { name: 'Reschedule appointment' })).toBeInTheDocument();
     expect(moved).not.toHaveBeenCalled();
+  });
+});
+
+describe('moving a confirmed appointment (client requirements, 2026-12-10)', () => {
+  // Only the clock is fixed: timers stay real, so the queries and the clicks still run.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-10T06:00:00.000Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Confirmed for 16 November at 9:30 am, so it may move up to 23 November.
+  const confirmed = {
+    ...appointment,
+    status: 'CONFIRMED' as const,
+    startAt: '2026-11-16T04:00:00.000Z',
+    endAt: '2026-11-16T04:30:00.000Z',
+    confirmedStartAt: '2026-11-16T04:00:00.000Z',
+  };
+
+  const open = (shown: AppointmentView) => {
+    const stub = signedIn(baseRoutes);
+    renderWith(
+      <RescheduleForm appointment={shown} timeZone="Asia/Kolkata" onClose={() => undefined} />,
+      stub,
+    );
+    return stub;
+  };
+
+  it('says how far it can move, and offers no time earlier than the confirmed one', async () => {
+    open(confirmed);
+
+    expect(await screen.findByRole('button', { name: '9:30 am' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '9:00 am' })).not.toBeInTheDocument();
+    expect(screen.getByText('23 November 2026')).toBeInTheDocument();
+  });
+
+  it('offers no times on a day past the window, and says which day is the last', async () => {
+    const stub = open(confirmed);
+    await screen.findByRole('button', { name: '9:30 am' });
+    const asked = stub.calls.requests.filter((request) => request.path.includes('availability'));
+
+    await pickDate(screen.getByLabelText('New date'), '2026-11-24');
+
+    expect(await screen.findByText(/Choose a day up to 23 November 2026/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '9:30 am' })).not.toBeInTheDocument();
+    // The day outside the window is not even asked about.
+    expect(
+      stub.calls.requests.filter((request) => request.path.includes('availability')),
+    ).toHaveLength(asked.length);
+  });
+
+  it('puts no window on a booking still awaiting confirmation', async () => {
+    open({ ...appointment, startAt: '2026-11-16T04:00:00.000Z' });
+
+    expect(await screen.findByRole('button', { name: '9:00 am' })).toBeInTheDocument();
+    expect(screen.queryByText(/can move to a later time/)).not.toBeInTheDocument();
   });
 });
