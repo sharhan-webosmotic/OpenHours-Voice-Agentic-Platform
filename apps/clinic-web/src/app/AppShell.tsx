@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Menu,
   PhoneCall,
+  PhoneForwarded,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -84,6 +85,7 @@ const ICONS: Record<string, LucideIcon> = {
   ClipboardList,
   LayoutDashboard,
   PhoneCall,
+  PhoneForwarded,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -382,6 +384,7 @@ const SETUP_PATHS: ReadonlySet<string> = new Set([
   '/staff',
   '/settings',
   '/mobile-app',
+  '/phones',
   '/reminders',
 ]);
 
@@ -643,6 +646,7 @@ const SUBTITLES: Readonly<Record<string, string>> = {
   '/staff': 'The doctors and the team',
   '/settings': 'Hours, doctors and how the clinic runs',
   '/mobile-app': 'Download and set up ClinicAI on Android',
+  '/phones': 'The clinic phones signed in to CallFlow, and when the AI answers each SIM',
   '/reminders': 'Messages sent before a visit',
   '/reports': 'Patients, appointments and calls for any period, as a PDF',
 };

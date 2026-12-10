@@ -72,9 +72,9 @@ export const AndroidAppPage = ({
             file manager to install this APK, then turn that permission off after installation.
           </li>
           <li className="pl-1">
-            <strong className="block text-default">Pair the clinic phone</strong>
-            Ask a clinic owner or manager for a one-time pairing code. Open ClinicAI and enter the
-            code to connect the phone to your clinic.
+            <strong className="block text-default">Sign in on the clinic phone</strong>
+            Open the app and sign in with the clinic owner’s email and password. The phone then
+            appears under Phones, where its AI hours can be set.
           </li>
           <li className="pl-1">
             <strong className="block text-default">Make a test call</strong>

@@ -1,8 +1,10 @@
 import type {
+  AiHoursSource,
   AppointmentSource,
   AppointmentStatus,
   PatientSex,
   PaymentMode,
+  SimForwardingStatus,
 } from '@clinicai/shared';
 
 /**
@@ -61,6 +63,13 @@ export const DASHBOARD_PATHS = {
   overview: '/api/v1/analytics/overview',
   /** A five-minute link to the Android app in the private bucket (2026-12-08). */
   androidApkUrl: '/api/v1/devices/android-apk-url',
+  /** The clinic's phones running CallFlow, and the AI hours on each SIM (D-034). */
+  devices: '/api/v1/devices',
+  device: (deviceId: string) => `/api/v1/devices/${deviceId}`,
+  deviceSignOut: (deviceId: string) => `/api/v1/devices/${deviceId}/sign-out`,
+  deviceAiHours: (deviceId: string) => `/api/v1/devices/${deviceId}/ai-hours`,
+  deviceAiHoursItem: (deviceId: string, aiHoursId: string) =>
+    `/api/v1/devices/${deviceId}/ai-hours/${aiHoursId}`,
 } as const;
 
 // ─── Patients ───────────────────────────────────────────────────────────────────
@@ -549,6 +558,91 @@ export type CallRecordingUrl = {
 export type AndroidApkUrl = {
   readonly url: string;
   readonly expiresInSeconds: number;
+};
+
+// ─── Phones (CallFlow) ──────────────────────────────────────────────────────────
+
+/** Transcribed from `apps/api/src/modules/devices/devices.schemas.ts`. */
+export type DeviceSim = {
+  readonly id: string;
+  readonly slot: number;
+  readonly simName: string | null;
+  /** The network, such as Jio or Vi, as the phone reports it. */
+  readonly carrierName: string | null;
+  /** E.164, and often null: many SIMs do not tell the phone their own number. */
+  readonly phoneNumber: string | null;
+  readonly forwardingStatus: SimForwardingStatus;
+  readonly verifiedAt: string | null;
+  /** The SIM has left the phone. Its AI hours are kept for when it comes back. */
+  readonly removed: boolean;
+  readonly updatedAt: string;
+};
+
+export type AiHoursOrigin = {
+  readonly source: AiHoursSource;
+  /** Who saved it from the dashboard. Null when the phone saved it. */
+  readonly userName: string | null;
+};
+
+export type AiHoursView = {
+  readonly id: string;
+  readonly deviceId: string;
+  readonly simId: string;
+  readonly simSlot: number;
+  readonly name: string | null;
+  /** Monday is bit 0, Sunday bit 6. */
+  readonly daysMask: number;
+  /** Minutes after midnight, clinic time. An end before the start runs past midnight. */
+  readonly startMinute: number;
+  readonly endMinute: number;
+  readonly enabled: boolean;
+  /** Sent back on every edit and delete, so a change made elsewhere is not overwritten. */
+  readonly version: number;
+  readonly createdFrom: AiHoursOrigin;
+  readonly updatedFrom: AiHoursOrigin;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+
+export type DeviceSummary = {
+  readonly id: string;
+  readonly label: string;
+  readonly manufacturer: string | null;
+  readonly model: string | null;
+  readonly androidVersion: string | null;
+  readonly appVersion: string | null;
+  readonly signedIn: boolean;
+  readonly signedInBy: string | null;
+  readonly signedInAt: string | null;
+  readonly lastSeenAt: string | null;
+  readonly createdAt: string;
+  readonly sims: readonly DeviceSim[];
+  readonly aiHoursCount: number;
+};
+
+export type DeviceListPage = {
+  readonly items: readonly DeviceSummary[];
+  readonly nextCursor: string | null;
+};
+
+export type DeviceDetail = DeviceSummary & {
+  readonly timezone: string;
+  readonly aiHours: readonly AiHoursView[];
+};
+
+export type AiHoursFields = {
+  readonly name: string | null;
+  readonly daysMask: number;
+  readonly startMinute: number;
+  readonly endMinute: number;
+  readonly enabled: boolean;
+};
+
+export type CreateAiHoursInput = AiHoursFields & { readonly simId: string };
+
+export type UpdateAiHoursInput = Partial<AiHoursFields> & {
+  readonly version: number;
+  readonly simId?: string;
 };
 
 export type CallListQuery = {
