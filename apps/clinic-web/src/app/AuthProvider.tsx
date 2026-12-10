@@ -11,6 +11,8 @@ import {
 import type { ApiClient, CurrentUser } from '@clinicai/api-client';
 import { ApiError, PASSWORD_CHANGE_REQUIRED_TYPE } from '@clinicai/api-client';
 import { isRole, type Role } from '@clinicai/shared';
+import { api } from '../lib/api';
+import { useAppDispatch } from './hooks';
 import type { SessionBus } from './sessionBus';
 
 /**
@@ -76,6 +78,21 @@ export const AuthProvider = ({
   const [status, setStatus] = useState<AuthStatus>('booting');
   const [user, setUser] = useState<CurrentUser | undefined>(undefined);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const dispatch = useAppDispatch();
+
+  /**
+   * Empties the API cache, so nothing one session read is shown to the next (1.6 M4).
+   *
+   * Without this, signing out left every response the user had read in the store, and RTK
+   * Query keeps unused data for thirty seconds. On a shared reception computer the next
+   * person to sign in, even into another clinic, was shown the previous user's patients
+   * and appointments from the cache until each query refetched. Called wherever a session
+   * ends, and again when a new one starts, in case a request that was in flight when the
+   * last one ended wrote its answer back afterwards.
+   */
+  const forgetCachedData = useCallback(() => {
+    dispatch(api.util.resetApiState());
+  }, [dispatch]);
 
   /**
    * Guards against a late `onSessionLost` from a request that was already in flight when
@@ -121,8 +138,9 @@ export const AuthProvider = ({
       // A deliberate sign-out or password change is not an expiry.
       setSessionExpired(false);
       setStatus('signed-out');
+      forgetCachedData();
     }
-  }, []);
+  }, [forgetCachedData]);
 
   const adopt = useCallback((next: CurrentUser) => {
     setUser(toUser(next));
@@ -148,8 +166,9 @@ export const AuthProvider = ({
         setSessionExpired(wasSignedIn);
         setUser(undefined);
         setStatus('signed-out');
+        forgetCachedData();
       }),
-    [sessionLost],
+    [sessionLost, forgetCachedData],
   );
 
   /**
@@ -186,10 +205,11 @@ export const AuthProvider = ({
   const signIn = useCallback(
     async (email: string, password: string) => {
       const session = await client.login(email, password);
+      forgetCachedData();
       // `login` returns the principal, so this does not need a second round trip to /me.
       adopt({ ...session.user, mustChangePassword: session.mustChangePassword });
     },
-    [client, adopt],
+    [client, adopt, forgetCachedData],
   );
 
   const signOut = useCallback(async () => {

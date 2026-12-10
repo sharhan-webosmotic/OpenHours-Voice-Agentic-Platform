@@ -40,3 +40,38 @@ time out or be refused.
 
 The same rule applies to a local run behind a tunnel: see
 `docs/operations/sarvam-configuration.md`, section 4.
+
+## The web apps' security headers
+
+Both web apps send a content security policy and four other headers with every page (1.6 M9).
+They are set in each app's `vercel.json`, under `headers`, and pinned by
+`src/app/securityHeaders.test.ts` in each app. JSON holds no comments, so the reasons are here.
+
+| Header or directive                               | Why                                                                                                                                            |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frame-ancestors 'none'`, `X-Frame-Options: DENY` | No other site can show the dashboard in a frame and trick a click (clickjacking). The second is for older browsers                             |
+| `script-src 'self'`                               | Only the app's own bundled scripts run. No inline script and no `eval`, so injected markup cannot run code                                     |
+| `style-src 'self' 'unsafe-inline'`                | React and the PDF viewer can add `<style>` elements at run time. Styles cannot run code                                                        |
+| `connect-src`, `img-src`, `media-src`             | The app's own origin, plus, in the clinic dashboard only, the storage host that signed links to prescriptions, reports and recordings point at |
+| `worker-src 'self'`                               | The PDF viewer's worker, served from the app itself                                                                                            |
+| `object-src`, `frame-src`: `'none'`               | Nothing is embedded. Files open in the viewer or in a new tab                                                                                  |
+| `X-Content-Type-Options: nosniff`                 | The browser uses the declared type of a file rather than guessing                                                                              |
+| `Referrer-Policy: same-origin`                    | A link to another site does not carry the dashboard's address, which can hold an id                                                            |
+| `Permissions-Policy`                              | Camera, microphone, location, payment and USB are off. Nothing uses them                                                                       |
+
+The rule's source, `/((?!api/).*)`, leaves out `/api/`. Those requests are passed to the API,
+which sets its own headers.
+
+**Two settings must change together with this policy:**
+
+- **The storage host.** The clinic dashboard allows `https://s3.eu-central-003.backblazeb2.com`,
+  the host of the API's `S3_ENDPOINT`. If the bucket moves (another region, another provider),
+  change the host in `apps/clinic-web/vercel.json` and in its test, or prescriptions, reports and
+  recordings stop opening.
+- **The API address.** `connect-src` allows the app's own origin only, which works because
+  `VITE_API_URL` is the app's own address and Vercel passes `/api/` to the API. Pointing
+  `VITE_API_URL` straight at the API's host would block every request until that host is added
+  to `connect-src`.
+
+After a change, open the deployed app and check the browser console for "Content Security
+Policy" errors: sign in, open a prescription PDF, an image report and a call recording.
