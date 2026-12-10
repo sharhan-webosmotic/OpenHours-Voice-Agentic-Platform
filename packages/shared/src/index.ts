@@ -50,6 +50,24 @@ export {
 export { SUGGESTED_TIME_ZONES, isIanaTimeZone } from './timezone.js';
 
 export {
+  AI_HOURS_ALL_DAYS,
+  AI_HOURS_DAY_BITS,
+  AI_HOURS_NAME_MAX,
+  AI_HOURS_SOURCES,
+  SIM_FORWARDING_STATUSES,
+  SIM_SLOT_MAX,
+  aiHoursChangesSchema,
+  aiHoursFieldsSchema,
+  aiHoursOverlap,
+  isValidAiHoursWindow,
+  type AiHoursChanges,
+  type AiHoursFields,
+  type AiHoursSource,
+  type AiHoursWindow,
+  type SimForwardingStatus,
+} from './ai-hours.js';
+
+export {
   PATIENT_SEXES,
   PATIENT_SORTS,
   patientSchema,
