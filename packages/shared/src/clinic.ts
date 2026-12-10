@@ -450,6 +450,37 @@ export type TelephonyInput = z.infer<typeof telephonySchema>;
 
 // ─── Services and doctors ───────────────────────────────────────────────────────
 
+/**
+ * The consultation a service stands for (client requirements, 2026-12-10). The server picks a
+ * caller's consultation by this rule, so the agent never chooses it and no price is written
+ * into its prompt: a first visit or a follow-up, each with or without an angiography.
+ */
+export const VISIT_RULES = [
+  'FIRST_VISIT',
+  'FIRST_VISIT_ANGIOGRAPHY',
+  'FOLLOW_UP',
+  'FOLLOW_UP_ANGIOGRAPHY',
+] as const;
+
+export type VisitRule = (typeof VISIT_RULES)[number];
+
+/** A follow-up's longest gap since the last completed visit, in months. Up to a century. */
+const followUpWithinMonths = z.number().int().min(1).max(1200).nullable();
+
+/** One rule for both create and update: a gap belongs to a follow-up and nothing else. */
+const gapNeedsFollowUp = (value: {
+  readonly visitRule?: VisitRule | null | undefined;
+  readonly followUpWithinMonths?: number | null | undefined;
+}): boolean =>
+  value.followUpWithinMonths === undefined ||
+  value.followUpWithinMonths === null ||
+  value.visitRule === 'FOLLOW_UP';
+
+const GAP_NEEDS_FOLLOW_UP = {
+  message: 'only a follow-up has a gap since the last visit',
+  path: ['followUpWithinMonths'],
+};
+
 const serviceFields = z.object({
   name: requiredText(200),
   /** Positive, and a real appointment length rather than a whole day. */
@@ -465,6 +496,12 @@ const serviceFields = z.object({
    * also carries a fixed price.
    */
   priceAtVisit: z.boolean(),
+  /** Which consultation this is, or null for any other service. */
+  visitRule: z.enum(VISIT_RULES).nullable(),
+  /** For a follow-up only. Null on a follow-up is no limit. */
+  followUpWithinMonths,
+  /** Taken at booking, integer paise. Null is no advance. */
+  advanceMinor: z.number().int().min(0).max(100_000_000).nullable(),
 });
 
 /**
@@ -486,19 +523,32 @@ export const serviceSchema = serviceFields
   .extend({
     bookable: z.boolean().default(true),
     priceAtVisit: z.boolean().default(false),
+    visitRule: z.enum(VISIT_RULES).nullable().default(null),
+    followUpWithinMonths: followUpWithinMonths.default(null),
+    advanceMinor: z.number().int().min(0).max(100_000_000).nullable().default(null),
     doctorIds: serviceDoctorIds.optional(),
   })
   .refine((value) => !value.priceAtVisit || value.priceMinor === null, {
     message: 'a price decided at the visit has no fixed price',
     path: ['priceMinor'],
-  });
+  })
+  .refine(gapNeedsFollowUp, GAP_NEEDS_FOLLOW_UP);
 
 export type ServiceInput = z.infer<typeof serviceSchema>;
 
+/**
+ * A gap is sent together with its rule, so the check above can be made on the request alone
+ * rather than against whatever the stored rule happens to be.
+ */
 export const updateServiceSchema = serviceFields
   .extend({ doctorIds: serviceDoctorIds })
   .partial()
-  .refine((value) => Object.keys(value).length > 0, { message: 'nothing to update' });
+  .refine((value) => Object.keys(value).length > 0, { message: 'nothing to update' })
+  .refine((value) => value.followUpWithinMonths === undefined || value.visitRule !== undefined, {
+    message: 'send the visit rule with the gap',
+    path: ['visitRule'],
+  })
+  .refine(gapNeedsFollowUp, GAP_NEEDS_FOLLOW_UP);
 
 export const doctorSchema = z.object({
   fullName: requiredText(200),

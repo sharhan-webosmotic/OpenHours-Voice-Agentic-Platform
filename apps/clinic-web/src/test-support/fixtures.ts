@@ -102,6 +102,9 @@ export const clinic: ClinicDetailView = {
       active: true,
       bookable: true,
       priceAtVisit: false,
+      visitRule: null,
+      followUpWithinMonths: null,
+      advanceMinor: null,
     },
     {
       id: '0199ff00-0000-7000-8000-00000000f445',
@@ -111,6 +114,9 @@ export const clinic: ClinicDetailView = {
       active: false,
       bookable: true,
       priceAtVisit: false,
+      visitRule: null,
+      followUpWithinMonths: null,
+      advanceMinor: null,
     },
     // Priced at the visit and never booked (D-031): offered only when a visit is closed.
     {
@@ -121,6 +127,9 @@ export const clinic: ClinicDetailView = {
       active: true,
       bookable: false,
       priceAtVisit: true,
+      visitRule: null,
+      followUpWithinMonths: null,
+      advanceMinor: null,
     },
   ],
   doctors: [

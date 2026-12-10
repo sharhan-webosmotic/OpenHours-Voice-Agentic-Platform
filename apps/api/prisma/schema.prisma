@@ -702,20 +702,28 @@ model DoctorTimeOff {
 }
 
 model Service {
-  id              String    @id @db.Uuid
-  organisationId  String    @map("organisation_id") @db.Uuid
-  name            String
-  durationMinutes Int       @map("duration_minutes")
+  id                   String     @id @db.Uuid
+  organisationId       String     @map("organisation_id") @db.Uuid
+  name                 String
+  durationMinutes      Int        @map("duration_minutes")
   /// Integer minor units (paise). Never a float: money must not be approximated.
-  priceMinor      Int?      @map("price_minor")
-  active          Boolean   @default(true)
+  priceMinor           Int?       @map("price_minor")
+  active               Boolean    @default(true)
   /// Whether it can be booked, at the desk or by the voice agent (D-031).
-  bookable        Boolean   @default(true)
+  bookable             Boolean    @default(true)
   /// The price is decided at the visit, such as medicines (D-031). Then `priceMinor` is NULL.
-  priceAtVisit    Boolean   @default(false) @map("price_at_visit")
-  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  priceAtVisit         Boolean    @default(false) @map("price_at_visit")
+  /// Which consultation this service is, for the voice agent to pick it by rule rather than
+  /// by name (client requirements, 2026-12-10). NULL for every other service.
+  visitRule            VisitRule? @map("visit_rule")
+  /// For a FOLLOW_UP rule only: the longest gap since the last completed visit, in months,
+  /// that this follow-up covers. NULL on a follow-up means no limit.
+  followUpWithinMonths Int?       @map("follow_up_within_months")
+  /// An advance taken at booking, integer paise. NULL is no advance.
+  advanceMinor         Int?       @map("advance_minor")
+  deletedAt            DateTime?  @map("deleted_at") @db.Timestamptz(6)
+  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organisation  Organisation              @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   doctors       DoctorService[]
@@ -1000,6 +1008,17 @@ enum PaymentMode {
   CASH
   UPI
   CARD
+}
+
+/// The consultation a service stands for, so the server can pick it for a caller: a first
+/// visit or a follow-up, each with or without an angiography to review.
+enum VisitRule {
+  FIRST_VISIT
+  FIRST_VISIT_ANGIOGRAPHY
+  FOLLOW_UP
+  FOLLOW_UP_ANGIOGRAPHY
+
+  @@map("visit_rule")
 }
 
 /// One line of what a visit was charged (D-031). The name and the amount are copied when the

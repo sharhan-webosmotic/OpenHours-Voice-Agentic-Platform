@@ -4,6 +4,7 @@ import {
   ORGANISATION_STATUSES,
   RECORDING_CONSENT_MODES,
   VOICE_AGENT_REQUIREMENTS,
+  VISIT_RULES,
   VOICE_AGENT_STATES,
   WEEKDAYS,
   agentProfileSchema,
@@ -167,6 +168,9 @@ export const clinicDetailResponseSchema = z.object({
       active: z.boolean(),
       bookable: z.boolean(),
       priceAtVisit: z.boolean(),
+      visitRule: z.enum(VISIT_RULES).nullable(),
+      followUpWithinMonths: z.number().int().nullable(),
+      advanceMinor: z.number().int().nullable(),
     }),
   ),
   doctors: z.array(

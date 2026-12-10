@@ -1,4 +1,5 @@
 import type { ServiceView } from '@clinicai/api-client';
+import type { VisitRule } from '@clinicai/shared';
 import { Clock3, HeartPulse, IndianRupee, RotateCw, Stethoscope } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -16,6 +17,33 @@ import { formatDuration, formatMoney } from '../../lib/clinicTime';
  * active, and nothing else, so those lines would have to be invented. Patient-facing wording
  * about what a visit includes is clinical content the clinic must write, not the product.
  */
+
+/** How each consultation rule reads on the page, for the form's choices and the card. */
+export const VISIT_RULE_LABELS: Readonly<Record<VisitRule, string>> = {
+  FIRST_VISIT: 'First visit',
+  FIRST_VISIT_ANGIOGRAPHY: 'First visit, with angiography',
+  FOLLOW_UP: 'Follow-up',
+  FOLLOW_UP_ANGIOGRAPHY: 'Follow-up, with angiography',
+};
+
+/**
+ * "Follow-up, up to 18 months since the last visit. Advance ₹600." The rule a consultation is
+ * picked by, so the desk can see which service the voice agent quotes for which caller.
+ */
+export const visitRuleSummary = (service: ServiceView): string | undefined => {
+  const advance =
+    service.advanceMinor === null ? '' : `Advance ${formatMoney(service.advanceMinor)}.`;
+  if (service.visitRule === null) {
+    return advance === '' ? undefined : advance;
+  }
+  const gap =
+    service.visitRule !== 'FOLLOW_UP'
+      ? ''
+      : service.followUpWithinMonths === null
+        ? ', any time since the last visit'
+        : `, up to ${String(service.followUpWithinMonths)} months since the last visit`;
+  return `${VISIT_RULE_LABELS[service.visitRule]}${gap}.${advance === '' ? '' : ` ${advance}`}`;
+};
 
 const TONES = [
   { tile: 'bg-accent-surface text-accent', Icon: Stethoscope },
@@ -39,6 +67,7 @@ export const ServiceCard = ({
   readonly onToggle: () => void;
 }) => {
   const tone = TONES[index % TONES.length] ?? TONES[0];
+  const rule = visitRuleSummary(service);
 
   return (
     <Card
@@ -90,6 +119,8 @@ export const ServiceCard = ({
           </dd>
         </div>
       </dl>
+
+      {rule !== undefined && <p className="m-0 mt-3 text-muted text-xs">{rule}</p>}
 
       {canWrite && (
         <div className="mt-auto flex items-center justify-between gap-3 pt-5">

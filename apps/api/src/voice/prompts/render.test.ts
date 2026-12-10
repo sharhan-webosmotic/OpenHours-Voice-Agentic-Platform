@@ -101,6 +101,9 @@ const configuration = (overrides: Partial<ClinicConfiguration> = {}): ClinicConf
       active: true,
       bookable: true,
       priceAtVisit: false,
+      visitRule: null,
+      followUpWithinMonths: null,
+      advanceMinor: null,
     },
     {
       id: 's2',
@@ -110,6 +113,9 @@ const configuration = (overrides: Partial<ClinicConfiguration> = {}): ClinicConf
       active: false,
       bookable: true,
       priceAtVisit: false,
+      visitRule: null,
+      followUpWithinMonths: null,
+      advanceMinor: null,
     },
   ],
   doctors: [
@@ -276,6 +282,9 @@ describe('what is baked in', () => {
           active: true,
           bookable: true,
           priceAtVisit: false,
+          visitRule: null,
+          followUpWithinMonths: null,
+          advanceMinor: null,
         },
         {
           id: 's2',
@@ -285,6 +294,9 @@ describe('what is baked in', () => {
           active: true,
           bookable: true,
           priceAtVisit: false,
+          visitRule: null,
+          followUpWithinMonths: null,
+          advanceMinor: null,
         },
       ],
     });
@@ -306,6 +318,9 @@ describe('what is baked in', () => {
           active: true,
           bookable: false,
           priceAtVisit: true,
+          visitRule: null,
+          followUpWithinMonths: null,
+          advanceMinor: null,
         },
         {
           id: 's2',
@@ -315,6 +330,9 @@ describe('what is baked in', () => {
           active: true,
           bookable: true,
           priceAtVisit: true,
+          visitRule: null,
+          followUpWithinMonths: null,
+          advanceMinor: null,
         },
       ],
     });

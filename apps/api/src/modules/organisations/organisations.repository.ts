@@ -11,6 +11,7 @@ import type {
   AgentTone,
   OrganisationStatus,
   RecordingConsentMode,
+  VisitRule,
   Weekday,
 } from '@clinicai/shared';
 import { PhoneKind, Provider } from '../../generated/prisma/enums.js';
@@ -192,6 +193,9 @@ export type ServiceRow = {
   readonly active: boolean;
   readonly bookable: boolean;
   readonly priceAtVisit: boolean;
+  readonly visitRule: VisitRule | null;
+  readonly followUpWithinMonths: number | null;
+  readonly advanceMinor: number | null;
 };
 
 export type DoctorRow = {
@@ -328,6 +332,9 @@ export const findClinicConfiguration = async (
           active: true,
           bookable: true,
           priceAtVisit: true,
+          visitRule: true,
+          followUpWithinMonths: true,
+          advanceMinor: true,
         },
         orderBy: { name: 'asc' },
       },
@@ -628,6 +635,9 @@ export const createService = async (
     readonly active: boolean;
     readonly bookable: boolean;
     readonly priceAtVisit: boolean;
+    readonly visitRule: VisitRule | null;
+    readonly followUpWithinMonths: number | null;
+    readonly advanceMinor: number | null;
   },
 ): Promise<string> => {
   const id = uuidV7();
@@ -654,6 +664,9 @@ export const updateService = async (
     readonly active?: boolean;
     readonly bookable?: boolean;
     readonly priceAtVisit?: boolean;
+    readonly visitRule?: VisitRule | null;
+    readonly followUpWithinMonths?: number | null;
+    readonly advanceMinor?: number | null;
   },
 ): Promise<boolean> => {
   const where = { id: serviceId, organisationId, deletedAt: null };

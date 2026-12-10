@@ -1,16 +1,18 @@
 import { useId, useState } from 'react';
 import { useForm, type UseFormRegister } from 'react-hook-form';
-import { serviceSchema, type ServiceInput } from '@clinicai/shared';
+import { VISIT_RULES, serviceSchema, type ServiceInput, type VisitRule } from '@clinicai/shared';
 import type { DoctorView, ServiceView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { SelectField } from '../../components/ui/Input';
 import { MultiSelect } from '../../components/ui/MultiSelect';
 import { Overlay } from '../../components/ui/Overlay';
 import { Toggle } from '../../components/ui/Toggle';
 import { applyServerErrors } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
 import { useCreateServiceMutation, useUpdateServiceMutation } from '../clinic/api';
+import { VISIT_RULE_LABELS } from './catalogue';
 
 /**
  * Add and edit a service, from `docs/prototype/laptop-13-service-form.png`.
@@ -36,6 +38,14 @@ import { useCreateServiceMutation, useUpdateServiceMutation } from '../clinic/ap
  * ACTIVE IS NO LONGER ASKED HERE (2026-12-04). A new service is active, and an edit keeps the
  * service's current state: the card's Deactivate and Activate button is the one place it
  * changes, so the form and the card cannot disagree about it.
+ *
+ * ─── THE CONSULTATION RULE (client requirements, 2026-12-10) ────────────────────
+ *
+ * A consultation service says which visit it is: a first visit or a follow-up, with or without
+ * an angiography, a follow-up's longest gap since the last visit, and an advance. The server
+ * picks the caller's consultation by this rule and the agent quotes its price only when asked,
+ * so a price is changed here and never in the agent's prompt. The gap is asked in months,
+ * because that is how the rule counts it, and the advance in rupees, like the price.
  */
 
 /**
@@ -79,7 +89,12 @@ type ServiceFormValues = {
   readonly priceRupees: string;
   readonly bookable: boolean;
   readonly priceAtVisit: boolean;
+  readonly followUpMonths: string;
+  readonly advanceRupees: string;
 };
+
+/** Empty is "not set", never zero, for the gap and the advance alike. */
+const blank = (value: string | undefined): boolean => (value ?? '').trim() === '';
 
 export const ServiceForm = ({
   organisationId,
@@ -120,8 +135,18 @@ export const ServiceForm = ({
           : String(service.priceMinor / 100),
       bookable: service?.bookable ?? true,
       priceAtVisit: service?.priceAtVisit ?? false,
+      followUpMonths:
+        service?.followUpWithinMonths === null || service?.followUpWithinMonths === undefined
+          ? ''
+          : String(service.followUpWithinMonths),
+      advanceRupees:
+        service?.advanceMinor === null || service?.advanceMinor === undefined
+          ? ''
+          : String(service.advanceMinor / 100),
     },
   });
+  const [visitRule, setVisitRule] = useState<VisitRule | ''>(service?.visitRule ?? '');
+  const followUp = visitRule === 'FOLLOW_UP';
   const priceAtVisit = watch('priceAtVisit');
   const bookable = watch('bookable');
   // Only a service that is in use and bookable is offered by doctors; the API refuses the rest.
@@ -155,6 +180,13 @@ export const ServiceForm = ({
       active: service?.active ?? true,
       bookable: values.bookable,
       priceAtVisit: values.priceAtVisit,
+      visitRule: visitRule === '' ? null : visitRule,
+      // Only a follow-up has a gap. A disabled field submits nothing, hence the blank check.
+      followUpWithinMonths:
+        followUp && !blank(values.followUpMonths) ? Number(values.followUpMonths) : null,
+      advanceMinor: blank(values.advanceRupees)
+        ? null
+        : Math.round(Number(values.advanceRupees) * 100),
     };
 
     /**
@@ -272,6 +304,45 @@ export const ServiceForm = ({
               disabled={!bookable}
               error={errors.durationMinutes?.message}
               {...register('durationMinutes', { valueAsNumber: true })}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-4 border-border-chrome border-t pt-4">
+          <SelectField
+            label="Consultation type"
+            hint="The voice agent picks this service for a caller by this rule, and says its price only when asked."
+            placeholder="Not a consultation"
+            options={VISIT_RULES.map((rule) => ({ value: rule, label: VISIT_RULE_LABELS[rule] }))}
+            value={visitRule}
+            onChange={(value) => {
+              setVisitRule(VISIT_RULES.find((rule) => rule === value) ?? '');
+            }}
+          />
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <Field
+              label="Follow-up gap in months"
+              hint={
+                followUp
+                  ? 'The longest time since the last visit it covers. 18 is 1.5 years. Empty is no limit.'
+                  : 'Only for a follow-up.'
+              }
+              type="number"
+              min={1}
+              max={1200}
+              step={1}
+              disabled={!followUp}
+              error={errors.followUpMonths?.message}
+              {...register('followUpMonths')}
+            />
+            <Field
+              label="Advance in rupees"
+              hint="Taken when the booking is made. Leave it empty if there is none."
+              type="number"
+              min={0}
+              step={1}
+              error={errors.advanceRupees?.message}
+              {...register('advanceRupees')}
             />
           </div>
         </div>

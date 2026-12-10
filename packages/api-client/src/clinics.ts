@@ -11,6 +11,7 @@ import type {
   ReadinessSection,
   SarvamMappingInput,
   ServiceInput,
+  VisitRule,
   VoiceAgentStatus,
   Weekday,
 } from '@clinicai/shared';
@@ -92,6 +93,12 @@ export type ServiceView = {
   readonly bookable: boolean;
   /** The price is decided at the visit, so `priceMinor` is null (D-031). */
   readonly priceAtVisit: boolean;
+  /** Which consultation this is, for the voice agent to pick it by rule, or null. */
+  readonly visitRule: VisitRule | null;
+  /** A follow-up's longest gap since the last visit, in months. Null is no limit. */
+  readonly followUpWithinMonths: number | null;
+  /** Taken at booking, integer paise, or null for none. */
+  readonly advanceMinor: number | null;
 };
 
 export type DoctorView = {

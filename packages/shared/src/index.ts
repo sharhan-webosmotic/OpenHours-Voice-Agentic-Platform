@@ -174,6 +174,7 @@ export {
   ORGANISATION_STATUSES,
   RECORDING_CONSENT_MODES,
   SUGGESTED_AGENT_LANGUAGES,
+  VISIT_RULES,
   WEEKDAYS,
   agentProfileSchema,
   bookingPolicySchema,
@@ -217,6 +218,7 @@ export {
   type UpdateClinicProfileInput,
   type UpdateDoctorInput,
   type UpdateOrganisationInput,
+  type VisitRule,
   type Weekday,
 } from './clinic.js';
 
