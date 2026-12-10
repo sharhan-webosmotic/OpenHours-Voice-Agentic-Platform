@@ -1043,3 +1043,31 @@ Managers keep what they had, and reach no phone route because they lack `devices
 account as the gate, and wants the hours visible and editable from the dashboard while knowing
 which phone and SIM each one belongs to. A pairing code was a second credential to issue and
 explain for no gain.
+
+## D-035 The server picks a caller's consultation, and no price is ever in the agent's prompt
+
+Decided 2026-12-10 with the clinic (client requirements 2 to 4 and 8).
+
+**What:** a consultation service carries a visit rule on the Services page: first visit, first
+visit with an angiography, follow-up within so many months, or follow-up with an angiography,
+plus an optional advance. One live service per rule (per gap for follow-ups), enforced by a
+partial unique index. The agent offers one "Consultation" and the server picks the service:
+
+- not in the records: a first visit. In the records, imported patients included: a follow-up
+- the gap runs from the last COMPLETED visit in calendar months, and the shortest follow-up
+  that covers it is booked. An angiography books the angiography follow-up whatever the gap
+- no completed visit, or a case the clinic has not set up: the nearest consultation is booked
+  and the fee is left for reception to confirm, never quoted from the wrong service
+
+A fee is said only when the caller asks, through `clinic-info` `visit_fee`, worked out the same
+way from the caller's own line. The prompt holds the questions and the tool calls, never a
+price, so a price changed on the Services page is the price the next caller hears.
+
+**The first visit's questions** (blood report, other reports, angiography) are stored on the
+appointment, and a patient's location is an area and a city, never an address. All are patient
+data: masked for platform roles, redacted from logs, and audited only as whether they were given.
+A yes or no that was not asked is stored as null, never as no.
+
+**Why:** the clinic prices a follow-up by how long since the last visit, which the agent cannot
+know and the records can. Prices in the prompt would go stale the day the clinic changed one,
+and letting the agent choose between tiers would let a caller choose their own price.
