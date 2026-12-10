@@ -105,6 +105,8 @@ export const PatientForm = ({
       sex: patient?.sex ?? null,
       email: patient?.email ?? '',
       notes: patient?.notes ?? '',
+      area: patient?.area ?? '',
+      city: patient?.city ?? '',
     },
   });
 
@@ -324,6 +326,24 @@ export const PatientForm = ({
               {...register('email')}
               autoComplete="off"
             />
+
+            {/* Where they live, as they said it: an area and a city, never an address. */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                label="Area"
+                hint="Optional. The locality, not the full address."
+                error={errors.area?.message}
+                {...register('area')}
+                autoComplete="off"
+              />
+              <Field
+                label="City"
+                hint="Optional."
+                error={errors.city?.message}
+                {...register('city')}
+                autoComplete="off"
+              />
+            </div>
           </FormSection>
         </fieldset>
 

@@ -119,6 +119,9 @@ export type PatientAppointment = {
 
 export type PatientDetail = PatientSummary & {
   readonly notes: string | null;
+  /** Where the patient lives: an area and a city, never a full address (2026-12-10). */
+  readonly area: string | null;
+  readonly city: string | null;
   readonly updatedAt: string;
   readonly appointments: readonly PatientAppointment[];
 };
@@ -154,6 +157,14 @@ export type AppointmentView = {
   readonly rescheduledFromId: string | null;
   /** PHI: the receptionist's note. Null for a platform role's masked read. */
   readonly notes: string | null;
+  /**
+   * PHI: what the patient was asked when booking (2026-12-10): whether they will bring a blood
+   * report, the names of their other reports, whether they have had an angiography. Null is
+   * not asked, and all three are null for a platform role's masked read.
+   */
+  readonly bloodReport: boolean | null;
+  readonly otherReports: string | null;
+  readonly angiography: boolean | null;
   /** The prescription the visit was closed with (D-024). Null until then, and when masked. */
   readonly prescription: {
     readonly id: string;

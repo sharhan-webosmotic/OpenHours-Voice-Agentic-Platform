@@ -101,6 +101,14 @@ export type AppointmentView = {
   readonly rescheduledFromId: string | null;
   /** PHI. Null for a platform role's masked read, as the patient's name is. */
   readonly notes: string | null;
+  /**
+   * PHI: what the patient was asked when booking (client requirements, 2026-12-10). Whether
+   * they will bring a blood report, the names of their other reports, and whether they have
+   * had an angiography. Null is not asked, and all three are null when masked.
+   */
+  readonly bloodReport: boolean | null;
+  readonly otherReports: string | null;
+  readonly angiography: boolean | null;
   /** The prescription the visit was closed with (D-024). Null until then, and when masked. */
   readonly prescription: {
     readonly id: string;
@@ -172,6 +180,9 @@ const toView = (row: repository.AppointmentListRow): AppointmentView => ({
   cancellationReason: row.cancellationReason,
   rescheduledFromId: row.rescheduledFromId,
   notes: row.notes,
+  bloodReport: row.bloodReport,
+  otherReports: row.otherReports,
+  angiography: row.angiography,
   prescription:
     row.prescriptions[0] === undefined
       ? null
@@ -209,6 +220,10 @@ const maskView = (view: AppointmentView): AppointmentView => ({
    * can see the shape of a clinic's day without seeing who is in it.
    */
   notes: null,
+  // Health facts about the patient, as identifying as the note (2026-12-10).
+  bloodReport: null,
+  otherReports: null,
+  angiography: null,
   // Clinical records: a platform role has no grant to prescriptions or follow-ups at all.
   prescription: null,
   followUp: null,
@@ -677,6 +692,9 @@ export const bookWithin = async (
     source: options.source,
     ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
     notes: input.notes ?? null,
+    bloodReport: input.bloodReport ?? null,
+    otherReports: input.otherReports ?? null,
+    angiography: input.angiography ?? null,
     priceMinor,
   });
 
@@ -689,6 +707,11 @@ export const bookWithin = async (
       source: options.source,
       doctorId: input.doctorId,
       hasNotes: (input.notes ?? null) !== null,
+      // Whether the booking questions were answered, never the answers (rule 5).
+      hasBookingAnswers:
+        (input.bloodReport ?? null) !== null ||
+        (input.otherReports ?? null) !== null ||
+        (input.angiography ?? null) !== null,
     },
   });
 
@@ -797,6 +820,10 @@ const rescheduleWithin = async (
        * appointment, lost without anybody deleting it.
        */
       notes: existing.notes,
+      // The booking answers travel with it too, for the same reason (2026-12-10).
+      bloodReport: existing.bloodReport,
+      otherReports: existing.otherReports,
+      angiography: existing.angiography,
       /**
        * A move keeps the price it was booked at: it is the same visit at another time. A
        * change of SERVICE is a different visit, so it takes that service's price now.

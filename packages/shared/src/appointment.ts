@@ -123,6 +123,28 @@ const appointmentNotes = z.preprocess(
   z.string().trim().max(APPOINTMENT_NOTES_MAX).nullable(),
 );
 
+/** The longest list of other reports' names stored. Names, not the reports. */
+export const OTHER_REPORTS_MAX = 500;
+
+/**
+ * What the patient was asked when booking (client requirements, 2026-12-10): whether they will
+ * bring a blood report, the names of any other reports, and whether they have had an
+ * angiography. All optional, so a booking that asked nothing records nothing, and blank text
+ * is "not asked" as everywhere else (D-013). Patient data.
+ */
+export const bookingAnswersSchema = z.object({
+  bloodReport: z.boolean().nullable().optional(),
+  otherReports: z
+    .preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+      z.string().trim().max(OTHER_REPORTS_MAX).nullable(),
+    )
+    .optional(),
+  angiography: z.boolean().nullable().optional(),
+});
+
+export type BookingAnswers = z.infer<typeof bookingAnswersSchema>;
+
 export const createAppointmentSchema = z.object({
   patientId: z.uuid(),
   doctorId: z.uuid(),
@@ -133,6 +155,7 @@ export const createAppointmentSchema = z.object({
    * booking, older clients) keep working unchanged and book with no note.
    */
   notes: appointmentNotes.optional(),
+  ...bookingAnswersSchema.shape,
 });
 
 export type CreateAppointmentInput = z.infer<typeof createAppointmentSchema>;

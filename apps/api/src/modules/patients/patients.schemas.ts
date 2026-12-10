@@ -106,6 +106,9 @@ const appointmentHistoryItemSchema = z.object({
 
 export const patientDetailResponseSchema = patientSummarySchema.extend({
   notes: z.string().nullable(),
+  /** Where the patient lives: an area and a city, never a full address (2026-12-10). */
+  area: z.string().nullable(),
+  city: z.string().nullable(),
   /** Newest first, bounded. A patient's whole history is not a page a screen can hold. */
   appointments: z.array(appointmentHistoryItemSchema),
   updatedAt: z.string(),

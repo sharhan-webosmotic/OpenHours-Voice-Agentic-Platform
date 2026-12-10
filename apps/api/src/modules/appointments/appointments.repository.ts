@@ -30,6 +30,10 @@ export type AppointmentRow = {
   readonly rescheduledFromId: string | null;
   /** PHI. See the column's note in the schema. */
   readonly notes: string | null;
+  /** PHI: what the patient was asked when booking (2026-12-10). Null is not asked. */
+  readonly bloodReport: boolean | null;
+  readonly otherReports: string | null;
+  readonly angiography: boolean | null;
   /** The listed price when booked, which the visit charges for the booked service (D-031). */
   readonly priceMinor: number | null;
   /** How the visit was paid for (D-031). Null until it is billed. */
@@ -50,6 +54,9 @@ const APPOINTMENT_SELECT = {
   cancellationReason: true,
   rescheduledFromId: true,
   notes: true,
+  bloodReport: true,
+  otherReports: true,
+  angiography: true,
   priceMinor: true,
   paymentMode: true,
   createdAt: true,
@@ -285,6 +292,9 @@ export type CreateInput = {
   readonly idempotencyKey?: string;
   readonly rescheduledFromId?: string;
   readonly notes?: string | null;
+  readonly bloodReport?: boolean | null;
+  readonly otherReports?: string | null;
+  readonly angiography?: boolean | null;
   /** Required, so no path can book without deciding what price the booking was made at. */
   readonly priceMinor: number | null;
 };
@@ -310,6 +320,9 @@ export const create = async (
         ? {}
         : { rescheduledFromId: input.rescheduledFromId }),
       ...(input.notes === undefined ? {} : { notes: input.notes }),
+      ...(input.bloodReport === undefined ? {} : { bloodReport: input.bloodReport }),
+      ...(input.otherReports === undefined ? {} : { otherReports: input.otherReports }),
+      ...(input.angiography === undefined ? {} : { angiography: input.angiography }),
       priceMinor: input.priceMinor,
     },
     select: { id: true },

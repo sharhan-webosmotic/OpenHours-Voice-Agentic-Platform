@@ -779,6 +779,10 @@ model Patient {
   /// line the record is found by (`phone`). NEVER searched: see the migration's note.
   contactPhone   String?     @map("contact_phone")
   notes          String?
+  /// Where the patient lives, as they said it: an area and a city, never a full address
+  /// (client requirements, 2026-12-10). Patient data.
+  area           String?
+  city           String?
   /// Soft delete: appointment and prescription history must survive a patient removal.
   deletedAt      DateTime?   @map("deleted_at") @db.Timestamptz(6)
   createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -823,6 +827,12 @@ model Appointment {
   /// How the visit was paid for, set with its charges (D-031). Null before the visit is billed.
   paymentMode        PaymentMode?      @map("payment_mode")
   notes              String?
+  /// What the patient was asked when booking (client requirements, 2026-12-10). NULL is not
+  /// asked. Whether they have a blood report to bring, the names of any other reports, and
+  /// whether they have had an angiography. Patient data: never logged, never in an audit row.
+  bloodReport        Boolean?          @map("blood_report")
+  otherReports       String?           @map("other_reports")
+  angiography        Boolean?
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 

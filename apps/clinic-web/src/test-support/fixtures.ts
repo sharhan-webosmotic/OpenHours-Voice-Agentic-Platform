@@ -170,6 +170,9 @@ export const appointment: AppointmentView = {
   cancellationReason: null,
   rescheduledFromId: null,
   notes: 'Prefers the first slot of the morning.',
+  bloodReport: null,
+  otherReports: null,
+  angiography: null,
   prescription: null,
   followUp: null,
   createdAt: '2026-11-01T00:00:00.000Z',
@@ -204,6 +207,8 @@ export const patientList: PatientListPage = {
 export const patientDetail: PatientDetail = {
   ...patientList.items[0]!,
   notes: 'Prefers morning appointments.',
+  area: null,
+  city: null,
   updatedAt: '2026-10-01T00:00:00.000Z',
   appointments: [
     {

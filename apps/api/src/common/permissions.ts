@@ -109,6 +109,12 @@ export const MASKED_PATIENT_FIELDS = [
   'email',
   'notes',
   'transcript',
+  // Where the patient lives, and what they were asked when booking (2026-12-10).
+  'area',
+  'city',
+  'otherReports',
+  'bloodReport',
+  'angiography',
 ] as const;
 
 export type MaskablePatient = Record<string, unknown>;

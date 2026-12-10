@@ -68,6 +68,7 @@ export {
 } from './ai-hours.js';
 
 export {
+  PATIENT_PLACE_MAX,
   PATIENT_SEXES,
   PATIENT_SORTS,
   patientSchema,
@@ -138,6 +139,8 @@ export {
   cancelAppointmentSchema,
   changeAppointmentStatusSchema,
   APPOINTMENT_NOTES_MAX,
+  OTHER_REPORTS_MAX,
+  bookingAnswersSchema,
   createAppointmentSchema,
   holdsSlot,
   rescheduleAppointmentSchema,
@@ -146,6 +149,7 @@ export {
   type AppointmentSource,
   type AppointmentStatus,
   type AvailabilityQuery,
+  type BookingAnswers,
   type CancelAppointmentInput,
   type ChangeAppointmentStatusInput,
   type CreateAppointmentInput,

@@ -287,6 +287,46 @@ describe('the drawer reads a visit (2026-11-30)', () => {
     expect(within(row as HTMLElement).getByText(appointment.doctor.fullName)).toBeInTheDocument();
   });
 
+  it('shows what the patient was asked when booking', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={{
+          ...appointment,
+          bloodReport: true,
+          angiography: false,
+          otherReports: 'Echo report',
+        }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn(),
+    );
+
+    expect(await screen.findByText('Bringing a blood report')).toBeInTheDocument();
+    const row = (label: string) => screen.getByText(label).parentElement as HTMLElement;
+    expect(within(row('Bringing a blood report')).getByText('Yes')).toBeInTheDocument();
+    expect(within(row('Had an angiography')).getByText('No')).toBeInTheDocument();
+    expect(within(row('Other reports')).getByText('Echo report')).toBeInTheDocument();
+  });
+
+  it('carries no booking-answer rows for a booking that asked nothing', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={appointment}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn(),
+    );
+
+    expect(await screen.findByText('Assigned doctor')).toBeInTheDocument();
+    expect(screen.queryByText('Bringing a blood report')).not.toBeInTheDocument();
+    expect(screen.queryByText('Had an angiography')).not.toBeInTheDocument();
+    expect(screen.queryByText('Other reports')).not.toBeInTheDocument();
+  });
+
   it('shows a completed visit’s record, and says what it does not have', async () => {
     renderWith(
       <AppointmentDetail
@@ -702,6 +742,37 @@ describe('the booking sheet', () => {
     });
   });
 
+  it('sends the booking answers the desk recorded (client requirements, 2026-12-10)', async () => {
+    const stub = await openSheet({
+      ...baseRoutes,
+      'POST /api/v1/appointments': {
+        status: 201,
+        body: {
+          appointmentId: APPOINTMENT_ID,
+          startAt: '2026-11-16T03:30:00.000Z',
+          endAt: '2026-11-16T04:00:00.000Z',
+          replayed: false,
+        },
+      },
+    });
+
+    await choosePatient();
+    await userEvent.click(await screen.findByRole('button', { name: '9:00 am' }));
+    await chooseOption(screen.getByRole('combobox', { name: 'Bringing a blood report' }), 'No');
+    await chooseOption(screen.getByRole('combobox', { name: 'Had an angiography' }), 'Yes');
+    await userEvent.type(screen.getByLabelText('Other reports (optional)'), 'Echo report');
+    await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
+
+    await waitFor(() => {
+      const booked = stub.calls.requests.find((request) => request.method === 'POST');
+      expect(booked?.body).toMatchObject({
+        bloodReport: false,
+        angiography: true,
+        otherReports: 'Echo report',
+      });
+    });
+  });
+
   it('leaves the note out of the request when nothing was typed', async () => {
     const stub = await openSheet({
       ...baseRoutes,
@@ -724,6 +795,10 @@ describe('the booking sheet', () => {
       const booked = stub.calls.requests.find((request) => request.method === 'POST');
       // Absent rather than an empty string, so an untouched box is not stored as a note.
       expect(booked?.body).not.toHaveProperty('notes');
+      // Nothing asked, so no answer is sent and none is stored as a "no".
+      expect(booked?.body).not.toHaveProperty('bloodReport');
+      expect(booked?.body).not.toHaveProperty('angiography');
+      expect(booked?.body).not.toHaveProperty('otherReports');
     });
   });
 

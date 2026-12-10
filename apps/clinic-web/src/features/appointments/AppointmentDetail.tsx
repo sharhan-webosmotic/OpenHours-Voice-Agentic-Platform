@@ -202,6 +202,19 @@ export const AppointmentDetail = ({
       appointment.service === null ? '—' : `${String(appointment.service.durationMinutes)} minutes`,
     ],
     ['Booking source', sourceLabel(appointment.source)],
+    /*
+     * What the patient was asked when booking (client requirements, 2026-12-10). A row only
+     * for what was asked, so an older booking does not carry three rows of "not asked".
+     */
+    ...(appointment.bloodReport === null
+      ? []
+      : [['Bringing a blood report', appointment.bloodReport ? 'Yes' : 'No'] as const]),
+    ...(appointment.angiography === null
+      ? []
+      : [['Had an angiography', appointment.angiography ? 'Yes' : 'No'] as const]),
+    ...(appointment.otherReports === null
+      ? []
+      : [['Other reports', appointment.otherReports] as const]),
     ...(appointment.cancellationReason === null
       ? []
       : [['Cancellation reason', appointment.cancellationReason] as const]),
