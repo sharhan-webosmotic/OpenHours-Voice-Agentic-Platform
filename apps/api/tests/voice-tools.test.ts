@@ -1772,3 +1772,235 @@ describe('what the agent is told about a returning caller (D-025, second amendme
     info.mockRestore();
   });
 });
+
+describe('a consultation the server chooses (client requirements, 2026-12-10)', () => {
+  let consulting: OrganisationGraph;
+  let consultingSecret: string;
+  const service: Record<string, string> = {};
+  /** A patient whose last completed visit was about six months ago. */
+  const returningPhone = '+919812355501';
+
+  beforeAll(async () => {
+    await asPlatform(ownerClient(), async (tx) => {
+      consulting = await createOrganisationGraph(tx, 'VoiceConsult');
+      await markHoursCollected(tx, consulting.organisationId);
+      consultingSecret = await mintToolSecret(tx, consulting.organisationId);
+
+      const organisationId = consulting.organisationId;
+      const doctorId = consulting.ids['doctors'] ?? '';
+      const firstVisit = consulting.ids['services'] ?? '';
+
+      // The fixture's own service becomes the first visit, so the doctor offers only these.
+      await tx.service.update({
+        where: { id: firstVisit },
+        data: {
+          name: 'First visit',
+          visitRule: 'FIRST_VISIT',
+          priceMinor: 600_000,
+          advanceMinor: 60_000,
+        },
+      });
+      service['FIRST_VISIT'] = firstVisit;
+
+      const added = [
+        {
+          key: 'FIRST_VISIT_ANGIOGRAPHY',
+          name: 'First visit, angiography',
+          visitRule: 'FIRST_VISIT_ANGIOGRAPHY',
+          priceMinor: 700_000,
+          advanceMinor: 60_000,
+          followUpWithinMonths: null,
+        },
+        {
+          key: 'FOLLOW_UP_18',
+          name: 'Follow-up, 18 months',
+          visitRule: 'FOLLOW_UP',
+          priceMinor: 370_000,
+          advanceMinor: null,
+          followUpWithinMonths: 18,
+        },
+        {
+          key: 'FOLLOW_UP_LATER',
+          name: 'Follow-up, later',
+          visitRule: 'FOLLOW_UP',
+          priceMinor: 600_000,
+          advanceMinor: null,
+          followUpWithinMonths: null,
+        },
+        {
+          key: 'FOLLOW_UP_ANGIOGRAPHY',
+          name: 'Follow-up, angiography',
+          visitRule: 'FOLLOW_UP_ANGIOGRAPHY',
+          priceMinor: 700_000,
+          advanceMinor: null,
+          followUpWithinMonths: null,
+        },
+        {
+          key: 'ECG',
+          name: 'ECG',
+          visitRule: null,
+          priceMinor: 50_000,
+          advanceMinor: null,
+          followUpWithinMonths: null,
+        },
+      ] as const;
+
+      for (const row of added) {
+        const id = uuidV7();
+        await tx.service.create({
+          data: {
+            id,
+            organisationId,
+            name: row.name,
+            durationMinutes: 30,
+            visitRule: row.visitRule,
+            priceMinor: row.priceMinor,
+            advanceMinor: row.advanceMinor,
+            followUpWithinMonths: row.followUpWithinMonths,
+          },
+        });
+        await tx.doctorService.create({
+          data: { id: uuidV7(), organisationId, doctorId, serviceId: id },
+        });
+        service[row.key] = id;
+      }
+
+      const returning = uuidV7();
+      await tx.patient.create({
+        data: {
+          id: returning,
+          organisationId,
+          fullName: 'Returning Caller',
+          phone: returningPhone,
+        },
+      });
+      const visited = new Date(Date.now() - 180 * 24 * 60 * 60_000);
+      await tx.appointment.create({
+        data: {
+          id: uuidV7(),
+          organisationId,
+          patientId: returning,
+          doctorId,
+          serviceId: firstVisit,
+          startAt: visited,
+          endAt: new Date(visited.getTime() + 30 * 60_000),
+          status: 'COMPLETED',
+          source: 'DASHBOARD',
+        },
+      });
+    });
+  }, 120_000);
+
+  const info = async (body: Record<string, unknown>): Promise<string> =>
+    envelopeOf(await tool('clinic-info', consultingSecret).send(body)).message;
+
+  const bookedRow = async (appointmentId: unknown) =>
+    asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findFirst({
+        where: { id: String(appointmentId) },
+        select: {
+          serviceId: true,
+          bloodReport: true,
+          angiography: true,
+          otherReports: true,
+          patient: { select: { area: true, city: true } },
+        },
+      }),
+    );
+
+  it('offers the consultations as one choice, never their tiers or prices', async () => {
+    const services = await info({ topic: 'services' });
+
+    expect(services).toContain('Consultation, for a first visit or a follow-up');
+    expect(services).toContain('ECG');
+    expect(services).not.toContain('18 months');
+
+    const fees = await info({ topic: 'fees' });
+    expect(fees).toContain('ECG, ₹500');
+    expect(fees).toContain('depends on whether this is a first visit or a follow-up');
+    expect(fees).not.toContain('₹6,000');
+    expect(fees).not.toContain('₹3,700');
+  });
+
+  it('quotes a new caller the first visit, both ways, with its advance', async () => {
+    expect(await info({ topic: 'visit_fee', callerNumber: '+919812355599' })).toContain(
+      'The consultation fee is ₹6,000, or ₹7,000 with an angiography. An advance of ₹600 is paid to confirm the booking.',
+    );
+  });
+
+  it('quotes a returning patient the follow-up their gap allows', async () => {
+    const said = await info({
+      topic: 'visit_fee',
+      callerNumber: returningPhone,
+      angiography: 'no',
+    });
+
+    expect(said).toContain('The consultation fee is ₹3,700.');
+    // A follow-up has no advance, and the stored name is never said.
+    expect(said).not.toContain('advance');
+    expect(said).not.toContain('Returning Caller');
+  });
+
+  it('leaves the fee to reception for a patient with no completed visit', async () => {
+    // The fixture's patient has only a booking that has not happened: no completed visit.
+    expect(await info({ topic: 'visit_fee', callerNumber: consulting.patientPhone })).toContain(
+      'The reception will confirm the fee for this visit when they call.',
+    );
+  });
+
+  it('books a new caller’s first visit with an angiography, and keeps their answers', async () => {
+    const booked = envelopeOf(
+      await tool('book', consultingSecret).send({
+        callerNumber: '+919812355502',
+        fullName: 'Consult New Caller',
+        consultation: true,
+        angiography: 'yes',
+        bloodReport: 'no',
+        otherReports: 'Echo report',
+        area: 'Satellite',
+        city: 'Ahmedabad',
+        ...bookableLocal(0),
+      }),
+    );
+    expect(booked.ok).toBe(true);
+
+    expect(await bookedRow(booked.data?.['appointmentId'])).toEqual({
+      serviceId: service['FIRST_VISIT_ANGIOGRAPHY'],
+      bloodReport: false,
+      angiography: true,
+      otherReports: 'Echo report',
+      patient: { area: 'Satellite', city: 'Ahmedabad' },
+    });
+  });
+
+  it('books a returning patient the follow-up for their gap, and stores no answer not asked', async () => {
+    const booked = envelopeOf(
+      await tool('book', consultingSecret).send({
+        callerNumber: returningPhone,
+        serviceName: 'follow up',
+        ...bookableLocal(1),
+      }),
+    );
+    expect(booked.ok).toBe(true);
+
+    expect(await bookedRow(booked.data?.['appointmentId'])).toMatchObject({
+      serviceId: service['FOLLOW_UP_18'],
+      bloodReport: null,
+      angiography: null,
+      otherReports: null,
+    });
+  });
+
+  it('checks a consultation’s times without asking which tier', async () => {
+    const offered = envelopeOf(
+      await tool('check-availability', consultingSecret).send({
+        consultation: true,
+        callerNumber: returningPhone,
+        date: bookableLocal(2).date,
+      }),
+    );
+
+    expect(offered.ok).toBe(true);
+    expect(offered.message).not.toContain('Which is the visit for');
+  });
+});

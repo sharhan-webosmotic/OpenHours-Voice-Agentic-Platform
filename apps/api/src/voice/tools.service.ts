@@ -11,6 +11,13 @@ import {
 import { SlotUnavailableError } from '../common/errors.js';
 import { logger } from '../common/logger.js';
 import { requirePermission } from '../common/permissions.js';
+import {
+  consultationFor,
+  rupees,
+  spokenConsultationFee,
+  type ConsultationService,
+  type VisitHistory,
+} from './consultation.js';
 import { isSameSpokenName } from './name-match.js';
 import { resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
 import { organisationInScope } from '../common/organisation-scope.js';
@@ -237,11 +244,34 @@ const resolveTarget = <T extends { readonly id: string }>(
   return { ok: false, ask: rows.length === 0 ? asked.none(all) : asked.many(all) };
 };
 
+type ServiceRow = repository.ResolvableTargets['services'][number];
+
+const isConsultation = (service: ServiceRow): service is ServiceRow & ConsultationService =>
+  service.visitRule !== null;
+
+/**
+ * What the caller is booking: one service, or a consultation the server has still to pick
+ * from the clinic's consultation services, once it knows who is calling.
+ */
+type ServiceChoice =
+  | { readonly kind: 'service'; readonly service: ServiceRow }
+  | { readonly kind: 'consultation'; readonly services: readonly ConsultationService[] };
+
+/** How the clinic's consultations are offered: one choice, never its tiers. */
+const CONSULTATION = 'Consultation';
+
+/** Not a uuid, so it cannot collide with a real service's id. */
+const CONSULTATION_ID = 'consultation';
+
 const resolveDoctorService = (
   targets: repository.ResolvableTargets,
   doctor: Resolved<repository.ResolvableTargets['doctors'][number]>,
-  input: { readonly serviceId?: string | undefined; readonly serviceName?: string | undefined },
-): Resolved<repository.ResolvableTargets['services'][number]> => {
+  input: {
+    readonly serviceId?: string | undefined;
+    readonly serviceName?: string | undefined;
+    readonly consultation?: boolean | undefined;
+  },
+): Resolved<ServiceChoice> => {
   const ids = doctor.ok ? doctor.value.serviceIds : null;
   const services =
     ids === null ? targets.services : targets.services.filter(({ id }) => ids.includes(id));
@@ -251,12 +281,123 @@ const resolveDoctorService = (
       ask: 'There are no bookable services for that doctor. Would you like another doctor?',
     };
   }
-  return resolveTarget(
-    services,
+
+  /**
+   * THE CONSULTATIONS ARE ONE CHOICE (client requirements, 2026-12-10). Listing "Follow-up
+   * within 18 months" and its siblings would have the caller pick their own tier and price, so
+   * the agent offers "Consultation" and the server picks the tier. A name that matches one of
+   * the tiers ("follow up") means the consultation too, unless a service is called exactly that.
+   */
+  const consultations = services.filter(isConsultation);
+  const rows: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly choice: ServiceChoice;
+  }[] = [
+    ...services
+      .filter((service) => !isConsultation(service))
+      .map((service) => ({
+        id: service.id,
+        name: service.name,
+        choice: { kind: 'service' as const, service },
+      })),
+    ...(consultations.length === 0
+      ? []
+      : [
+          {
+            id: CONSULTATION_ID,
+            name: CONSULTATION,
+            choice: { kind: 'consultation' as const, services: consultations },
+          },
+        ]),
+  ];
+
+  /**
+   * An id names that exact service, consultation or not. It is what a reschedule's refused slot
+   * sends, to offer times for the service already booked, which must not be chosen again.
+   */
+  const byId = consultations.find(({ id }) => id === input.serviceId);
+  if (byId !== undefined) {
+    return { ok: true, value: { kind: 'service', service: byId } };
+  }
+
+  const spoken = input.serviceName;
+  const namesConsultation =
+    spoken !== undefined &&
+    byName(consultations, spoken, (row) => row.name).length > 0 &&
+    !rows.some((row) => comparable(row.name) === comparable(spoken));
+  const meansConsultation =
+    consultations.length > 0 &&
+    (input.consultation === true || (input.serviceId === undefined && namesConsultation));
+
+  const resolved = resolveTarget(
+    rows,
     (row) => row.name,
-    { id: input.serviceId, name: input.serviceName },
+    meansConsultation ? { id: CONSULTATION_ID } : { id: input.serviceId, name: input.serviceName },
     SERVICE_ASK,
   );
+
+  return resolved.ok ? { ok: true, value: resolved.value.choice } : resolved;
+};
+
+/** Said when the clinic has no consultation that fits this caller, which is a setup gap. */
+const NO_CONSULTATION =
+  'I am not able to book this consultation on this call. I can have the clinic call you back.';
+
+/**
+ * Whether this caller is a first visit or a follow-up, from their own line (D-025).
+ *
+ * Anybody in the records is a follow-up, imported patients included, and the gap is from their
+ * last COMPLETED visit. A line with records whose name matched none of them is asked, exactly as
+ * a booking asks, because the answer decides the consultation.
+ */
+const visitHistoryOf = async (
+  db: TenantDb,
+  organisationId: string,
+  patient: PatientMatch | null,
+  newPatient: boolean | undefined,
+  today: ClinicDay,
+  timeZone: string,
+): Promise<Resolved<VisitHistory>> => {
+  if (patient === null) {
+    return { ok: true, value: { kind: 'first' } };
+  }
+  if (patient.kind === 'several') {
+    return { ok: false, ask: 'Could I take the full name of the patient, please?' };
+  }
+  if (patient.kind === 'none') {
+    return patient.lineHasPatients && newPatient !== true
+      ? { ok: false, ask: NEW_OR_REGISTERED }
+      : { ok: true, value: { kind: 'first' } };
+  }
+
+  const last = await repository.lastCompletedVisit(db, organisationId, patient.id);
+  // Read to choose a consultation: a read of patient data, audited by id only (rule 5).
+  await recordRead(db, 'patient', patient.id, { via: 'voice', purpose: 'consultation' });
+
+  return {
+    ok: true,
+    value: {
+      kind: 'follow-up',
+      lastCompleted: last === null ? null : clinicDayOf(last, timeZone),
+      today,
+    },
+  };
+};
+
+/** The service a choice books, once the caller's history is known. */
+const serviceToBook = (
+  choice: ServiceChoice,
+  history: VisitHistory,
+  angiography: boolean | undefined,
+): Resolved<{ readonly id: string }> => {
+  if (choice.kind === 'service') {
+    return { ok: true, value: choice.service };
+  }
+  const picked = consultationFor(choice.services, history, angiography === true);
+  return picked === null
+    ? { ok: false, ask: NO_CONSULTATION }
+    : { ok: true, value: picked.service };
 };
 
 const minuteOfDay = (time: string): number => {
@@ -302,11 +443,7 @@ const spokenFee = (priceMinor: number | null, priceAtVisit: boolean): string =>
     ? 'fee decided at the visit'
     : priceMinor === null
       ? 'fee not listed'
-      : new Intl.NumberFormat('en-IN', {
-          style: 'currency',
-          currency: 'INR',
-          maximumFractionDigits: priceMinor % 100 === 0 ? 0 : 2,
-        }).format(priceMinor / 100);
+      : rupees(priceMinor);
 
 type SpokenService = {
   readonly name: string;
@@ -339,6 +476,51 @@ const spokenFees = (services: readonly SpokenService[]): string =>
   services
     .map((service) => `${service.name}, ${spokenFee(service.priceMinor, service.priceAtVisit)}`)
     .join('; ');
+
+/** How the consultations are offered in the list of services. */
+const CONSULTATION_OFFERED = 'Consultation, for a first visit or a follow-up';
+
+/** Said with the fees instead of a consultation price, which depends on the caller. */
+const CONSULTATION_FEE_DEPENDS =
+  'The consultation fee depends on whether this is a first visit or a follow-up, and I can check it for you.';
+
+/**
+ * THIS CALLER'S consultation fee, from their own line and the clinic's Services page (client
+ * requirements, 2026-12-10). Nothing about it is in the prompt, so a price the clinic changes is
+ * the price the next caller hears. The fee is said; the stored name and visit dates never are.
+ */
+const visitFeeMessage = async (
+  db: TenantDb,
+  principal: ReturnType<typeof voicePrincipal>,
+  organisationId: string,
+  consultations: readonly ConsultationService[],
+  body: ClinicInfoBody,
+  today: ClinicDay,
+  timeZone: string,
+): Promise<string> => {
+  if (consultations.length === 0) {
+    return 'I do not have the consultation fees to hand.';
+  }
+
+  requirePermission('patients', 'read', principal);
+  const line = callerLine(body.callerNumber);
+  const patient =
+    line === null ? null : await matchPatient(db, organisationId, line, body.fullName);
+  const history = await visitHistoryOf(
+    db,
+    organisationId,
+    patient,
+    body.newPatient,
+    today,
+    timeZone,
+  );
+
+  return history.ok
+    ? spokenConsultationFee(history.value, body.angiography, (angiography) =>
+        consultationFor(consultations, history.value, angiography),
+      )
+    : history.ask;
+};
 
 /** The clinic-local clock, "16:53", so the agent knows which of today's times have gone. */
 const clinicClock = (now: Date, timeZone: string): string =>
@@ -392,15 +574,33 @@ export const clinicInfo = async (
             }`;
           }).join('; ') + '.';
 
+    /**
+     * The consultations are one entry, never their tiers (client requirements, 2026-12-10): which
+     * one a caller books, and its fee, is worked out from their own record.
+     */
+    const consultations = clinic.services.filter(isConsultation);
+    const others = clinic.services.filter((service) => !isConsultation(service));
+    const offered = [
+      ...(consultations.length === 0 ? [] : [CONSULTATION_OFFERED]),
+      ...(others.length === 0 ? [] : [spokenServices(others)]),
+    ].join('; ');
+
     const servicesMessage =
-      clinic.services.length === 0
+      offered === ''
         ? 'I do not have a list of services to hand.'
-        : `The clinic offers: ${spokenServices(clinic.services)}.`;
+        : `The clinic offers: ${offered}.`;
 
     const feesMessage =
-      clinic.services.length === 0
-        ? 'I do not have the clinic’s fees to hand.'
-        : `The fees are: ${spokenFees(clinic.services)}.`;
+      [
+        others.length === 0 ? '' : `The fees are: ${spokenFees(others)}.`,
+        consultations.length === 0 ? '' : CONSULTATION_FEE_DEPENDS,
+      ]
+        .filter((part) => part !== '')
+        .join(' ') || 'I do not have the clinic’s fees to hand.';
+
+    // The agent has no calendar or clock of its own: this is how it knows "today" and "now".
+    const today = clinicDayOf(now, clinic.timezone);
+    const clock = clinicClock(now, clinic.timezone);
 
     /**
      * Everything a caller may ask that is not the hours: the services (without fees), the address,
@@ -427,11 +627,17 @@ export const clinicInfo = async (
             ? servicesMessage
             : body.topic === 'fees'
               ? feesMessage
-              : generalMessage;
-
-    // The agent has no calendar or clock of its own: this is how it knows "today" and "now".
-    const today = clinicDayOf(now, clinic.timezone);
-    const clock = clinicClock(now, clinic.timezone);
+              : body.topic === 'visit_fee'
+                ? await visitFeeMessage(
+                    db,
+                    principal,
+                    organisationId,
+                    consultations,
+                    body,
+                    today,
+                    clinic.timezone,
+                  )
+                : generalMessage;
 
     return success(
       `${message} Today is ${spokenDay(today)} and the time now is ${spokenTime(clock)}.`,
@@ -857,6 +1063,35 @@ export const lookupPatient = async (
  * number or a date of birth, and without it the first failed calls (2026-11-23) could only be
  * diagnosed as "the date was refused". It is capped by the schema at 40 characters.
  */
+/** The consultation an availability check is for, worked out from the caller's own line. */
+const consultationForCaller = async (
+  db: TenantDb,
+  organisationId: string,
+  choice: ServiceChoice,
+  caller: {
+    readonly callerNumber?: string | undefined;
+    readonly fullName?: string | undefined;
+    readonly newPatient?: boolean | undefined;
+    readonly angiography?: boolean | undefined;
+  },
+  today: ClinicDay,
+  timeZone: string,
+): Promise<Resolved<{ readonly id: string }>> => {
+  const line = callerLine(caller.callerNumber);
+  const patient =
+    line === null ? null : await matchPatient(db, organisationId, line, caller.fullName);
+  const history = await visitHistoryOf(
+    db,
+    organisationId,
+    patient,
+    caller.newPatient,
+    today,
+    timeZone,
+  );
+
+  return history.ok ? serviceToBook(choice, history.value, caller.angiography) : history;
+};
+
 const UNREADABLE_DAY =
   'Which day would you like? You can say today, tomorrow, a day of the week, or a date.';
 
@@ -936,13 +1171,25 @@ export const checkAvailability = async (
         { id: body.doctorId, name: body.doctorName },
         DOCTOR_ASK,
       );
+      const today = clinicDayOf(now, timeZone);
+      const choice = resolveDoctorService(targets, doctor, body);
+
+      /**
+       * A consultation's length depends on which one it is, so the caller's line decides it
+       * here exactly as it will when they book. An ordinary service reads no patient at all.
+       */
+      const service: Resolved<{ readonly id: string }> = !choice.ok
+        ? choice
+        : choice.value.kind === 'service'
+          ? { ok: true, value: choice.value.service }
+          : await consultationForCaller(db, organisationId, choice.value, body, today, timeZone);
 
       return {
-        day: readDay(body.date, clinicDayOf(now, timeZone)),
-        today: clinicDayOf(now, timeZone),
+        day: readDay(body.date, today),
+        today,
         clock: clinicClock(now, timeZone),
         doctor,
-        service: resolveDoctorService(targets, doctor, body),
+        service,
       };
     },
   );
@@ -1229,9 +1476,9 @@ export const book = async (
         return { ok: false as const, ask: doctor.ask };
       }
 
-      const service = resolveDoctorService(targets, doctor, body);
-      if (!service.ok) {
-        return { ok: false as const, ask: service.ask };
+      const choice = resolveDoctorService(targets, doctor, body);
+      if (!choice.ok) {
+        return { ok: false as const, ask: choice.ask };
       }
 
       /**
@@ -1266,6 +1513,29 @@ export const book = async (
       }
 
       /**
+       * WHICH CONSULTATION, ONCE THE CALLER IS KNOWN (client requirements, 2026-12-10), and
+       * before any record is made, so a consultation the clinic cannot offer leaves none behind.
+       */
+      // An ordinary service is booked as named, and reads no history.
+      const history: Resolved<VisitHistory> =
+        choice.value.kind === 'service'
+          ? { ok: true, value: { kind: 'first' } }
+          : await visitHistoryOf(
+              db,
+              organisationId,
+              patient,
+              body.newPatient,
+              clinicDayOf(now, timeZone),
+              timeZone,
+            );
+      const service = history.ok
+        ? serviceToBook(choice.value, history.value, body.angiography)
+        : history;
+      if (!service.ok) {
+        return { ok: false as const, ask: service.ask };
+      }
+
+      /**
        * A new caller gets a record before the booking, which is a write the agent is granted
        * (`patients: rw` in the matrix) because the alternative is an agent that cannot book for
        * anybody new. It is a CREATE only: there is no tool that edits an existing record.
@@ -1280,6 +1550,9 @@ export const book = async (
                 contactPhone,
                 dateOfBirth: null,
                 notes: null,
+                // Where they live, as they said it. Only on a new record: no tool edits a patient.
+                ...(body.area === undefined ? {} : { area: body.area }),
+                ...(body.city === undefined ? {} : { city: body.city }),
               })
             ).patientId;
 
@@ -1314,6 +1587,10 @@ export const book = async (
           doctorId: doctor.value.id,
           serviceId: service.value.id,
           startAt: startAt.toISOString(),
+          // The caller's answers, kept for the desk. Absent is not asked, never a "no".
+          ...(body.bloodReport === undefined ? {} : { bloodReport: body.bloodReport }),
+          ...(body.angiography === undefined ? {} : { angiography: body.angiography }),
+          ...(body.otherReports === undefined ? {} : { otherReports: body.otherReports }),
         },
         { source: SOURCE, idempotencyKey: key },
       );
@@ -1349,6 +1626,12 @@ export const book = async (
             doctorName: body.doctorName,
             serviceId: body.serviceId,
             serviceName: body.serviceName,
+            // The same consultation, so the times offered instead are ones it can take.
+            consultation: body.consultation,
+            angiography: body.angiography,
+            callerNumber: body.callerNumber,
+            fullName: body.fullName,
+            newPatient: body.newPatient,
           },
           now,
         )

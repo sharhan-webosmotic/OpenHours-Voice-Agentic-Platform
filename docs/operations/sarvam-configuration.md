@@ -121,9 +121,13 @@ treated as new: nothing is looked up, moved or cancelled.
 
 Request body:
 
-| Field   | Type   | Required | Values                                                                | Source       |
-| ------- | ------ | -------- | --------------------------------------------------------------------- | ------------ |
-| `topic` | string | no       | `hours`, `address`, `services`, `fees`, `general` (default `general`) | Conversation |
+| Field          | Type   | Required | Values                                                                              | Source                            |
+| -------------- | ------ | -------- | ----------------------------------------------------------------------------------- | --------------------------------- |
+| `topic`        | string | no       | `hours`, `address`, `services`, `fees`, `visit_fee`, `general` (default `general`)  | Conversation                      |
+| `callerNumber` | string | no       | Read only for `visit_fee`                                                           | **Call context: User Identifier** |
+| `fullName`     | string | no       | Read only for `visit_fee`, on a line several patients share                         | Conversation                      |
+| `newPatient`   | string | no       | Read only for `visit_fee`: `yes` when the caller said it is for someone new         | Conversation                      |
+| `angiography`  | string | no       | Read only for `visit_fee`: `yes` or `no` if the caller said. Leave out if not asked | Conversation                      |
 
 Example:
 
@@ -149,8 +153,17 @@ The `message` per topic, which is what the model actually receives (see section 
 - `address`: the address
 - `services`: each service with its length and no fee, "Heart check-up, 45 minutes". A fee
   is said only when the caller asks for one (client feedback, 2026-12-09)
-- `fees`: each service with its fee in rupees, "Heart check-up, ₹3,000". A price nobody set
-  is said as "fee not listed", never as free. Call it only when the caller asks about cost
+- `services` lists the clinic's consultations as ONE entry, "Consultation, for a first visit or
+  a follow-up", never their tiers (client requirements, 2026-12-10)
+- `fees`: each service that is not a consultation with its fee in rupees, "ECG, ₹500", then a
+  sentence that the consultation fee depends on whether it is a first visit or a follow-up. A
+  price nobody set is said as "fee not listed", never as free. Call it only when the caller
+  asks about cost
+- `visit_fee`: THIS caller's consultation fee, from their own line and the clinic's Services
+  page. A first visit's fee comes with its advance and "Any tests the doctor suggests are
+  charged separately." Unasked, both fees are said: "₹6,000, or ₹7,000 with an angiography".
+  A patient with no completed visit hears that reception will confirm the fee. Call it only
+  when the caller asks what the consultation costs. No price is ever in the prompt
 - `general`: the clinic's name, the services (without fees), the address, and every FAQ as
   written
 
@@ -248,12 +261,18 @@ Request body:
 | `serviceId`   | uuid   | no       | `clinic-info` `services[].id`                                                                                                                                     |
 | `serviceName` | string | no       | The caller's words for the visit: `first visit`, `follow-up`, `ECG`. Send it on every call: a clinic with several services refuses without it, naming the choices |
 
-There is no `callerNumber` here: a slot list names nobody. Send an id when one is known,
-otherwise the name the caller used. If neither is sent, the clinic's only doctor or service is
-used, and the agent is asked which one when there is more than one.
+| `consultation` | string | no | `yes` when the caller wants a consultation. The server picks first visit or follow-up (client requirements, 2026-12-10) |
+| `angiography` | string | no | `yes` or `no` if the caller said. Leave out if not asked |
+| `callerNumber` | string | no | **Call context: User Identifier**. Read only for a consultation, whose length depends on which one it is |
+| `fullName` | string | no | Conversation. Read only for a consultation, on a line several patients share |
+| `newPatient` | string | no | `yes` when the caller said it is for someone new. Read only for a consultation |
+
+A slot list names nobody. For anything but a consultation the caller's line is not read. Send
+an id when one is known, otherwise the name the caller used. If neither is sent, the clinic's
+only doctor or service is used, and the agent is asked which one when there is more than one.
 
 ```json
-{ "date": "tomorrow", "serviceName": "first visit" }
+{ "date": "tomorrow", "consultation": "yes" }
 ```
 
 Response `data` when there are free slots:
@@ -312,6 +331,12 @@ Request body:
 | `doctorName`   | string         | no       | Conversation, if no id                                                                                                                                                                    |
 | `serviceId`    | uuid           | no       | `check-availability` `data.serviceId`                                                                                                                                                     |
 | `serviceName`  | string         | no       | The same value as sent to `check-availability`                                                                                                                                            |
+| `consultation` | string         | no       | `yes` for a consultation, as sent to `check-availability`. The server picks the service                                                                                                   |
+| `angiography`  | string         | no       | `yes` or `no` if the caller said. Leave out if not asked. Decides the consultation and is kept for the desk                                                                               |
+| `bloodReport`  | string         | no       | `yes` or `no`: whether the patient is bringing a blood report. Leave out if not asked                                                                                                     |
+| `otherReports` | string         | no       | Which other reports they are bringing, in the caller's words. Up to 500 characters                                                                                                        |
+| `area`         | string         | no       | A NEW caller's area, as said. Kept only on a new record                                                                                                                                   |
+| `city`         | string         | no       | A NEW caller's city, as said. Kept only on a new record                                                                                                                                   |
 | `callId`       | string         | no       | Call context: Interaction ID. **Leave out** for now, see below                                                                                                                            |
 | `toolCallId`   | string         | no       | **Leave out.** No known source                                                                                                                                                            |
 
@@ -369,6 +394,14 @@ a contact number given for a patient already on record is not saved.
 In Sarvam, the `book` tool's body needs `phone` and `newPatient` as fields the agent fills
 ("Let the agent decide"), beside `callerNumber` (User identifier), `fullName`, `date`, `time`
 and `serviceName`.
+
+**The consultation fields (2026-12-10).** Add `consultation`, `angiography`, `bloodReport`,
+`otherReports`, `area` and `city` to `book` as fields the agent fills. Add `consultation`,
+`angiography`, `newPatient` and `fullName` to `check-availability` the same way, and
+`callerNumber` as User identifier. Add `callerNumber` (User identifier) and `fullName`,
+`newPatient` and `angiography` (agent fills) to `clinic-info`, and `visit_fee` to its `topic`
+values. A yes or no that was not asked is left out, never sent as "no": a stored "no" means
+the patient said no. The answers are patient data and are never logged.
 
 **Warning on duplicate protection.** A retried call is recognised as a replay only when the
 body carries **both** `callId` and `toolCallId`, or when the `Idempotency-Key` header is set.

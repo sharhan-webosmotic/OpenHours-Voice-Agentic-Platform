@@ -1,3 +1,4 @@
+import type { VisitRule } from '@clinicai/shared';
 import type { TenantDb } from '../db/tenant-client.js';
 
 /**
@@ -73,8 +74,23 @@ export type ResolvableTargets = {
     readonly durationMinutes: number;
     readonly priceMinor: number | null;
     readonly priceAtVisit: boolean;
+    /** Set on a consultation: the server picks a caller's consultation by it (consultation.ts). */
+    readonly visitRule: VisitRule | null;
+    readonly followUpWithinMonths: number | null;
+    readonly advanceMinor: number | null;
   }[];
 };
+
+const SERVICE_FIELDS = {
+  id: true,
+  name: true,
+  durationMinutes: true,
+  priceMinor: true,
+  priceAtVisit: true,
+  visitRule: true,
+  followUpWithinMonths: true,
+  advanceMinor: true,
+} as const;
 
 /**
  * The clinic's active doctors and services, for resolving what a patient said into an id.
@@ -101,7 +117,7 @@ export const resolvableTargets = async (
     db.service.findMany({
       // Bookable only (D-031): the agent never offers or quotes a charge the desk adds.
       where: { organisationId, active: true, bookable: true, deletedAt: null },
-      select: { id: true, name: true, durationMinutes: true, priceMinor: true, priceAtVisit: true },
+      select: SERVICE_FIELDS,
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 50,
     }),
@@ -183,7 +199,7 @@ export const clinicInformation = async (
     db.service.findMany({
       // Bookable only (D-031): the agent never offers or quotes a charge the desk adds.
       where: { organisationId, active: true, bookable: true, deletedAt: null },
-      select: { id: true, name: true, durationMinutes: true, priceMinor: true, priceAtVisit: true },
+      select: SERVICE_FIELDS,
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 50,
     }),
@@ -509,4 +525,25 @@ export const visitHistory = async (
         ? null
         : { startAt: last.startAt, serviceName: last.service?.name ?? null },
   };
+};
+
+/**
+ * When this patient's last COMPLETED visit started, or null when they have none.
+ *
+ * Only a completed visit counts towards a follow-up's gap (client requirements, 2026-12-10): a
+ * booking that was cancelled or missed was not a visit. One row, from the
+ * `(organisation_id, patient_id, start_at)` index.
+ */
+export const lastCompletedVisit = async (
+  db: TenantDb,
+  organisationId: string,
+  patientId: string,
+): Promise<Date | null> => {
+  const row = await db.appointment.findFirst({
+    where: { organisationId, patientId, status: 'COMPLETED' },
+    select: { startAt: true },
+    orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
+  });
+
+  return row?.startAt ?? null;
 };
