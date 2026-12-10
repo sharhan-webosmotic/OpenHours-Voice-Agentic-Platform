@@ -163,7 +163,15 @@ describe('one live service per visit rule (client requirements, 2026-12-10)', ()
         followUpWithinMonths: number | null;
         advanceMinor: number | null;
       }[];
-    }>(await send('get', `/${organisationId}`)).services;
+    }>(await send('get', `/${organisationId}`)).services.map(
+      // Only what the rule is about: a service carries many more fields than these.
+      ({ name, visitRule, followUpWithinMonths, advanceMinor }) => ({
+        name,
+        visitRule,
+        followUpWithinMonths,
+        advanceMinor,
+      }),
+    );
 
   it('refuses a second active first visit with a 409 that names the rule', async () => {
     const organisationId = await createClinic(`Rule Clash ${uniqueSuffix()}`);
