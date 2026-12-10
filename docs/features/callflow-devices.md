@@ -10,7 +10,8 @@ is the source of truth for every shape below, and this file must agree with it.
   anyone at the clinic can use the app on that phone. No other role can sign in yet.
 - A signed-in phone reports its model and its SIMs, and reads and edits the clinic's **AI
   hours**: per SIM, the times that SIM's calls go to the AI receptionist.
-- The clinic dashboard (Phones, owner only) lists every phone, with no limit, and edits the same
+- The clinic dashboard (Mobile App page, Clinic phones tab, owner only) lists every phone,
+  with no limit, and edits the same
   AI hours. Each row records where it was created and last changed: on the phone (by its model)
   or from the dashboard (by the user's name).
 - The routing mode (always AI, ring at reception, or follow my hours) is chosen in the app and
@@ -202,6 +203,14 @@ window is never checked for overlap, and enabling it is.
 
 Owner only (`devices` read and write in `packages/shared/permissions.ts`). The dashboard's own
 session, not a device token.
+
+On screen this is the Clinic phones tab of the Mobile App page (`/mobile-app?tab=phones`),
+beside the Install the app tab. Anyone who may read the clinic settings sees the install
+content, and only the owner sees the tabs and the phones. Phones are listed in a column beside
+the chosen phone, signed in first, five to a page, each with a pill per SIM saying whether its
+forwarding works, and a search box once there are more than five. Each SIM is its own card:
+its forwarding state, then its AI hours in week order (by first day, then start time), four to
+a page, each with its days, its times, its on or off state and where it was last set.
 
 | Method and path                                            | Does                                                           |
 | ---------------------------------------------------------- | -------------------------------------------------------------- |

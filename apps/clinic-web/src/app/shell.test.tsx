@@ -34,7 +34,6 @@ describe('the sidebar', () => {
       'Services',
       'Clinic Settings',
       'Mobile App',
-      'Phones',
     ]);
   });
 
@@ -52,6 +51,8 @@ describe('the sidebar', () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
     await userEvent.click(await screen.findByRole('link', { name: 'Mobile App' }));
+    // The owner lands on the Clinic phones tab, and the install steps are one tab away.
+    await userEvent.click(await screen.findByRole('tab', { name: /Install the app/ }));
 
     expect(
       await screen.findByRole('heading', { name: 'ClinicAI for Android' }),
@@ -81,7 +82,7 @@ describe('the sidebar toggle', () => {
       'title',
       'Appointments',
     );
-    expect(within(menu).getAllByRole('link')).toHaveLength(9);
+    expect(within(menu).getAllByRole('link')).toHaveLength(8);
 
     await userEvent.click(expand);
 

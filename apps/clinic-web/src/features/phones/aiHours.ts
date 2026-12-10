@@ -3,8 +3,8 @@ import type { AiHoursView, DeviceSim, DeviceSummary } from '@clinicai/api-client
 import { formatTwelveHour } from '../../components/ui/TimePicker';
 
 /**
- * The words the Phones screen uses for AI hours (D-034), kept apart from the components so
- * they are tested on their own. The days are a bitmask, Monday first, exactly as the phone
+ * The words the Clinic phones tab uses for AI hours (D-034), kept apart from the components
+ * so they are tested on their own. The days are a bitmask, Monday first, exactly as the phone
  * stores them, so both sides describe the same row the same way.
  */
 

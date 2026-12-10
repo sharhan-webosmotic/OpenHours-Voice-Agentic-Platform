@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { AiHoursView, DeviceDetail, DeviceSim, DeviceSummary } from '@clinicai/api-client';
 import { renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import { baseRoutes } from '../../test-support/fixtures';
-import { PhonesPage } from './PhonesPage';
+import { ClinicPhones } from './ClinicPhones';
 import {
   describeDays,
   describeOrigin,
@@ -16,7 +16,8 @@ import {
 } from './aiHours';
 
 /**
- * The Phones screen (D-034): the clinic's CallFlow phones and the AI hours on each SIM, the
+ * The Clinic phones section of the Mobile App page (D-034): the clinic's CallFlow phones and
+ * the AI hours on each SIM, the
  * same rows the phone edits. What is worth pinning: the days and times read the way the phone
  * shows them, every write sends the version it was made against, a row changed on the phone
  * meanwhile is not overwritten, and signing a phone out asks first.
@@ -169,10 +170,10 @@ describe('how AI hours are described', () => {
   });
 });
 
-describe('the Phones screen', () => {
+describe('the Clinic phones section', () => {
   it('lists every phone and shows the first one with its SIMs and AI hours', async () => {
     renderWith(
-      <PhonesPage />,
+      <ClinicPhones />,
       owner({
         [LIST]: {
           body: {
@@ -189,24 +190,173 @@ describe('the Phones screen', () => {
     const list = await screen.findByRole('list', { name: 'Phones' });
     expect(within(list).getAllByRole('button')).toHaveLength(2);
     expect(within(list).getByText('Signed out')).toBeInTheDocument();
+    // Each SIM's forwarding is said in words as well as colour.
+    expect(within(list).getAllByText(': Forwarding not set up')).toHaveLength(2);
+    expect(screen.queryByRole('searchbox', { name: 'Search phones' })).not.toBeInTheDocument();
 
-    expect(await screen.findByText('Mon to Fri, 1:00 PM to 2:00 PM')).toBeInTheDocument();
-    expect(screen.getByText('Lunch break')).toBeInTheDocument();
-    expect(screen.getByText(/Changed on Xiaomi Redmi Note 12/)).toBeInTheDocument();
-    expect(screen.getByText('SIM 2 · Vi')).toBeInTheDocument();
+    const sim1 = await screen.findByRole('region', { name: 'SIM 1: Jio' });
+    expect(within(sim1).getByText('1:00 PM to 2:00 PM')).toBeInTheDocument();
+    expect(within(sim1).getByRole('img', { name: 'Mon to Fri' })).toBeInTheDocument();
+    expect(within(sim1).getByText('Lunch break')).toBeInTheDocument();
+    expect(within(sim1).getByText(/Changed on Xiaomi Redmi Note 12/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'SIM 2: Vi' })).toBeInTheDocument();
     expect(screen.getByText('Forwarding not set up')).toBeInTheDocument();
     expect(screen.getByText(/only after call forwarding is set up and tested/)).toBeInTheDocument();
   });
 
+  it('shows a single phone without a picker, and marks a window that runs past midnight', async () => {
+    renderWith(
+      <ClinicPhones />,
+      owner({
+        [DETAIL]: {
+          body: detail({
+            aiHours: [
+              { ...lunch, name: null, daysMask: 127, startMinute: 20 * 60, endMinute: 9 * 60 },
+            ],
+          }),
+        },
+      }),
+    );
+
+    expect(await screen.findByText('8:00 PM to 9:00 AM')).toBeInTheDocument();
+    expect(screen.getByText('Next day')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Phones' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Reception phone' })).toBeInTheDocument();
+  });
+
+  it('opens on a phone that is signed in when none was chosen', async () => {
+    renderWith(
+      <ClinicPhones />,
+      owner({
+        [LIST]: {
+          body: {
+            items: [
+              summary({ id: OTHER_PHONE_ID, label: 'Doctor phone', signedIn: false }),
+              summary(),
+            ],
+            nextCursor: null,
+          },
+        },
+      }),
+    );
+
+    const list = await screen.findByRole('list', { name: 'Phones' });
+    expect(within(list).getByRole('button', { current: true })).toHaveTextContent(
+      'Reception phone',
+    );
+    expect(await screen.findByText('Lunch break')).toBeInTheDocument();
+  });
+
+  it('pages a long list five at a time, signed-in phones first, and searches it', async () => {
+    const many = Array.from({ length: 8 }, (_, index) =>
+      summary({
+        id: `0193f000-0000-7000-8000-0000000001${String(index).padStart(2, '0')}`,
+        label: index === 0 ? 'Spare phone' : `Room ${String(index)}`,
+        signedIn: index !== 0,
+        sims: [sim({ phoneNumber: `+91980000010${String(index)}` })],
+      }),
+    );
+    renderWith(
+      <ClinicPhones />,
+      owner({
+        [LIST]: { body: { items: many, nextCursor: null } },
+        [`GET /api/v1/devices/${many[1]!.id}`]: { body: detail({ id: many[1]!.id }) },
+      }),
+    );
+
+    const list = await screen.findByRole('list', { name: 'Phones' });
+    expect(within(list).getAllByRole('button')).toHaveLength(5);
+    expect(screen.getByText('1 to 5 of 8')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous phones' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next phones' }));
+    expect(screen.getByText('6 to 8 of 8')).toBeInTheDocument();
+    const lastPage = within(screen.getByRole('list', { name: 'Phones' }))
+      .getAllByRole('button')
+      .map((button) => button.querySelector('strong')?.textContent);
+    expect(lastPage.at(-1)).toBe('Spare phone');
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search phones' }), '+919800000103');
+    const found = screen.getByRole('list', { name: 'Phones' });
+    expect(within(found).getAllByRole('button')).toHaveLength(1);
+    expect(within(found).getByText('Room 3')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Next phones' })).not.toBeInTheDocument();
+
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search phones' }));
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search phones' }), 'nothing');
+    expect(screen.getByText('No phone matches “nothing”.')).toBeInTheDocument();
+  });
+
+  it('opens the list on the page that holds the phone in the address', async () => {
+    const many = Array.from({ length: 8 }, (_, index) =>
+      summary({
+        id: `0193f000-0000-7000-8000-0000000001${String(index).padStart(2, '0')}`,
+        label: `Room ${String(index)}`,
+      }),
+    );
+    const chosen = many[6]!;
+    renderWith(
+      <ClinicPhones />,
+      owner({
+        [LIST]: { body: { items: many, nextCursor: null } },
+        [`GET /api/v1/devices/${chosen.id}`]: { body: detail({ id: chosen.id }) },
+      }),
+      [`/mobile-app?tab=phones&phone=${chosen.id}`],
+    );
+
+    const list = await screen.findByRole('list', { name: 'Phones' });
+    expect(screen.getByText('6 to 8 of 8')).toBeInTheDocument();
+    expect(within(list).getByRole('button', { current: true })).toHaveTextContent('Room 6');
+  });
+
+  it('lists the hours on a SIM through the week, four to a page', async () => {
+    const at = (id: string, daysMask: number, startMinute: number): AiHoursView => ({
+      ...lunch,
+      id: `0193f000-0000-7000-8000-0000000002${id}`,
+      name: `Window ${id}`,
+      daysMask,
+      startMinute,
+      endMinute: startMinute + 30,
+    });
+    renderWith(
+      <ClinicPhones />,
+      owner({
+        [DETAIL]: {
+          body: detail({
+            aiHours: [
+              at('06', 64, 600),
+              at('01', 1, 900),
+              at('05', 32, 600),
+              at('02', 1, 600),
+              at('04', 4, 600),
+              at('03', 2, 600),
+            ],
+          }),
+        },
+      }),
+    );
+
+    const sim1 = await screen.findByRole('region', { name: 'SIM 1: Jio' });
+    const names = () =>
+      within(within(sim1).getByRole('list', { name: 'AI hours on SIM 1' }))
+        .getAllByRole('listitem')
+        .map((item) => within(item).getByText(/^Window /).textContent);
+    expect(names()).toEqual(['Window 02', 'Window 01', 'Window 03', 'Window 04']);
+    expect(within(sim1).getByText('1 to 4 of 6')).toBeInTheDocument();
+
+    await userEvent.click(within(sim1).getByRole('button', { name: 'Next AI hours on SIM 1' }));
+    expect(names()).toEqual(['Window 05', 'Window 06']);
+  });
+
   it('says how to add a phone when none has signed in', async () => {
-    renderWith(<PhonesPage />, owner({ [LIST]: { body: { items: [], nextCursor: null } } }));
+    renderWith(<ClinicPhones />, owner({ [LIST]: { body: { items: [], nextCursor: null } } }));
 
     expect(await screen.findByText('No phone signed in yet')).toBeInTheDocument();
   });
 
   it('offers a retry when the phones could not be loaded', async () => {
     renderWith(
-      <PhonesPage />,
+      <ClinicPhones />,
       owner({
         [LIST]: {
           status: 500,
@@ -223,10 +373,9 @@ describe('the Phones screen', () => {
     const stub = owner({
       [`POST /api/v1/devices/${PHONE_ID}/ai-hours`]: { status: 201, body: lunch },
     });
-    renderWith(<PhonesPage />, stub);
+    renderWith(<ClinicPhones />, stub);
 
-    const addButtons = await screen.findAllByRole('button', { name: 'Add AI hours' });
-    await userEvent.click(addButtons[1] ?? addButtons[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add AI hours to SIM 2' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add AI hours' });
 
     await userEvent.type(within(dialog).getByLabelText('Name (optional)'), 'Evening');
@@ -256,10 +405,9 @@ describe('the Phones screen', () => {
 
   it('refuses a start equal to the end before sending anything', async () => {
     const stub = owner({});
-    renderWith(<PhonesPage />, stub);
+    renderWith(<ClinicPhones />, stub);
 
-    const addButtons = await screen.findAllByRole('button', { name: 'Add AI hours' });
-    await userEvent.click(addButtons[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add AI hours to SIM 1' }));
     await chooseTime('AI starts answering', 1, 'PM');
     await chooseTime('AI stops answering', 1, 'PM');
     await userEvent.click(screen.getByRole('button', { name: 'Save AI hours' }));
@@ -270,7 +418,7 @@ describe('the Phones screen', () => {
 
   it('shows the overlap the server found and keeps the dialog open', async () => {
     renderWith(
-      <PhonesPage />,
+      <ClinicPhones />,
       owner({
         [`POST /api/v1/devices/${PHONE_ID}/ai-hours`]: conflict(
           'ai-hours-overlap',
@@ -279,8 +427,7 @@ describe('the Phones screen', () => {
       }),
     );
 
-    const addButtons = await screen.findAllByRole('button', { name: 'Add AI hours' });
-    await userEvent.click(addButtons[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add AI hours to SIM 1' }));
     await chooseTime('AI starts answering', 1, 'PM');
     await chooseTime('AI stops answering', 3, 'PM');
     await userEvent.click(screen.getByRole('button', { name: 'Save AI hours' }));
@@ -293,7 +440,7 @@ describe('the Phones screen', () => {
 
   it('sends the version an edit was made against', async () => {
     const stub = owner({ [`PATCH ${ITEM}`]: { body: { ...lunch, version: 4 } } });
-    renderWith(<PhonesPage />, stub);
+    renderWith(<ClinicPhones />, stub);
 
     await userEvent.click(await screen.findByRole('button', { name: /^Edit Mon to Fri/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit AI hours' });
@@ -313,7 +460,7 @@ describe('the Phones screen', () => {
 
   it('closes and says so when the row changed on the phone in the meantime', async () => {
     renderWith(
-      <PhonesPage />,
+      <ClinicPhones />,
       owner({
         [`PATCH ${ITEM}`]: conflict(
           'stale-version',
@@ -335,7 +482,7 @@ describe('the Phones screen', () => {
 
   it('deletes at the version shown, after asking', async () => {
     const stub = owner({ [`DELETE ${ITEM}`]: { status: 204 } });
-    renderWith(<PhonesPage />, stub);
+    renderWith(<ClinicPhones />, stub);
 
     await userEvent.click(await screen.findByRole('button', { name: /^Delete Mon to Fri/ }));
     expect(writes(stub)).toHaveLength(0);
@@ -350,7 +497,7 @@ describe('the Phones screen', () => {
 
   it('signs a phone out only after asking, and says what that does', async () => {
     const stub = owner({ [`POST /api/v1/devices/${PHONE_ID}/sign-out`]: { status: 204 } });
-    renderWith(<PhonesPage />, stub);
+    renderWith(<ClinicPhones />, stub);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out this phone' }));
     const dialog = await screen.findByRole('dialog', { name: 'Sign out Reception phone?' });
@@ -371,7 +518,7 @@ describe('the Phones screen', () => {
 
   it('shows a signed-out phone without the sign-out button', async () => {
     renderWith(
-      <PhonesPage />,
+      <ClinicPhones />,
       owner({
         [DETAIL]: { body: detail({ signedIn: false, signedInBy: null, signedInAt: null }) },
       }),

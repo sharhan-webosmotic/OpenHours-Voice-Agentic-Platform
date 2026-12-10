@@ -121,14 +121,6 @@ export const CLINIC_NAV = [
     action: 'read',
     icon: 'Smartphone',
   },
-  {
-    // D-034: the phones signed in to CallFlow and the AI hours on each SIM. The owner's alone.
-    path: '/phones',
-    label: 'Phones',
-    resource: 'devices',
-    action: 'read',
-    icon: 'PhoneForwarded',
-  },
   /**
    * `as const satisfies` rather than a `readonly NavItem[]` annotation, so the paths keep
    * their literal types. That is what lets the route table be typed to cover every item:
