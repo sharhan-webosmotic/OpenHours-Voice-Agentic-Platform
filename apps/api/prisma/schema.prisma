@@ -721,9 +721,11 @@ model Service {
   followUpWithinMonths Int?       @map("follow_up_within_months")
   /// An advance taken at booking, integer paise. NULL is no advance.
   advanceMinor         Int?       @map("advance_minor")
-  /// The voice agent lists and offers it (D-038). False: recognised only when a caller names it.
+  /// UNUSED since D-038 was withdrawn (2026-12-10). Kept only because the column is on the live
+  /// database and migrations are additive: removing the field would make Prisma generate a DROP.
+  /// Nothing reads or writes it, and every row keeps the default.
   offeredToCallers     Boolean    @default(true) @map("offered_to_callers")
-  /// Never booked into a slot on a call (D-038): reception calls the patient back with times.
+  /// UNUSED since D-038 was withdrawn (2026-12-10). Kept for the same reason as the field above.
   bookedByCallback     Boolean    @default(false) @map("booked_by_callback")
   deletedAt            DateTime?  @map("deleted_at") @db.Timestamptz(6)
   createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)

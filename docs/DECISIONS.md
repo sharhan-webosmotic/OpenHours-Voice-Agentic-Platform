@@ -1118,21 +1118,21 @@ to revisit if the clinic wants one count.
 party that knows it at the end of the call. A flag the clinic cannot clear avoids a permission
 change, and the date filter keeps the list workable.
 
-## D-038 A service can be kept off the agent's lists, and booked only by a callback
+## D-038 Withdrawn: no per-service exceptions for the agent, for now
 
-Decided 2026-12-10 with the clinic (client requirement 8, Panchakarma).
+Decided 2026-12-10, then withdrawn the same day by the clinic team.
 
-**What:** each service has two settings. `offered_to_callers` (default true) false keeps it out
-of everything the agent reads out: the services, fees and general answers of `clinic-info`, the
-questions that name the choices, the one-service default and the rendered prompt. The agent still
-finds it when the caller says its whole name. `booked_by_callback` (default false) true means
-`check-availability` offers no times and says reception will call back, and `book` refuses it
-before any patient record is made. Consultations ignore both settings.
+**What was built and removed:** two settings on each service, "Mention to callers" (the agent
+would confirm a service only when the caller named it) and "Booked by callback" (the agent would
+offer no times and say reception will call back), for Panchakarma (client requirement 8). The
+settings, the agent's handling of them and their screens are removed. Every service is again
+listed, priced on request and booked into a slot by the agent, as before.
 
-The prompt says nothing about such a service. The agent confirms it is offered only when the
-caller names it, and flags the call (D-037) so reception returns it.
+**What stays:** the two columns, `services.offered_to_callers` and `services.booked_by_callback`,
+added by migration `20261210180000_service_caller_flags`. That migration had already been applied
+to the live database, and migrations are additive, so they are not dropped. Nothing reads or
+writes them, and every row keeps its default. If the exception returns, they can be used again.
 
-**Why:** the clinic offers Panchakarma but does not want callers steered to it, and its sessions
-are arranged by hand. Keeping it in the Services table, rather than in the prompt, means the
-clinic can change it from the dashboard and no prompt version has to change. Matching only the
-whole name keeps a vague question from revealing it.
+**Why:** the clinic is not putting Panchakarma or any other exception for the agent in place for
+now. A Panchakarma section added to the agent's Sarvam prompt for this decision should be removed
+with it.
