@@ -74,7 +74,8 @@ const renderServices = (configuration: ClinicConfiguration): string =>
   bulleted(
     configuration.services
       // Only what a caller can book (D-031): a charge such as medicines is the desk's alone.
-      .filter((candidate) => candidate.active && candidate.bookable)
+      // A service kept off the lists (D-038) is not put in front of the model either.
+      .filter((candidate) => candidate.active && candidate.bookable && candidate.offeredToCallers)
       .map((candidate) => {
         const price = candidate.priceAtVisit
           ? 'price decided at the visit, so do not quote one'

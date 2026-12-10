@@ -65,6 +65,21 @@ A `serviceId` always names its exact service, so a reschedule's refused slot off
 the service already booked rather than choosing again. The logic is in
 `apps/api/src/voice/consultation.ts`, unit tested in `consultation.test.ts`.
 
+## A service the agent keeps quiet about, or books by callback (D-038)
+
+Two settings on each service, on the Services page:
+
+- **Mention to callers**, on by default. Off keeps the service out of every list the agent
+  reads out (`clinic-info` services, fees and general, the questions that name the choices, the
+  one-service default, and the rendered prompt). It is still found when the caller says its
+  whole name, spaces ignored, so "pancha karma treatment" finds "Panchakarma" and "karma" does
+  not. An id finds it as it finds any service
+- **Booked by callback**, off by default. On means `check-availability` answers with no times,
+  `reason: "BOOKED_BY_CALLBACK"` and "the reception will call you back", before the doctor or the
+  day is looked at, and `book` refuses it before any patient record is made
+
+Consultations ignore both: they are already offered as one "Consultation" entry.
+
 ## Who the caller is
 
 **The caller's own line, never a number they speak** (Feature 3 review, C2 and I6). Before

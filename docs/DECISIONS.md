@@ -1115,3 +1115,22 @@ to revisit if the clinic wants one count.
 **Why:** a call the agent cannot handle is one reception has to return, and the agent is the only
 party that knows it at the end of the call. A flag the clinic cannot clear avoids a permission
 change, and the date filter keeps the list workable.
+
+## D-038 A service can be kept off the agent's lists, and booked only by a callback
+
+Decided 2026-12-10 with the clinic (client requirement 8, Panchakarma).
+
+**What:** each service has two settings. `offered_to_callers` (default true) false keeps it out
+of everything the agent reads out: the services, fees and general answers of `clinic-info`, the
+questions that name the choices, the one-service default and the rendered prompt. The agent still
+finds it when the caller says its whole name. `booked_by_callback` (default false) true means
+`check-availability` offers no times and says reception will call back, and `book` refuses it
+before any patient record is made. Consultations ignore both settings.
+
+The prompt says nothing about such a service. The agent confirms it is offered only when the
+caller names it, and flags the call (D-037) so reception returns it.
+
+**Why:** the clinic offers Panchakarma but does not want callers steered to it, and its sessions
+are arranged by hand. Keeping it in the Services table, rather than in the prompt, means the
+clinic can change it from the dashboard and no prompt version has to change. Matching only the
+whole name keeps a vague question from revealing it.

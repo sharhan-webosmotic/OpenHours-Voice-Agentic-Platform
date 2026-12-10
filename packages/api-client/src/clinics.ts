@@ -99,6 +99,10 @@ export type ServiceView = {
   readonly followUpWithinMonths: number | null;
   /** Taken at booking, integer paise, or null for none. */
   readonly advanceMinor: number | null;
+  /** The voice agent lists and offers it. Off: recognised only when a caller names it (D-038). */
+  readonly offeredToCallers: boolean;
+  /** Reception calls the patient back with times, rather than a slot booked on the call. */
+  readonly bookedByCallback: boolean;
 };
 
 export type DoctorView = {

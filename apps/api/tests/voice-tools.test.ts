@@ -1280,6 +1280,118 @@ describe('a clinic that lists several services', () => {
   });
 });
 
+describe('a service kept off the lists and booked by callback (D-038)', () => {
+  // Panchakarma at the pilot: confirmed only when the caller names it, never given times.
+  let hiddenClinic: OrganisationGraph;
+  let hiddenSecret: string;
+
+  beforeAll(async () => {
+    await asPlatform(ownerClient(), async (tx) => {
+      hiddenClinic = await createOrganisationGraph(tx, 'VoiceHidden');
+      await markHoursCollected(tx, hiddenClinic.organisationId);
+
+      const serviceId = uuidV7();
+      await tx.service.create({
+        data: {
+          id: serviceId,
+          organisationId: hiddenClinic.organisationId,
+          name: 'Panchakarma',
+          durationMinutes: 60,
+          priceMinor: 500000,
+          offeredToCallers: false,
+          bookedByCallback: true,
+        },
+      });
+      await tx.doctorService.create({
+        data: {
+          id: uuidV7(),
+          organisationId: hiddenClinic.organisationId,
+          doctorId: hiddenClinic.ids['doctors'] ?? '',
+          serviceId,
+        },
+      });
+
+      hiddenSecret = await mintToolSecret(tx, hiddenClinic.organisationId);
+    });
+  }, 60_000);
+
+  it('is in no list of services, fees or general answer', async () => {
+    for (const topic of ['services', 'fees', undefined]) {
+      const envelope = envelopeOf(
+        await tool('clinic-info', hiddenSecret).send(topic === undefined ? {} : { topic }),
+      );
+
+      expect(envelope.ok).toBe(true);
+      expect(envelope.message).not.toContain('Panchakarma');
+      expect(envelope.message).not.toContain('5,000');
+      expect(JSON.stringify(envelope.data)).not.toContain('Panchakarma');
+    }
+  });
+
+  it('is never named in a question about which service, and is not the default', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', hiddenSecret).send({ date: nextBookableLocal().date }),
+    );
+
+    // The only listed service is the default, as for a clinic with one service.
+    expect(envelope.ok).toBe(true);
+    expect(envelope.message).not.toContain('Panchakarma');
+    expect((envelope.data?.['slots'] as readonly unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it('is not found by part of a word, so a vague question does not reveal it', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', hiddenSecret).send({
+        date: 'tomorrow',
+        serviceName: 'karma',
+      }),
+    );
+
+    expect(envelope.ok).toBe(false);
+    expect(envelope.message).toMatch(
+      /^I could not find that treatment\. Which is the visit for: Consultation\?/,
+    );
+    expect(envelope.message).not.toContain('Panchakarma');
+  });
+
+  it('offers no times when the caller names it, and says the reception will call', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', hiddenSecret).send({
+        date: 'tomorrow',
+        serviceName: 'pancha karma treatment',
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: true });
+    expect(envelope.message).toBe(
+      'Panchakarma is arranged by the reception. They will call you back with the times available. Do not offer any times for it.',
+    );
+    expect(envelope.data).toMatchObject({ slots: [], reason: 'BOOKED_BY_CALLBACK' });
+  });
+
+  it('books nothing and creates no record when a booking is attempted', async () => {
+    const when = nextBookableLocal();
+    const line = '+919812300471';
+    const envelope = envelopeOf(
+      await tool('book', hiddenSecret).send({
+        callerNumber: line,
+        fullName: 'Test Hidden Caller',
+        serviceName: 'Panchakarma',
+        date: when.date,
+        time: when.time,
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toContain('Panchakarma is arranged by the reception.');
+
+    const created = await asPlatform(ownerClient(), (tx) =>
+      tx.patient.count({ where: { organisationId: hiddenClinic.organisationId, phone: line } }),
+    );
+    expect(created).toBe(0);
+  });
+});
+
 describe('the caller is identified by their own line', () => {
   it('reads a key typed with a stray space, as Sarvam sent " callerNumber" (2026-11-25)', async () => {
     const line = '+919812300888';

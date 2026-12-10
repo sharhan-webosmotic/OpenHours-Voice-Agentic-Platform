@@ -89,6 +89,8 @@ type ServiceFormValues = {
   readonly priceRupees: string;
   readonly bookable: boolean;
   readonly priceAtVisit: boolean;
+  readonly offeredToCallers: boolean;
+  readonly bookedByCallback: boolean;
   readonly followUpMonths: string;
   readonly advanceRupees: string;
 };
@@ -135,6 +137,8 @@ export const ServiceForm = ({
           : String(service.priceMinor / 100),
       bookable: service?.bookable ?? true,
       priceAtVisit: service?.priceAtVisit ?? false,
+      offeredToCallers: service?.offeredToCallers ?? true,
+      bookedByCallback: service?.bookedByCallback ?? false,
       followUpMonths:
         service?.followUpWithinMonths === null || service?.followUpWithinMonths === undefined
           ? ''
@@ -180,6 +184,8 @@ export const ServiceForm = ({
       active: service?.active ?? true,
       bookable: values.bookable,
       priceAtVisit: values.priceAtVisit,
+      offeredToCallers: values.offeredToCallers,
+      bookedByCallback: values.bookedByCallback,
       visitRule: visitRule === '' ? null : visitRule,
       // Only a follow-up has a gap. A disabled field submits nothing, hence the blank check.
       followUpWithinMonths:
@@ -345,6 +351,21 @@ export const ServiceForm = ({
               {...register('advanceRupees')}
             />
           </div>
+        </div>
+
+        {/*
+         * THE VOICE AGENT (2026-12-10, D-038). A service kept off the lists the agent reads out
+         * is still confirmed when a caller names it. A service booked by callback gets no slots
+         * from the agent: the caller is told the reception will call them back.
+         */}
+        <div className="flex flex-col gap-2.5 border-border-chrome border-t pt-4">
+          <InlineToggle label="Mention to callers" {...register('offeredToCallers')} />
+          <InlineToggle label="Booked by callback" {...register('bookedByCallback')} />
+          <small className="text-muted text-xs">
+            Turn off mentioning for a service the voice agent should confirm only when a caller asks
+            for it by name. A service booked by callback is never given times by the agent: the
+            reception calls the caller back.
+          </small>
         </div>
 
         {onlyDoctor === undefined && (

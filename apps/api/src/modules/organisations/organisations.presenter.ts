@@ -111,6 +111,8 @@ export const presentClinicDetail = (detail: ClinicDetail) => ({
     visitRule: service.visitRule,
     followUpWithinMonths: service.followUpWithinMonths,
     advanceMinor: service.advanceMinor,
+    offeredToCallers: service.offeredToCallers,
+    bookedByCallback: service.bookedByCallback,
   })),
   doctors: detail.doctors.map((doctor) => ({
     id: doctor.id,

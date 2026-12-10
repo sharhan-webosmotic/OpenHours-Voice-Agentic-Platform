@@ -78,6 +78,10 @@ export type ResolvableTargets = {
     readonly visitRule: VisitRule | null;
     readonly followUpWithinMonths: number | null;
     readonly advanceMinor: number | null;
+    /** False keeps it out of every list the agent reads out; it is still matched by name (D-038). */
+    readonly offeredToCallers: boolean;
+    /** True means the agent offers no times: the reception calls the caller back (D-038). */
+    readonly bookedByCallback: boolean;
   }[];
 };
 
@@ -90,6 +94,8 @@ const SERVICE_FIELDS = {
   visitRule: true,
   followUpWithinMonths: true,
   advanceMinor: true,
+  offeredToCallers: true,
+  bookedByCallback: true,
 } as const;
 
 /**
