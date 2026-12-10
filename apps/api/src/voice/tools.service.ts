@@ -175,15 +175,6 @@ const byName = <T extends { readonly id: string }>(
   return exact.length > 0 ? exact : rows.filter((row) => comparable(nameOf(row)).includes(wanted));
 };
 
-/**
- * Whether the caller said this name in full: "panchakarma treatment" and "pancha karma" both name
- * "Panchakarma". Spaces are ignored because a speech transcript splits words unpredictably.
- */
-const namedIn = (spoken: string, name: string): boolean => {
-  const wanted = comparable(name).replaceAll(' ', '');
-  return wanted !== '' && comparable(spoken).replaceAll(' ', '').includes(wanted);
-};
-
 /** "A, B or C", for a question that names the choices. */
 const listed = (names: readonly string[]): string =>
   names.length <= 1
@@ -298,34 +289,13 @@ const resolveDoctorService = (
    * the tiers ("follow up") means the consultation too, unless a service is called exactly that.
    */
   const consultations = services.filter(isConsultation);
-
-  /**
-   * A SERVICE KEPT OFF THE LISTS (D-038) is confirmed only when the caller names it in full, so a
-   * question about "therapy" never reveals it. It is never in a question that names the choices,
-   * never the default of a clinic with one service, and an id finds it as it finds any service.
-   */
-  const hidden = services.filter(
-    (service) => !isConsultation(service) && !service.offeredToCallers,
-  );
-  const hiddenById = hidden.find(({ id }) => id === input.serviceId);
-  const hiddenNamed =
-    input.consultation === true || input.serviceName === undefined
-      ? []
-      : hidden.filter((service) => namedIn(input.serviceName ?? '', service.name));
-  if (hiddenById !== undefined) {
-    return { ok: true, value: { kind: 'service', service: hiddenById } };
-  }
-  if (hiddenNamed.length === 1 && hiddenNamed[0] !== undefined) {
-    return { ok: true, value: { kind: 'service', service: hiddenNamed[0] } };
-  }
-
   const rows: readonly {
     readonly id: string;
     readonly name: string;
     readonly choice: ServiceChoice;
   }[] = [
     ...services
-      .filter((service) => !isConsultation(service) && service.offeredToCallers)
+      .filter((service) => !isConsultation(service))
       .map((service) => ({
         id: service.id,
         name: service.name,
@@ -369,15 +339,6 @@ const resolveDoctorService = (
 
   return resolved.ok ? { ok: true, value: resolved.value.choice } : resolved;
 };
-
-/**
- * A service the reception books by calling back (D-038): the agent offers no times for it and
- * books nothing, because the clinic arranges it by hand.
- */
-const byCallback = (choice: Resolved<ServiceChoice>): string | undefined =>
-  choice.ok && choice.value.kind === 'service' && choice.value.service.bookedByCallback
-    ? `${choice.value.service.name} is arranged by the reception. They will call you back with the times available. Do not offer any times for it.`
-    : undefined;
 
 /** Said when the clinic has no consultation that fits this caller, which is a setup gap. */
 const NO_CONSULTATION =
@@ -618,10 +579,7 @@ export const clinicInfo = async (
      * one a caller books, and its fee, is worked out from their own record.
      */
     const consultations = clinic.services.filter(isConsultation);
-    // A service kept off the lists (D-038) is neither offered nor priced unprompted.
-    const others = clinic.services.filter(
-      (service) => !isConsultation(service) && service.offeredToCallers,
-    );
+    const others = clinic.services.filter((service) => !isConsultation(service));
     const offered = [
       ...(consultations.length === 0 ? [] : [CONSULTATION_OFFERED]),
       ...(others.length === 0 ? [] : [spokenServices(others)]),
@@ -651,7 +609,7 @@ export const clinicInfo = async (
      */
     const generalMessage = [
       `This is ${clinic.name}.`,
-      offered === '' ? '' : servicesMessage,
+      clinic.services.length === 0 ? '' : servicesMessage,
       address === '' ? '' : `The clinic is at ${address}.`,
       ...clinic.faqs.map((faq) => `${faq.question.trim()} ${faq.answer.trim()}`),
     ]
@@ -690,7 +648,7 @@ export const clinicInfo = async (
         address: address === '' ? null : address,
         hoursCollected: clinic.hoursCollected,
         hours: clinic.hours,
-        services: clinic.services.filter((service) => service.offeredToCallers),
+        services: clinic.services,
         faqs: clinic.faqs,
       },
     );
@@ -1215,7 +1173,6 @@ export const checkAvailability = async (
       );
       const today = clinicDayOf(now, timeZone);
       const choice = resolveDoctorService(targets, doctor, body);
-      const callback = byCallback(choice);
 
       /**
        * A consultation's length depends on which one it is, so the caller's line decides it
@@ -1233,24 +1190,9 @@ export const checkAvailability = async (
         clock: clinicClock(now, timeZone),
         doctor,
         service,
-        callback,
       };
     },
   );
-
-  // Before the doctor and the day: whoever the doctor is, the reception arranges it.
-  if (chosen.callback !== undefined) {
-    logger.info(
-      { requestedService: body.serviceName ?? body.serviceId ?? null },
-      'voice availability is by callback',
-    );
-    return success(chosen.callback, {
-      today: chosen.today,
-      now: chosen.clock,
-      slots: [],
-      reason: 'BOOKED_BY_CALLBACK',
-    });
-  }
 
   const unresolved = !chosen.doctor.ok
     ? { about: 'doctor' as const, ask: chosen.doctor.ask }
@@ -1530,15 +1472,11 @@ export const book = async (
         { id: body.doctorId, name: body.doctorName },
         DOCTOR_ASK,
       );
-      const choice = resolveDoctorService(targets, doctor, body);
-      // Nothing is booked or created for a service the reception arranges (D-038).
-      const callback = byCallback(choice);
-      if (callback !== undefined) {
-        return { ok: false as const, ask: callback };
-      }
       if (!doctor.ok) {
         return { ok: false as const, ask: doctor.ask };
       }
+
+      const choice = resolveDoctorService(targets, doctor, body);
       if (!choice.ok) {
         return { ok: false as const, ask: choice.ask };
       }

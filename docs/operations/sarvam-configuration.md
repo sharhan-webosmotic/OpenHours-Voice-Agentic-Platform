@@ -166,8 +166,6 @@ The `message` per topic, which is what the model actually receives (see section 
   when the caller asks what the consultation costs. No price is ever in the prompt
 - `general`: the clinic's name, the services (without fees), the address, and every FAQ as
   written
-- a service the clinic keeps off the lists (D-038, such as Panchakarma) is in none of these,
-  neither its name nor its fee
 
 Every topic ends with today's weekday, date and time.
 
@@ -296,13 +294,6 @@ When the day has nothing free, `ok` is still `true`, `slots` is `[]`, and `reaso
 `HOURS_NOT_COLLECTED`, `CLINIC_CLOSED`, `DOCTOR_NOT_WORKING`, `DAY_IN_THE_PAST`,
 `BEYOND_MAXIMUM_ADVANCE`, or another value meaning simply fully booked. The `message` already
 says the right thing. `HOURS_NOT_COLLECTED` is never "closed".
-
-**A service booked by callback (D-038, 2026-12-10).** When the caller names a service the clinic
-books by calling back, such as Panchakarma, `ok` is `true`, `slots` is `[]`, `reason` is
-`BOOKED_BY_CALLBACK`, and `message` says the reception will call back with the times. Offer
-no times and do not call `book` for it: `book` refuses it and creates nothing. A service kept
-off the lists is found only when the caller says its whole name, so the prompt must never
-mention it first. Set `needs_attention` for such a call so reception sees it.
 
 When the doctor or service cannot be resolved, `ok` is `false` and `message` is the question to
 ask ("Which doctor would you like to see?").
