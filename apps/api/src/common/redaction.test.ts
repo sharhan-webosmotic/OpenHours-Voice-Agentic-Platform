@@ -29,6 +29,7 @@ describe('redactValue, nested objects', () => {
               password: 'hunter2hunter2',
               token: 'tok_live_123',
               refreshToken: 'rt_123',
+              'x-device-token': 'dt_phone_123',
             },
           },
         },
@@ -50,6 +51,7 @@ describe('redactValue, nested objects', () => {
       'hunter2hunter2',
       'tok_live_123',
       'rt_123',
+      'dt_phone_123',
     ]) {
       expect(serialized).not.toContain(secret);
     }

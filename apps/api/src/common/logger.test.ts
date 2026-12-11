@@ -87,12 +87,22 @@ describe('logger redaction, end to end through pino', () => {
     const { logger, lines } = captureLogs();
 
     logger.info(
-      { req: { headers: { authorization: 'Bearer secret.jwt.value', cookie: 'session=abc' } } },
+      {
+        req: {
+          headers: {
+            authorization: 'Bearer secret.jwt.value',
+            cookie: 'session=abc',
+            'x-device-token': 'device-token-value',
+          },
+        },
+      },
       'incoming',
     );
 
     expect(lines[0]).not.toContain('secret.jwt.value');
     expect(lines[0]).not.toContain('session=abc');
+    // The CallFlow phone's credential (D-034), logged in full before 2026-12-11.
+    expect(lines[0]).not.toContain('device-token-value');
   });
 });
 

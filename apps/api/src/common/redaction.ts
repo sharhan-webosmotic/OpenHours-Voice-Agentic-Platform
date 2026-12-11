@@ -28,6 +28,10 @@ const REDACTED_KEYS: ReadonlySet<string> = new Set([
   'refreshtoken',
   'accesstoken',
   'devicetoken',
+  // The CallFlow phone's credential as a header (D-034). Keys are compared lower-cased but
+  // not de-hyphenated, so 'devicetoken' above does not cover it: it was logged in full
+  // with every request from the phone (found in production logs, 2026-12-11).
+  'x-device-token',
   'secret',
   'apikey',
   'x-api-key',

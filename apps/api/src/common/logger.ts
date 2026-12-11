@@ -20,6 +20,7 @@ const REDACTED_HEADER_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-api-key"]',
+  'req.headers["x-device-token"]',
   'res.headers["set-cookie"]',
 ];
 
