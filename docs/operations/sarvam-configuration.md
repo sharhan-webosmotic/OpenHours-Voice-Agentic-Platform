@@ -298,6 +298,13 @@ says the right thing. `HOURS_NOT_COLLECTED` is never "closed".
 When the doctor or service cannot be resolved, `ok` is `false` and `message` is the question to
 ask ("Which doctor would you like to see?").
 
+The doctor is asked for only when there is a choice (client feedback, 2026-12-11). A clinic
+with one doctor, or one doctor who offers the service asked for, books that doctor without the
+question. With several who offer it, the question names only those: "Which doctor would you like
+to see for Echo: Dr Asha Rao or Dr Vikram Shah?". The agent sends the caller's answer as
+`doctorName` to this call and to `book`. When no doctor offers it, the `message` says so and
+offers a call back.
+
 ```json
 {
   "ok": true,

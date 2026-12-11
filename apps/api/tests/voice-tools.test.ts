@@ -1317,6 +1317,141 @@ describe('a clinic that lists several services', () => {
   });
 });
 
+describe('which doctor, when the clinic has several (client feedback, 2026-12-11)', () => {
+  // The fixture's own doctor offers only the fixture's Consultation. Asha offers ECG and Echo,
+  // Vikram only Echo, and nobody offers Holter.
+  let doctors: OrganisationGraph;
+  let doctorsSecret: string;
+  let ashaId: string;
+
+  beforeAll(async () => {
+    await asPlatform(ownerClient(), async (tx) => {
+      doctors = await createOrganisationGraph(tx, 'VoiceDoctors');
+      await markHoursCollected(tx, doctors.organisationId);
+      const organisationId = doctors.organisationId;
+
+      const service = async (name: string): Promise<string> => {
+        const id = uuidV7();
+        await tx.service.create({ data: { id, organisationId, name, durationMinutes: 15 } });
+        return id;
+      };
+      const doctor = async (fullName: string, serviceIds: readonly string[]): Promise<string> => {
+        const id = uuidV7();
+        await tx.doctor.create({ data: { id, organisationId, fullName } });
+        await tx.doctorWorkingHours.create({
+          data: {
+            id: uuidV7(),
+            organisationId,
+            doctorId: id,
+            weekday: 'MONDAY',
+            startAtMinute: 9 * 60,
+            endAtMinute: 17 * 60,
+          },
+        });
+        for (const serviceId of serviceIds) {
+          await tx.doctorService.create({
+            data: { id: uuidV7(), organisationId, doctorId: id, serviceId },
+          });
+        }
+        return id;
+      };
+
+      const ecg = await service('ECG');
+      const echo = await service('Echo');
+      await service('Holter');
+      ashaId = await doctor('Dr Asha Rao', [ecg, echo]);
+      await doctor('Dr Vikram Shah', [echo]);
+
+      doctorsSecret = await mintToolSecret(tx, organisationId);
+    });
+  }, 60_000);
+
+  it('books the one doctor who offers the service, without asking', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', doctorsSecret).send({
+        date: bookableLocal(0).date,
+        serviceName: 'ECG',
+      }),
+    );
+
+    expect(envelope.ok).toBe(true);
+    expect((envelope.data?.['slots'] as readonly unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it('asks only among the doctors who offer the service', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', doctorsSecret).send({
+        date: bookableLocal(0).date,
+        serviceName: 'Echo',
+      }),
+    );
+
+    expect(envelope.ok).toBe(false);
+    expect(envelope.message).toMatch(
+      /^Which doctor would you like to see for Echo: Dr Asha Rao or Dr Vikram Shah\? \(Today is /,
+    );
+    expect(envelope.message).not.toContain('Doctor VoiceDoctors');
+  });
+
+  it('takes the doctor the caller chose', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', doctorsSecret).send({
+        date: bookableLocal(0).date,
+        serviceName: 'Echo',
+        doctorName: 'Vikram Shah',
+      }),
+    );
+
+    expect(envelope.ok).toBe(true);
+  });
+
+  it('says so when no doctor offers the service, and offers a call back', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', doctorsSecret).send({
+        date: bookableLocal(0).date,
+        serviceName: 'Holter',
+      }),
+    );
+
+    expect(envelope.ok).toBe(false);
+    expect(envelope.message).toMatch(
+      /^None of the doctors offers Holter at the moment\. I can have the clinic call you back\./,
+    );
+  });
+
+  it('asks for the service first when neither the service nor the doctor is named', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', doctorsSecret).send({ date: bookableLocal(0).date }),
+    );
+
+    expect(envelope.ok).toBe(false);
+    expect(envelope.message).toMatch(/^Which is the visit for: /);
+  });
+
+  it('books the doctor who offers the service when the caller named none', async () => {
+    const when = bookableLocal(1);
+    const envelope = envelopeOf(
+      await tool('book', doctorsSecret).send({
+        callerNumber: '+919812300744',
+        fullName: 'Meera Joshi',
+        date: when.date,
+        time: when.time,
+        serviceName: 'ECG',
+      }),
+    );
+
+    expect(envelope.ok).toBe(true);
+    // The fixture brings an appointment of its own, so this one is found by its patient.
+    const booked = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findMany({
+        where: { organisationId: doctors.organisationId, patient: { fullName: 'Meera Joshi' } },
+        select: { doctorId: true },
+      }),
+    );
+    expect(booked).toEqual([{ doctorId: ashaId }]);
+  });
+});
+
 describe('the caller is identified by their own line', () => {
   it('reads a key typed with a stray space, as Sarvam sent " callerNumber" (2026-11-25)', async () => {
     const line = '+919812300888';

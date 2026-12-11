@@ -263,16 +263,21 @@ const CONSULTATION = 'Consultation';
 /** Not a uuid, so it cannot collide with a real service's id. */
 const CONSULTATION_ID = 'consultation';
 
+type DoctorRow = repository.ResolvableTargets['doctors'][number];
+
+type ServiceInput = {
+  readonly serviceId?: string | undefined;
+  readonly serviceName?: string | undefined;
+  readonly consultation?: boolean | undefined;
+};
+
+/** What is being booked, from the services `doctor` offers, or from all of them when no doctor is chosen yet. */
 const resolveDoctorService = (
   targets: repository.ResolvableTargets,
-  doctor: Resolved<repository.ResolvableTargets['doctors'][number]>,
-  input: {
-    readonly serviceId?: string | undefined;
-    readonly serviceName?: string | undefined;
-    readonly consultation?: boolean | undefined;
-  },
+  doctor: DoctorRow | undefined,
+  input: ServiceInput,
 ): Resolved<ServiceChoice> => {
-  const ids = doctor.ok ? doctor.value.serviceIds : null;
+  const ids = doctor === undefined ? null : doctor.serviceIds;
   const services =
     ids === null ? targets.services : targets.services.filter(({ id }) => ids.includes(id));
   if (ids !== null && services.length === 0) {
@@ -338,6 +343,77 @@ const resolveDoctorService = (
   );
 
   return resolved.ok ? { ok: true, value: resolved.value.choice } : resolved;
+};
+
+/** Whether `doctor` offers what is being booked. A doctor linked to no service offers them all. */
+const offers = (doctor: DoctorRow, choice: ServiceChoice): boolean => {
+  const wanted =
+    choice.kind === 'service' ? [choice.service.id] : choice.services.map(({ id }) => id);
+  return doctor.serviceIds === null || wanted.some((id) => doctor.serviceIds?.includes(id));
+};
+
+/** "ECG", or "a consultation" for the consultations, which are offered as one choice. */
+const spokenChoice = (choice: ServiceChoice): string =>
+  choice.kind === 'service' ? choice.service.name : 'a consultation';
+
+type Picked =
+  | { readonly ok: true; readonly doctor: DoctorRow; readonly choice: ServiceChoice }
+  | { readonly ok: false; readonly about: 'doctor' | 'service'; readonly ask: string };
+
+/**
+ * Who the caller sees and what they are booking (client feedback, 2026-12-11).
+ *
+ * A DOCTOR IS ASKED FOR ONLY WHEN THERE IS A CHOICE. A clinic with one doctor, or one doctor
+ * who offers what the caller wants, books that doctor without the question. With several who
+ * offer it, the caller chooses among THOSE, never among doctors who do not offer it, so what
+ * is being booked is settled first. A doctor the caller named is honoured exactly as before.
+ */
+const pickDoctorAndService = (
+  targets: repository.ResolvableTargets,
+  input: ServiceInput & {
+    readonly doctorId?: string | undefined;
+    readonly doctorName?: string | undefined;
+  },
+): Picked => {
+  const named = input.doctorId !== undefined || (input.doctorName ?? '').trim() !== '';
+  const withDoctor = (doctor: DoctorRow): Picked => {
+    const choice = resolveDoctorService(targets, doctor, input);
+    return choice.ok
+      ? { ok: true, doctor, choice: choice.value }
+      : { ok: false, about: 'service', ask: choice.ask };
+  };
+
+  if (named || targets.doctors.length <= 1) {
+    const doctor = resolveTarget(
+      targets.doctors,
+      (row) => row.fullName,
+      { id: input.doctorId, name: input.doctorName },
+      DOCTOR_ASK,
+    );
+    return doctor.ok ? withDoctor(doctor.value) : { ok: false, about: 'doctor', ask: doctor.ask };
+  }
+
+  const wanted = resolveDoctorService(targets, undefined, input);
+  if (!wanted.ok) {
+    return { ok: false, about: 'service', ask: wanted.ask };
+  }
+
+  const able = targets.doctors.filter((doctor) => offers(doctor, wanted.value));
+  const [only] = able;
+  if (able.length === 1 && only !== undefined) {
+    // Settled again for that doctor, so a consultation is chosen from their own services.
+    return withDoctor(only);
+  }
+
+  const what = spokenChoice(wanted.value);
+  return {
+    ok: false,
+    about: 'doctor',
+    ask:
+      able.length === 0
+        ? `None of the doctors offers ${what} at the moment. I can have the clinic call you back.`
+        : `Which doctor would you like to see for ${what}: ${listed(able.map((doctor) => doctor.fullName))}?`,
+  };
 };
 
 /** Said when the clinic has no consultation that fits this caller, which is a setup gap. */
@@ -1165,37 +1241,31 @@ export const checkAvailability = async (
     async (db) => {
       const targets = await repository.resolvableTargets(db, organisationId);
       const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
-      const doctor = resolveTarget(
-        targets.doctors,
-        (row) => row.fullName,
-        { id: body.doctorId, name: body.doctorName },
-        DOCTOR_ASK,
-      );
+      const picked = pickDoctorAndService(targets, body);
       const today = clinicDayOf(now, timeZone);
-      const choice = resolveDoctorService(targets, doctor, body);
 
       /**
        * A consultation's length depends on which one it is, so the caller's line decides it
        * here exactly as it will when they book. An ordinary service reads no patient at all.
        */
-      const service: Resolved<{ readonly id: string }> = !choice.ok
-        ? choice
-        : choice.value.kind === 'service'
-          ? { ok: true, value: choice.value.service }
-          : await consultationForCaller(db, organisationId, choice.value, body, today, timeZone);
+      const service: Resolved<{ readonly id: string }> = !picked.ok
+        ? picked
+        : picked.choice.kind === 'service'
+          ? { ok: true, value: picked.choice.service }
+          : await consultationForCaller(db, organisationId, picked.choice, body, today, timeZone);
 
       return {
         day: readDay(body.date, today),
         today,
         clock: clinicClock(now, timeZone),
-        doctor,
+        picked,
         service,
       };
     },
   );
 
-  const unresolved = !chosen.doctor.ok
-    ? { about: 'doctor' as const, ask: chosen.doctor.ask }
+  const unresolved = !chosen.picked.ok
+    ? { about: chosen.picked.about, ask: chosen.picked.ask }
     : !chosen.service.ok
       ? { about: 'service' as const, ask: chosen.service.ask }
       : chosen.day === undefined
@@ -1204,7 +1274,7 @@ export const checkAvailability = async (
 
   if (
     unresolved !== undefined ||
-    !chosen.doctor.ok ||
+    !chosen.picked.ok ||
     !chosen.service.ok ||
     chosen.day === undefined
   ) {
@@ -1232,7 +1302,7 @@ export const checkAvailability = async (
     principal,
     undefined,
     {
-      doctorId: chosen.doctor.value.id,
+      doctorId: chosen.picked.doctor.id,
       serviceId: chosen.service.value.id,
       date: chosen.day,
     },
@@ -1466,20 +1536,11 @@ export const book = async (
       }
 
       const targets = await repository.resolvableTargets(db, organisationId);
-      const doctor = resolveTarget(
-        targets.doctors,
-        (row) => row.fullName,
-        { id: body.doctorId, name: body.doctorName },
-        DOCTOR_ASK,
-      );
-      if (!doctor.ok) {
-        return { ok: false as const, ask: doctor.ask };
+      const picked = pickDoctorAndService(targets, body);
+      if (!picked.ok) {
+        return { ok: false as const, ask: picked.ask };
       }
-
-      const choice = resolveDoctorService(targets, doctor, body);
-      if (!choice.ok) {
-        return { ok: false as const, ask: choice.ask };
-      }
+      const { doctor, choice } = picked;
 
       /**
        * THE DOCTOR'S LOCK, BEFORE THE CALLER IS LOOKED UP OR CREATED (D-026). A copy of this
@@ -1487,7 +1548,7 @@ export const book = async (
        * patient and the booking the first made, below. Without it a slot with room for several
        * would take both copies, and a new caller would become two records.
        */
-      await lockDoctorTimeline(db, organisationId, doctor.value.id);
+      await lockDoctorTimeline(db, organisationId, doctor.id);
 
       const patient =
         line === null
@@ -1518,7 +1579,7 @@ export const book = async (
        */
       // An ordinary service is booked as named, and reads no history.
       const history: Resolved<VisitHistory> =
-        choice.value.kind === 'service'
+        choice.kind === 'service'
           ? { ok: true, value: { kind: 'first' } }
           : await visitHistoryOf(
               db,
@@ -1528,9 +1589,7 @@ export const book = async (
               clinicDayOf(now, timeZone),
               timeZone,
             );
-      const service = history.ok
-        ? serviceToBook(choice.value, history.value, body.angiography)
-        : history;
+      const service = history.ok ? serviceToBook(choice, history.value, body.angiography) : history;
       if (!service.ok) {
         return { ok: false as const, ask: service.ask };
       }
@@ -1557,7 +1616,7 @@ export const book = async (
             ).patientId;
 
       const startAt = zonedTimeToUtc(day, minuteOfDay(body.time), timeZone);
-      attempted = { doctorId: doctor.value.id, startAt };
+      attempted = { doctorId: doctor.id, startAt };
 
       /**
        * A REPEATED REQUEST WITH NO KEY (2026-11-25). Sarvam sends no call or tool-call id, so a
@@ -1569,7 +1628,7 @@ export const book = async (
       if (patient.kind === 'one') {
         const held = await appointmentRepository.findHeldSlot(db, organisationId, {
           patientId,
-          doctorId: doctor.value.id,
+          doctorId: doctor.id,
           startAt,
         });
 
@@ -1584,7 +1643,7 @@ export const book = async (
         organisationId,
         {
           patientId,
-          doctorId: doctor.value.id,
+          doctorId: doctor.id,
           serviceId: service.value.id,
           startAt: startAt.toISOString(),
           // The caller's answers, kept for the desk. Absent is not asked, never a "no".
