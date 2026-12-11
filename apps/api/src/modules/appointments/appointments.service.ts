@@ -34,7 +34,7 @@ import {
 } from '../../common/permissions.js';
 import { lockDoctorTimeline } from '../../db/advisory-lock.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
-import type { TenantDb } from '../../db/tenant-client.js';
+import { asSystem, withTenant, type TenantDb } from '../../db/tenant-client.js';
 import { record, recordRead } from '../audit/audit.service.js';
 import {
   bookableSlots,
@@ -44,6 +44,7 @@ import {
 import { findDoctorIdForUser } from '../patients/patients.repository.js';
 import * as callsRepository from '../calls/calls.repository.js';
 import * as repository from './appointments.repository.js';
+import { consultationFor } from '../../voice/consultation.js';
 
 /**
  * Appointments: booking, rescheduling, cancelling, and the status machine.
@@ -1400,6 +1401,139 @@ export const availability = async (
   return withOrganisationScope(principal, organisationId, 'appointments.availability', (db) =>
     availabilityWithin(db, principal, organisationId, query, now ?? new Date()),
   );
+};
+
+/** Whether nothing else holds this booking's doctor between its start and `endAt`. */
+const doctorFreeFor = async (
+  db: TenantDb,
+  organisationId: string,
+  booking: repository.PendingAgentFollowUp,
+  endAt: Date,
+): Promise<boolean> => {
+  await lockDoctorTimeline(db, organisationId, booking.doctorId);
+  const busy = await repository.dayOccupancy(
+    db,
+    organisationId,
+    booking.doctorId,
+    booking.startAt,
+    endAt,
+    booking.id,
+  );
+  return busy.appointments.length === 0 && busy.timeOff.length === 0;
+};
+
+/**
+ * A VISIT SETTLES THE TIER OF WHAT THE AGENT BOOKED AFTER IT (D-035, amended 2026-12-11).
+ *
+ * A follow-up booked by phone before the earlier visit happened has no completed visit to
+ * measure from, so it is booked as the longest follow-up with its fee left to reception. Once a
+ * visit is marked done, each of this patient's later agent bookings still awaiting reception is
+ * tiered again: the gap from that visit to the booking's own day, and the angiography answer the
+ * caller gave. Only a booking still pending is changed. One reception confirmed, or one the desk
+ * made, was settled by a person and stays as it is.
+ *
+ * LONGER ONLY WHEN THE DOCTOR IS FREE. A tier that takes more time than the booking holds is
+ * moved only if no other booking or time off falls in the extra minutes, checked under the
+ * doctor's lock as every booking is. Otherwise it is left for reception, who see it when they
+ * confirm, so a move never runs into the next patient.
+ *
+ * Runs inside the visit's own transaction. Returns how many bookings moved.
+ */
+export const retierPendingFollowUpsWithin = async (
+  db: TenantDb,
+  organisationId: string,
+  patientId: string,
+): Promise<number> => {
+  const last = await repository.latestCompletedVisit(db, organisationId, patientId);
+  if (last === null) {
+    return 0;
+  }
+
+  const pending = await repository.pendingAgentFollowUps(db, organisationId, patientId, last);
+  if (pending.length === 0) {
+    return 0;
+  }
+
+  const timeZone = await repository.organisationTimeZone(db, organisationId);
+  const services = (await repository.consultationServices(db, organisationId)).flatMap(
+    ({ visitRule, ...service }) => (visitRule === null ? [] : [{ ...service, visitRule }]),
+  );
+  const lastCompleted = clinicDayOf(last, timeZone);
+  let moved = 0;
+
+  for (const booking of pending) {
+    const picked = consultationFor(
+      services,
+      { kind: 'follow-up', lastCompleted, today: clinicDayOf(booking.startAt, timeZone) },
+      booking.angiography === true,
+    );
+    const target = services.find((service) => service.id === picked?.service.id);
+
+    if (
+      picked === null ||
+      picked.feeToConfirm ||
+      target === undefined ||
+      target.id === booking.serviceId
+    ) {
+      continue;
+    }
+
+    const endAt = new Date(booking.startAt.getTime() + target.durationMinutes * 60_000);
+    if (
+      target.durationMinutes > booking.durationMinutes &&
+      !(await doctorFreeFor(db, organisationId, booking, endAt))
+    ) {
+      continue;
+    }
+
+    const changed = await repository.retierPending(db, organisationId, booking.id, {
+      serviceId: target.id,
+      endAt,
+      priceMinor: target.priceMinor,
+    });
+
+    if (changed === 1) {
+      moved += 1;
+      await record(db, {
+        // Named, not taken from the request: the catch-up below runs with no request at all.
+        organisationId,
+        action: 'appointment.service_retiered',
+        entityType: 'appointment',
+        entityId: booking.id,
+        metadata: { fromServiceId: booking.serviceId, toServiceId: target.id },
+      });
+    }
+  }
+
+  return moved;
+};
+
+/**
+ * THE SAME RULE, CAUGHT UP (2026-12-11). A visit marked done before the rule existed, or while
+ * the API ran older code, left the phone bookings after it on the open-ended tier. This applies
+ * the rule once to every patient who has an agent follow-up still awaiting reception, measured
+ * from their latest completed visit, exactly as marking the visit done would have. Safe to run
+ * again: a booking already on its tier is not changed.
+ *
+ * The patients are found under the platform scope, which is audited, and each is re-tiered in
+ * its own clinic's tenant scope, so row-level security applies to every write.
+ */
+export const catchUpPendingFollowUpTiers = async (): Promise<{
+  readonly patients: number;
+  readonly moved: number;
+}> => {
+  const targets = await asSystem('appointments.retier-pending-follow-ups', (db) =>
+    repository.patientsWithPendingAgentFollowUps(db),
+  );
+
+  let moved = 0;
+  for (const target of targets) {
+    moved += await withTenant({ organisationId: target.organisationId }, (db) =>
+      retierPendingFollowUpsWithin(db, target.organisationId, target.patientId),
+    );
+  }
+
+  return { patients: targets.length, moved };
 };
 
 /** Exported for the module's own tests, which drive the rules against a real database. */

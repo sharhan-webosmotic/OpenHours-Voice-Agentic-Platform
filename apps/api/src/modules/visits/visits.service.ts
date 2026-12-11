@@ -22,6 +22,7 @@ import * as appointmentRepository from '../appointments/appointments.repository.
 import {
   bookFirstFreeWithin,
   changeStatusWithin,
+  retierPendingFollowUpsWithin,
   doctorScope,
 } from '../appointments/appointments.service.js';
 import type { ChargesHistoryResponse } from './visits.schemas.js';
@@ -293,6 +294,9 @@ export const completeVisit = async (
     // Status first: it carries the concurrency guard, so a second submission stops here.
     await changeStatusWithin(db, principal, organisationId, appointmentId, 'COMPLETED', now);
 
+    // This visit is now the one a later phone booking's follow-up gap is measured from.
+    const retiered = await retierPendingFollowUpsWithin(db, organisationId, appointment.patientId);
+
     if ((await repository.issuePrescription(db, organisationId, prescription.id, now)) === 0) {
       throw new ConflictError(
         `prescription ${prescription.id} issued concurrently`,
@@ -351,6 +355,7 @@ export const completeVisit = async (
         chargeLines: charges.length,
         paymentMode: input.paymentMode,
         followUpAppointmentId: booked?.appointmentId ?? null,
+        retieredBookings: retiered,
       },
     });
 

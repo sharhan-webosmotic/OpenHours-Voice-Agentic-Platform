@@ -191,6 +191,26 @@ const CASES: readonly {
         startAt: new Date('2026-11-02T03:00:00.000Z'),
       }),
   },
+  // The follow-up re-tier's reads (D-035, amended 2026-12-11), each aimed at the other clinic.
+  {
+    name: 'appointments.pendingAgentFollowUps',
+    run: (db, organisationId) =>
+      appointments.pendingAgentFollowUps(
+        db,
+        organisationId,
+        other.ids.patients ?? '',
+        new Date('2000-01-01T00:00:00.000Z'),
+      ),
+  },
+  {
+    name: 'appointments.latestCompletedVisit',
+    run: (db, organisationId) =>
+      appointments.latestCompletedVisit(db, organisationId, other.ids.patients ?? ''),
+  },
+  {
+    name: 'appointments.consultationServices',
+    run: (db, organisationId) => appointments.consultationServices(db, organisationId),
+  },
   {
     name: 'appointments.dayOccupancy',
     run: (db, organisationId) =>
@@ -684,14 +704,25 @@ describe('a platform scope confined to one organisation', () => {
      * Writes are excluded: they are refused for platform roles by the matrix before any scope
      * is opened, and the permission guard proves that separately for all six roles.
      */
-    const writes = new Set(['create', 'update', 'changeStatus']);
+    const writes = new Set(['create', 'update', 'changeStatus', 'retierPending']);
+    /**
+     * Takes no organisation id on purpose: the one-off catch-up's list of patients across every
+     * clinic, read only under its own audited platform scope, each then re-tiered in its clinic's
+     * tenant scope (`catchUpPendingFollowUpTiers`).
+     */
+    const crossClinic = new Set(['patientsWithPendingAgentFollowUps']);
 
     const exported = [
       ...Object.keys(patients).map((name) => `patients.${name}`),
       ...Object.keys(appointments).map((name) => `appointments.${name}`),
     ].filter((name) => {
       const bare = name.split('.')[1] ?? '';
-      return !writes.has(bare) && !bare.startsWith('is') && bare !== 'organisationTimeZone';
+      return (
+        !writes.has(bare) &&
+        !crossClinic.has(bare) &&
+        !bare.startsWith('is') &&
+        bare !== 'organisationTimeZone'
+      );
     });
 
     const covered = new Set(CASES.map((testCase) => testCase.name.split(' ')[0]));

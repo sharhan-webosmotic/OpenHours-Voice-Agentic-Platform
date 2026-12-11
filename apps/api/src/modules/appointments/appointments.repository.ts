@@ -602,3 +602,127 @@ export const organisationTimeZone = async (
 
   return organisation.timezone;
 };
+
+/** A booking the agent made that reception has not confirmed, and whose tier may now be known. */
+export type PendingAgentFollowUp = {
+  readonly id: string;
+  readonly doctorId: string;
+  readonly startAt: Date;
+  readonly serviceId: string;
+  readonly angiography: boolean | null;
+  readonly durationMinutes: number;
+};
+
+/**
+ * This patient's agent bookings still awaiting reception, after `after`, booked as a follow-up
+ * whose fee depends on the gap since the last visit (client feedback, 2026-12-11). A booking
+ * reception confirmed, or one the desk made, is never touched: a person settled those.
+ */
+export const pendingAgentFollowUps = async (
+  db: TenantDb,
+  organisationId: string,
+  patientId: string,
+  after: Date,
+): Promise<readonly PendingAgentFollowUp[]> => {
+  const rows = await db.appointment.findMany({
+    where: {
+      organisationId,
+      patientId,
+      status: 'SCHEDULED',
+      source: 'VOICE_AGENT',
+      startAt: { gt: after },
+      service: { visitRule: 'FOLLOW_UP' },
+    },
+    select: {
+      id: true,
+      doctorId: true,
+      startAt: true,
+      serviceId: true,
+      angiography: true,
+      service: { select: { durationMinutes: true } },
+    },
+    orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+    take: 20,
+  });
+
+  return rows.flatMap(({ service, serviceId, ...row }) =>
+    service === null || serviceId === null
+      ? []
+      : [{ ...row, serviceId, durationMinutes: service.durationMinutes }],
+  );
+};
+
+/** The clinic's live consultation services, which a follow-up's tier is chosen from. */
+export const consultationServices = async (db: TenantDb, organisationId: string) =>
+  db.service.findMany({
+    where: {
+      organisationId,
+      active: true,
+      bookable: true,
+      deletedAt: null,
+      visitRule: { not: null },
+    },
+    select: {
+      id: true,
+      name: true,
+      priceMinor: true,
+      priceAtVisit: true,
+      advanceMinor: true,
+      visitRule: true,
+      followUpWithinMonths: true,
+      durationMinutes: true,
+    },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    take: 50,
+  });
+
+/** When this patient's latest COMPLETED visit started, or null. */
+export const latestCompletedVisit = async (
+  db: TenantDb,
+  organisationId: string,
+  patientId: string,
+): Promise<Date | null> => {
+  const row = await db.appointment.findFirst({
+    where: { organisationId, patientId, status: 'COMPLETED' },
+    select: { startAt: true },
+    orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
+  });
+
+  return row?.startAt ?? null;
+};
+
+/**
+ * Moves a pending booking onto another service in place, guarded on it still pending: a
+ * booking reception confirmed in the meantime is left as they confirmed it. 1 or 0 rows.
+ */
+export const retierPending = async (
+  db: TenantDb,
+  organisationId: string,
+  appointmentId: string,
+  change: { readonly serviceId: string; readonly endAt: Date; readonly priceMinor: number | null },
+): Promise<number> => {
+  const result = await db.appointment.updateMany({
+    where: { id: appointmentId, organisationId, status: 'SCHEDULED', source: 'VOICE_AGENT' },
+    data: change,
+  });
+
+  return result.count;
+};
+
+/**
+ * Every patient, in every clinic, with an agent follow-up still awaiting reception. For the
+ * one-off catch-up only, run under the platform scope. Ids only.
+ */
+export const patientsWithPendingAgentFollowUps = async (
+  db: TenantDb,
+): Promise<readonly { readonly organisationId: string; readonly patientId: string }[]> =>
+  db.appointment.findMany({
+    where: {
+      status: 'SCHEDULED',
+      source: 'VOICE_AGENT',
+      service: { visitRule: 'FOLLOW_UP' },
+    },
+    select: { organisationId: true, patientId: true },
+    distinct: ['organisationId', 'patientId'],
+    take: 10_000,
+  });

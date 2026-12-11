@@ -10,6 +10,7 @@ import { createOrganisationGraph, type OrganisationGraph } from './support/fixtu
 import { bookableLocal, markHoursCollected, nextBookableStart } from './support/clinic-schedule.js';
 import { JPEG_BYTES, PDF_BYTES, stored } from './support/storage-stub.js';
 import { recordVisit, uploadPrescription } from './support/visit-requests.js';
+import { catchUpPendingFollowUpTiers } from '../src/modules/appointments/appointments.service.js';
 
 /**
  * Closing a visit (D-024): the prescription photo or PDF, required, and a follow-up date,
@@ -339,4 +340,234 @@ describe('a follow-up date books the follow-up (2026-12-01)', () => {
 
     expect(booked).toBeNull();
   }, 120_000);
+});
+
+/**
+ * A FOLLOW-UP BOOKED BY PHONE BEFORE THE VISIT HAPPENED (D-035, amended 2026-12-11). On the
+ * test call the first visit was still only booked, so the agent's follow-up three days later
+ * went in as the open-ended tier with its fee left to reception. Marking the visit done now
+ * tiers it again, but only while it still awaits reception.
+ */
+describe('marking a visit done re-tiers the phone bookings still awaiting reception', () => {
+  const HOUR_MS = 3_600_000;
+  const DAY_MS = 24 * HOUR_MS;
+
+  it('moves a pending agent follow-up to the tier its gap now falls in, and nothing else', async () => {
+    const organisationId = clinic.organisationId;
+    const doctorId = clinic.ids.doctors ?? '';
+    const ids = {
+      patient: uuidV7(),
+      within18: uuidV7(),
+      within48: uuidV7(),
+      open: uuidV7(),
+      visit: uuidV7(),
+      pending: uuidV7(),
+      confirmed: uuidV7(),
+      desk: uuidV7(),
+      blocked: uuidV7(),
+      blocker: uuidV7(),
+      longerFree: uuidV7(),
+    };
+    const visitAt = new Date(Date.now() - 2 * HOUR_MS);
+    const at = (days: number): Date => new Date(visitAt.getTime() + days * DAY_MS);
+
+    await asPlatform(ownerClient(), async (tx) => {
+      await tx.patient.create({
+        data: {
+          id: ids.patient,
+          organisationId,
+          fullName: 'Retier Patient',
+          phone: '+919812377001',
+        },
+      });
+      const service = (id: string, months: number | null, minutes: number, rupees: number) =>
+        tx.service.create({
+          data: {
+            id,
+            organisationId,
+            name: `Follow-up ${String(months ?? 'open')}`,
+            durationMinutes: minutes,
+            priceMinor: rupees * 100,
+            visitRule: 'FOLLOW_UP',
+            followUpWithinMonths: months,
+          },
+        });
+      await service(ids.within18, 18, 15, 3700);
+      await service(ids.within48, 48, 10, 4500);
+      await service(ids.open, null, 30, 6000);
+
+      const booking = (
+        id: string,
+        startAt: Date,
+        serviceId: string,
+        minutes: number,
+        status: 'SCHEDULED' | 'CONFIRMED',
+        source: 'VOICE_AGENT' | 'DASHBOARD',
+      ) =>
+        tx.appointment.create({
+          data: {
+            id,
+            organisationId,
+            patientId: ids.patient,
+            doctorId,
+            serviceId,
+            startAt,
+            endAt: new Date(startAt.getTime() + minutes * 60_000),
+            status,
+            source,
+            priceMinor: 600000,
+          },
+        });
+      await booking(ids.visit, visitAt, clinic.ids.services ?? '', 30, 'CONFIRMED', 'DASHBOARD');
+      await booking(ids.pending, at(3), ids.open, 30, 'SCHEDULED', 'VOICE_AGENT');
+      await booking(ids.confirmed, at(4), ids.open, 30, 'CONFIRMED', 'VOICE_AGENT');
+      await booking(ids.desk, at(5), ids.open, 30, 'SCHEDULED', 'DASHBOARD');
+      // Its tier is the 15-minute one, longer than the 10 minutes it holds, and the next five
+      // minutes are another booking's: it stays for reception.
+      await booking(ids.blocked, at(6), ids.within48, 10, 'SCHEDULED', 'VOICE_AGENT');
+      await booking(
+        ids.blocker,
+        new Date(at(6).getTime() + 10 * 60_000),
+        clinic.ids.services ?? '',
+        30,
+        'CONFIRMED',
+        'DASHBOARD',
+      );
+      // The same, with the doctor free after it: it moves, and takes the longer time.
+      await booking(ids.longerFree, at(8), ids.within48, 10, 'SCHEDULED', 'VOICE_AGENT');
+    });
+
+    await recordVisit(app, await tokenFor('owner'), ids.visit);
+
+    const rows = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findMany({
+        where: {
+          id: { in: [ids.pending, ids.confirmed, ids.desk, ids.blocked, ids.longerFree] },
+        },
+        select: { id: true, serviceId: true, startAt: true, endAt: true, priceMinor: true },
+      }),
+    );
+    const row = (id: string) => rows.find((candidate) => candidate.id === id);
+
+    expect(row(ids.pending)).toMatchObject({ serviceId: ids.within18, priceMinor: 370000 });
+    const pending = row(ids.pending);
+    expect((pending?.endAt.getTime() ?? 0) - (pending?.startAt.getTime() ?? 0)).toBe(15 * 60_000);
+    expect(row(ids.confirmed)?.serviceId).toBe(ids.open);
+    expect(row(ids.desk)?.serviceId).toBe(ids.open);
+    expect(row(ids.blocked)?.serviceId).toBe(ids.within48);
+    const longer = row(ids.longerFree);
+    expect(longer?.serviceId).toBe(ids.within18);
+    expect((longer?.endAt.getTime() ?? 0) - (longer?.startAt.getTime() ?? 0)).toBe(15 * 60_000);
+
+    const audits = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findMany({
+        where: { organisationId, action: 'appointment.service_retiered' },
+        select: { entityId: true, metadata: true },
+      }),
+    );
+    expect(audits).toHaveLength(2);
+    expect(audits).toEqual(
+      expect.arrayContaining([
+        { entityId: ids.pending, metadata: { fromServiceId: ids.open, toServiceId: ids.within18 } },
+        {
+          entityId: ids.longerFree,
+          metadata: { fromServiceId: ids.within48, toServiceId: ids.within18 },
+        },
+      ]),
+    );
+  });
+});
+
+/**
+ * THE CATCH-UP (2026-12-11). On the test call the visit was marked done while the API still ran
+ * the code without the rule, so the phone booking after it kept the open-ended tier. The one-off
+ * script applies the rule to every such booking, and changes nothing the second time.
+ */
+describe('the one-off catch-up of phone follow-ups booked before their visit was marked done', () => {
+  it('moves them to their tier once, and leaves confirmed bookings alone', async () => {
+    const HOUR_MS = 3_600_000;
+    let catchUp: OrganisationGraph | undefined;
+    const ids = {
+      patient: uuidV7(),
+      within18: uuidV7(),
+      open: uuidV7(),
+      visit: uuidV7(),
+      pending: uuidV7(),
+      confirmed: uuidV7(),
+    };
+    const visitAt = new Date(Date.now() - 2 * HOUR_MS);
+    const later = (days: number): Date => new Date(visitAt.getTime() + days * 24 * HOUR_MS);
+
+    await asPlatform(ownerClient(), async (tx) => {
+      catchUp = await createOrganisationGraph(tx, 'VisitsCatchUp');
+      const organisationId = catchUp.organisationId;
+      await tx.patient.create({
+        data: { id: ids.patient, organisationId, fullName: 'Catch Up', phone: '+919812377011' },
+      });
+      for (const [id, months, minutes] of [
+        [ids.within18, 18, 15],
+        [ids.open, null, 30],
+      ] as const) {
+        await tx.service.create({
+          data: {
+            id,
+            organisationId,
+            name: `Follow-up ${String(months ?? 'open')}`,
+            durationMinutes: minutes,
+            priceMinor: 100_000,
+            visitRule: 'FOLLOW_UP',
+            followUpWithinMonths: months,
+          },
+        });
+      }
+      const row = (
+        id: string,
+        startAt: Date,
+        serviceId: string,
+        status: 'COMPLETED' | 'SCHEDULED' | 'CONFIRMED',
+        source: 'DASHBOARD' | 'VOICE_AGENT',
+      ) =>
+        tx.appointment.create({
+          data: {
+            id,
+            organisationId,
+            patientId: ids.patient,
+            doctorId: catchUp?.ids.doctors ?? '',
+            serviceId,
+            startAt,
+            endAt: new Date(startAt.getTime() + 30 * 60_000),
+            status,
+            source,
+          },
+        });
+      // Marked done already, as the old code left it: nothing re-tiered the booking after it.
+      await row(ids.visit, visitAt, catchUp.ids.services ?? '', 'COMPLETED', 'DASHBOARD');
+      await row(ids.pending, later(3), ids.open, 'SCHEDULED', 'VOICE_AGENT');
+      await row(ids.confirmed, later(4), ids.open, 'CONFIRMED', 'VOICE_AGENT');
+    });
+
+    const first = await catchUpPendingFollowUpTiers();
+    const second = await catchUpPendingFollowUpTiers();
+
+    const rows = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findMany({
+        where: { id: { in: [ids.pending, ids.confirmed] } },
+        select: { id: true, serviceId: true },
+      }),
+    );
+    expect(rows.find((row) => row.id === ids.pending)?.serviceId).toBe(ids.within18);
+    expect(rows.find((row) => row.id === ids.confirmed)?.serviceId).toBe(ids.open);
+    expect(first.moved).toBeGreaterThanOrEqual(1);
+    expect(second.patients).toBeGreaterThanOrEqual(1);
+
+    const audits = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findMany({
+        where: { entityId: ids.pending, action: 'appointment.service_retiered' },
+        select: { organisationId: true },
+      }),
+    );
+    // Moved once: the second run found it already on its tier. The counts are every clinic's,
+    // since other suites run alongside, so the audit trail is what proves it for this booking.
+    expect(audits).toEqual([{ organisationId: catchUp?.organisationId }]);
+  });
 });

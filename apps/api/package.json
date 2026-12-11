@@ -19,6 +19,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:create": "tsx --env-file-if-exists=../../.env --env-file-if-exists=.env prisma/create-migration.ts",
     "db:backfill-call-outputs": "tsx --env-file-if-exists=../../.env --env-file-if-exists=.env prisma/backfill-call-outputs.ts",
+    "db:retier-pending-follow-ups": "tsx --env-file-if-exists=../../.env --env-file-if-exists=.env prisma/retier-pending-follow-ups.ts",
     "db:sql": "tsx --env-file-if-exists=../../.env --env-file-if-exists=.env prisma/sql/apply.ts",
     "db:check-policies": "tsx --env-file-if-exists=../../.env --env-file-if-exists=.env prisma/sql/check-policies.ts",
     "db:seed": "tsx --env-file-if-exists=../../.env --env-file-if-exists=.env prisma/seed.ts",
