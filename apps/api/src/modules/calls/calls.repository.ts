@@ -7,6 +7,13 @@ import type {
 } from '../../generated/prisma/enums.js';
 
 /**
+ * How a call ends when nobody spoke to the caller. With the agent's own flag, these are what
+ * "needs attention" means everywhere (D-037, amended 2026-12-11): the overview's card, its
+ * figure and the Calls filter count the same calls.
+ */
+export const UNANSWERED_CALL_STATUSES: readonly CallStatus[] = ['MISSED', 'ABANDONED', 'FAILED'];
+
+/**
  * The only place in the calls module that touches Prisma (apps/api/CLAUDE.md).
  *
  * It serves two callers with different shapes of need: the ingestion jobs, which write what
@@ -275,7 +282,7 @@ export type ListFilters = {
   readonly status?: readonly CallStatus[];
   /** Matched against the CALLER's number, digits only, as the dashboard's search does. */
   readonly search?: string;
-  /** Only the calls the agent flagged (D-037). */
+  /** Only the calls that need attention: flagged by the agent, or ended unanswered (D-037). */
   readonly needsAttention?: boolean;
   readonly cursor?: string;
   /**
@@ -303,7 +310,11 @@ const whereFor = (filters: Omit<ListFilters, 'cursor' | 'take'>) => {
   return {
     organisationId: filters.organisationId,
     ...(filters.direction === undefined ? {} : { direction: filters.direction }),
-    ...(filters.needsAttention === true ? { needsAttention: true } : {}),
+    ...(filters.needsAttention === true
+      ? {
+          OR: [{ needsAttention: true }, { status: { in: [...UNANSWERED_CALL_STATUSES] } }],
+        }
+      : {}),
     ...(filters.status === undefined || filters.status.length === 0
       ? {}
       : { status: { in: [...filters.status] } }),

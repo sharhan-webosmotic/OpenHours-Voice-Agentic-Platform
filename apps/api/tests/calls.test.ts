@@ -244,8 +244,24 @@ describe('a clinic role reads its own calls', () => {
     expect(searched.total).toBe(1);
   });
 
-  it('lists only the calls the agent flagged, with its reason (D-037)', async () => {
+  it('lists the calls that need attention, with the agent’s reason (D-037)', async () => {
+    // Unanswered and not flagged still needs a call back (D-037, amended 2026-12-11).
+    const failedCallId = uuidV7();
+    await asPlatform(ownerClient(), (tx) =>
+      tx.call.create({
+        data: {
+          id: failedCallId,
+          organisationId: clinic.organisationId,
+          externalCallId: `20261102/failed_${Date.now()}`,
+          direction: 'INBOUND',
+          status: 'FAILED',
+          fromE164: '+919812377003',
+          toE164: '+918000000001',
+        },
+      }),
+    );
     const response = await list('CLINIC_OWNER', '?needsAttention=true&limit=100');
+    await asPlatform(ownerClient(), (tx) => tx.call.delete({ where: { id: failedCallId } }));
     const body = jsonBody<{
       readonly items: readonly {
         readonly id: string;
@@ -256,12 +272,15 @@ describe('a clinic role reads its own calls', () => {
     }>(response);
 
     expect(response.status).toBe(200);
-    expect(body.items.map((item) => item.id)).toEqual([unlinkedCallId]);
-    expect(body.items[0]).toMatchObject({
+    expect(body.items.map((item) => item.id).sort()).toEqual([unlinkedCallId, failedCallId].sort());
+    expect(body.items.find((item) => item.id === unlinkedCallId)).toMatchObject({
       needsAttention: true,
       attentionReason: 'Wants Panchakarma timings',
     });
-    expect(body.total).toBe(1);
+    expect(body.items.find((item) => item.id === failedCallId)).toMatchObject({
+      needsAttention: false,
+    });
+    expect(body.total).toBe(2);
   });
 
   it('returns the transcript with each turn attributed', async () => {

@@ -537,7 +537,7 @@ export const KpiRow = ({
         value={overview?.kpis.needsAttention.value}
         detail={<Change metric={overview?.kpis.needsAttention} range={range} />}
         trend={daily.map((day) => day.needsAttention)}
-        to={`/calls?day=${today}&status=MISSED`}
+        to={`/calls?day=${today}&attention=flagged`}
       />
     </div>
   );

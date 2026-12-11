@@ -112,6 +112,7 @@ beforeAll(async () => {
       startedAt: Date,
       status: 'COMPLETED' | 'MISSED' | 'FAILED',
       outcome: 'NONE' | 'BOOKED' = 'NONE',
+      needsAttention = false,
     ) =>
       tx.call.create({
         data: {
@@ -124,12 +125,13 @@ beforeAll(async () => {
           fromE164: '+919812300001',
           toE164: '+918000000001',
           startedAt,
+          needsAttention,
         },
       });
 
-    // THIS WEEK: four answered (two on 3 Nov), one missed, one failed.
+    // THIS WEEK: four answered (two on 3 Nov, one the agent flagged), one missed, one failed.
     await call(at('2026-10-29'), 'COMPLETED', 'BOOKED');
-    await call(at('2026-11-02'), 'COMPLETED');
+    await call(at('2026-11-02'), 'COMPLETED', 'NONE', true);
     await call(at('2026-11-03', 9), 'COMPLETED');
     await call(at('2026-11-03', 11), 'COMPLETED', 'BOOKED');
     await call(at('2026-10-30'), 'MISSED');
@@ -223,11 +225,13 @@ describe('the overview, last 7 days', () => {
     expect(result.kpis.aiBookings).toEqual({ value: 3, previous: 1 });
   });
 
-  it('counts the unanswered calls as needing attention', async () => {
+  // The same calls the Calls page's "Needs attention" filter lists (D-037, amended 2026-12-11).
+  it('counts the unanswered calls and the ones the agent flagged as needing attention', async () => {
     const result = await overview(owner, undefined, '7d', NOW);
 
-    // This week: missed 30 Oct, failed 1 Nov = 2. Last week: three missed = 3.
-    expect(result.kpis.needsAttention).toEqual({ value: 2, previous: 3 });
+    // This week: missed 30 Oct, failed 1 Nov, and the answered call flagged on 2 Nov = 3.
+    // Last week: three missed = 3.
+    expect(result.kpis.needsAttention).toEqual({ value: 3, previous: 3 });
   });
 
   it('counts requests still awaiting confirmation, and those that arrived today', async () => {

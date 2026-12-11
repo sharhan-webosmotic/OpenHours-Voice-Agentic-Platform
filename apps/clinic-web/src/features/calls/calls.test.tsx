@@ -638,12 +638,23 @@ describe('a call the AI receptionist flagged (D-037)', () => {
     ).toBeInTheDocument();
   });
 
-  it('asks the server for only the flagged calls when that filter is chosen', async () => {
+  // One Outcome filter, with what the column shows (2026-12-11): no separate flag pill, and no
+  // Ringing or In progress, which pass in a minute.
+  it('offers the outcomes the column shows, and asks for the calls needing attention', async () => {
     const stub = signedIn();
     renderWith(<CallsPage />, stub);
     await screen.findByRole('row', { name: /Test Patient One/ });
 
-    await chooseOption(screen.getByLabelText('Needs attention'), 'AI flagged');
+    expect(screen.queryByLabelText('Needs attention')).toBeNull();
+    const outcome = screen.getByLabelText('Outcome');
+    await userEvent.click(outcome);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'All outcomes',
+      'Needs attention',
+      'Answered',
+      'Missed',
+    ]);
+    await userEvent.click(screen.getByRole('option', { name: 'Needs attention' }));
 
     await waitFor(() => {
       expect(

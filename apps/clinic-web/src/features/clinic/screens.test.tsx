@@ -1211,7 +1211,7 @@ describe('the overview', () => {
     );
     expect(await linkOf('Awaiting confirmation')).toBe('/appointments?scope=awaiting');
     expect(await linkOf('Needs Attention')).toMatch(
-      /^\/calls\?day=\d{4}-\d{2}-\d{2}&status=MISSED$/,
+      /^\/calls\?day=\d{4}-\d{2}-\d{2}&attention=flagged$/,
     );
     expect(screen.queryByRole('heading', { name: 'Booking Requests' })).not.toBeInTheDocument();
   });

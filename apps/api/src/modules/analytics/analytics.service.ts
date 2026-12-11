@@ -19,6 +19,7 @@ import { organisationInScope } from '../../common/organisation-scope.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
 import { organisationTimeZone } from '../appointments/appointments.repository.js';
+import { UNANSWERED_CALL_STATUSES } from '../calls/calls.repository.js';
 import * as repository from './analytics.repository.js';
 import type { AiRevenue, OverviewRange } from './analytics.schemas.js';
 
@@ -31,8 +32,9 @@ import type { AiRevenue, OverviewRange } from './analytics.schemas.js';
  *   AI Bookings         appointments the agent booked, by when the booking was MADE
  *   Booking Requests    upcoming appointments still awaiting confirmation, which is what
  *                       "awaiting review" can mean on a platform with no review queue
- *   Needs Attention     calls that ended unanswered: missed, abandoned or failed. Each is a
- *                       patient somebody should ring back
+ *   Needs Attention     calls the agent flagged as ones it could not handle, and calls that
+ *                       ended unanswered (missed, abandoned or failed). Each is a patient
+ *                       somebody should ring back. One meaning with the Calls filter (D-037)
  *
  *   AI Revenue          bills recorded on completed AI bookings, by the visit day
  *
@@ -104,8 +106,9 @@ export const windowFor = (range: OverviewRange, now: Date, timeZone: string): Wi
 const isAnswered = (call: repository.CallFact): boolean =>
   call.direction === 'INBOUND' && call.status === 'COMPLETED';
 
+/** The same calls the Calls page's "Needs attention" filter lists (D-037, amended 2026-12-11). */
 const needsAttention = (call: repository.CallFact): boolean =>
-  call.status === 'MISSED' || call.status === 'ABANDONED' || call.status === 'FAILED';
+  call.needsAttention || (UNANSWERED_CALL_STATUSES as readonly string[]).includes(call.status);
 
 /**
  * A booking the agent MADE. A reschedule writes a new row that inherits the original's

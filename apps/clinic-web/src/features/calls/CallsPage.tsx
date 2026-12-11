@@ -9,7 +9,7 @@ import {
   UserCheck,
   UserPlus,
 } from 'lucide-react';
-import { CALL_STATUSES, type CallView, type SarvamMappingView } from '@clinicai/api-client';
+import type { CallView, SarvamMappingView } from '@clinicai/api-client';
 import type { VoiceAgentStatus } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -55,9 +55,12 @@ import {
  *   date picker        one clinic-local day  unchanged
  *   "All call types"   direction             the platform has incoming and outgoing, not
  *                                            "New patient" and "Reschedule"
- *   "All outcomes"     status                how the call ended. `calls.outcome` exists and
- *                                            nothing writes it yet, so filtering by it would
- *                                            be a filter that only ever matched one value
+ *   "All outcomes"     what the OUTCOME      Needs attention (flagged by the agent, or ended
+ *                      column shows          unanswered), Answered and Missed (2026-12-11).
+ *                                            `calls.outcome` exists and nothing writes it
+ *                                            yet, so filtering by it would only ever match
+ *                                            "Not classified". Ringing and In progress pass
+ *                                            in a minute, so they are not offered either
  *
  * ─── THE PROTOTYPE'S BANNER IS GONE, AND ITS REVIEW COLUMN WITH IT ──────────────
  *
@@ -73,16 +76,45 @@ const DIRECTION_OPTIONS = [
   { value: 'OUTBOUND', label: 'Outgoing' },
 ];
 
-/** The calls the AI receptionist flagged as ones it could not handle (D-037). */
-const ATTENTION_OPTIONS = [
-  { value: '', label: 'All calls' },
-  { value: 'flagged', label: 'AI flagged' },
+/**
+ * One filter for what came of a call (2026-12-11). "Needs attention" is the same set the
+ * overview's card counts (D-037, amended): the calls the agent flagged and the ones nobody
+ * answered.
+ */
+const OUTCOME_OPTIONS = [
+  { value: '', label: 'All outcomes' },
+  { value: 'NEEDS_ATTENTION', label: 'Needs attention' },
+  { value: 'ANSWERED', label: 'Answered' },
+  { value: 'MISSED', label: 'Missed' },
 ];
 
-const STATUS_OPTIONS = [
-  { value: '', label: 'All outcomes' },
-  ...CALL_STATUSES.map((status) => ({ value: status, label: statusLabel(status) })),
-];
+type OutcomeFilter = '' | 'NEEDS_ATTENTION' | 'ANSWERED' | 'MISSED';
+
+const isOutcomeFilter = (value: string): value is OutcomeFilter =>
+  OUTCOME_OPTIONS.some((option) => option.value === value);
+
+/** How a call ended when nobody answered it, all of which read as "Missed" in the filter. */
+const UNANSWERED: readonly CallView['status'][] = ['MISSED', 'ABANDONED', 'FAILED'];
+
+/** The filter a link opens, from `?attention=flagged` or `?status=` (the overview's cards). */
+const outcomeFromLink = (attention: string, status: string): OutcomeFilter =>
+  attention === 'flagged'
+    ? 'NEEDS_ATTENTION'
+    : status === 'COMPLETED'
+      ? 'ANSWERED'
+      : (UNANSWERED as readonly string[]).includes(status)
+        ? 'MISSED'
+        : '';
+
+/** What the API is asked for each choice. */
+const outcomeQuery = (outcome: OutcomeFilter) =>
+  outcome === 'NEEDS_ATTENTION'
+    ? { needsAttention: true }
+    : outcome === 'ANSWERED'
+      ? { status: ['COMPLETED' as const] }
+      : outcome === 'MISSED'
+        ? { status: [...UNANSWERED] }
+        : {};
 
 /** "20 calls", or "3 calls match" while a filter narrows the log. */
 export const callCount = (total: number, filtered: boolean): string =>
@@ -166,7 +198,7 @@ export const CallsPage = () => {
 
   /**
    * The overview's cards open this page already filtered (2026-11-27): "Calls Answered" with
-   * `?day=&direction=INBOUND&status=COMPLETED`, "Needs Attention" with `?day=&status=MISSED`.
+   * `?day=&direction=INBOUND&status=COMPLETED`, "Needs Attention" with `?day=&attention=flagged`.
    * Read once as the filters' starting values, each checked, so a hand-edited link that names
    * no real value is ignored rather than sent.
    */
@@ -182,10 +214,9 @@ export const CallsPage = () => {
   const [direction, setDirection] = useState(
     DIRECTION_OPTIONS.some((option) => option.value === directionParam) ? directionParam : '',
   );
-  const [status, setStatus] = useState(
-    (CALL_STATUSES as readonly string[]).includes(statusParam) ? statusParam : '',
+  const [outcome, setOutcome] = useState<OutcomeFilter>(() =>
+    outcomeFromLink(attentionParam, statusParam),
   );
-  const [attention, setAttention] = useState(attentionParam === 'flagged' ? 'flagged' : '');
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [selected, setSelected] = useState<CallView | undefined>(undefined);
   const [playRecording, setPlayRecording] = useState(false);
@@ -230,16 +261,14 @@ export const CallsPage = () => {
       // own midnight-to-midnight rather than UTC's.
       ...(day === '' ? {} : { from: day, to: day }),
       ...(direction === '' ? {} : { direction: direction as CallView['direction'] }),
-      ...(status === '' ? {} : { status: [status as CallView['status']] }),
-      ...(attention === '' ? {} : { needsAttention: true }),
+      ...outcomeQuery(outcome),
       ...(cursors.at(-1) === undefined ? {} : { cursor: cursors.at(-1) }),
       limit: 25,
     },
     { skip: clinicLoading },
   );
 
-  const filtered =
-    debounced !== '' || day !== '' || direction !== '' || status !== '' || attention !== '';
+  const filtered = debounced !== '' || day !== '' || direction !== '' || outcome !== '';
 
   return (
     <>
@@ -290,21 +319,12 @@ export const CallsPage = () => {
           />
           <PillSelect
             label="Outcome"
-            value={status}
+            value={outcome}
             onChange={(value) => {
-              setStatus(value);
+              setOutcome(isOutcomeFilter(value) ? value : '');
               setCursors([undefined]);
             }}
-            options={STATUS_OPTIONS}
-          />
-          <PillSelect
-            label="Needs attention"
-            value={attention}
-            onChange={(value) => {
-              setAttention(value);
-              setCursors([undefined]);
-            }}
-            options={ATTENTION_OPTIONS}
+            options={OUTCOME_OPTIONS}
           />
           {day !== '' && (
             <Button
@@ -360,7 +380,7 @@ export const CallsPage = () => {
                   setSearch('');
                   setDay('');
                   setDirection('');
-                  setStatus('');
+                  setOutcome('');
                   setCursors([undefined]);
                 }}
               >

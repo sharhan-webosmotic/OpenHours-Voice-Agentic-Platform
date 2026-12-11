@@ -85,6 +85,8 @@ export type CallFact = {
   readonly status: string;
   readonly direction: string;
   readonly outcome: string;
+  /** The agent's flag (D-037): a call it could not handle. */
+  readonly needsAttention: boolean;
 };
 
 /**
@@ -110,7 +112,14 @@ export const callsBetween = async (
       ],
       ...(doctorId === undefined ? {} : { appointment: { doctorId } }),
     },
-    select: { startedAt: true, createdAt: true, status: true, direction: true, outcome: true },
+    select: {
+      startedAt: true,
+      createdAt: true,
+      status: true,
+      direction: true,
+      outcome: true,
+      needsAttention: true,
+    },
     take: ROW_CAP,
   });
 
@@ -119,6 +128,7 @@ export const callsBetween = async (
     status: row.status,
     direction: row.direction,
     outcome: row.outcome,
+    needsAttention: row.needsAttention,
   }));
 };
 
