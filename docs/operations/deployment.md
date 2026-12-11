@@ -47,17 +47,17 @@ Both web apps send a content security policy and four other headers with every p
 They are set in each app's `vercel.json`, under `headers`, and pinned by
 `src/app/securityHeaders.test.ts` in each app. JSON holds no comments, so the reasons are here.
 
-| Header or directive                               | Why                                                                                                                                            |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `frame-ancestors 'none'`, `X-Frame-Options: DENY` | No other site can show the dashboard in a frame and trick a click (clickjacking). The second is for older browsers                             |
-| `script-src 'self'`                               | Only the app's own bundled scripts run. No inline script and no `eval`, so injected markup cannot run code                                     |
-| `style-src 'self' 'unsafe-inline'`                | React and the PDF viewer can add `<style>` elements at run time. Styles cannot run code                                                        |
-| `connect-src`, `img-src`, `media-src`             | The app's own origin, plus, in the clinic dashboard only, the storage host that signed links to prescriptions, reports and recordings point at |
-| `worker-src 'self'`                               | The PDF viewer's worker, served from the app itself                                                                                            |
-| `object-src`, `frame-src`: `'none'`               | Nothing is embedded. Files open in the viewer or in a new tab                                                                                  |
-| `X-Content-Type-Options: nosniff`                 | The browser uses the declared type of a file rather than guessing                                                                              |
-| `Referrer-Policy: same-origin`                    | A link to another site does not carry the dashboard's address, which can hold an id                                                            |
-| `Permissions-Policy`                              | Camera, microphone, location, payment and USB are off. Nothing uses them                                                                       |
+| Header or directive                               | Why                                                                                                                                                                          |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frame-ancestors 'none'`, `X-Frame-Options: DENY` | No other site can show the dashboard in a frame and trick a click (clickjacking). The second is for older browsers                                                           |
+| `script-src 'self'`                               | Only the app's own bundled scripts run. No inline script and no `eval`, so injected markup cannot run code                                                                   |
+| `style-src 'self' 'unsafe-inline'`                | React and the PDF viewer can add `<style>` elements at run time. Styles cannot run code                                                                                      |
+| `connect-src`, `img-src`, `media-src`             | The app's own origin, the API host in `connect-src`, and, in the clinic dashboard only, the storage host that signed links to prescriptions, reports and recordings point at |
+| `worker-src 'self'`                               | The PDF viewer's worker, served from the app itself                                                                                                                          |
+| `object-src`, `frame-src`: `'none'`               | Nothing is embedded. Files open in the viewer or in a new tab                                                                                                                |
+| `X-Content-Type-Options: nosniff`                 | The browser uses the declared type of a file rather than guessing                                                                                                            |
+| `Referrer-Policy: same-origin`                    | A link to another site does not carry the dashboard's address, which can hold an id                                                                                          |
+| `Permissions-Policy`                              | Camera, microphone, location, payment and USB are off. Nothing uses them                                                                                                     |
 
 The rule's source, `/((?!api/).*)`, leaves out `/api/`. Those requests are passed to the API,
 which sets its own headers.
@@ -68,10 +68,23 @@ which sets its own headers.
   the host of the API's `S3_ENDPOINT`. If the bucket moves (another region, another provider),
   change the host in `apps/clinic-web/vercel.json` and in its test, or prescriptions, reports and
   recordings stop opening.
-- **The API address.** `connect-src` allows the app's own origin only, which works because
-  `VITE_API_URL` is the app's own address and Vercel passes `/api/` to the API. Pointing
-  `VITE_API_URL` straight at the API's host would block every request until that host is added
-  to `connect-src`.
+- **The API address.** Since 2026-12-11 both apps call the API straight from the browser, at
+  `https://clinic.webosmotic.com` (`VITE_API_URL` in each Vercel project), so `connect-src` in
+  both `vercel.json` files allows that host, pinned by each app's `securityHeaders.test.ts`. If
+  the API moves, change the host in both files and both tests, and `VITE_API_URL` in both Vercel
+  projects, or every request is blocked. The `/api/` rewrite in `vercel.json` still forwards to the
+  same host, for a build whose `VITE_API_URL` is the app's own address.
+
+**A different domain from the API needs three settings on the API server.** The browser now sends
+cross-origin requests with credentials:
+
+- `CORS_ALLOWED_ORIGINS`: every dashboard address, comma separated, exact (scheme and host, no
+  path, no trailing slash, no `*`). A missing address shows as a CORS error in the console.
+- `CORS_ALLOW_CREDENTIALS=true` (the default).
+- The refresh cookie is `SameSite=Strict` (D-002). Browsers send it only when the dashboard and
+  the API share a registrable domain: `app.webosmotic.com` with `clinic.webosmotic.com` works, a
+  `vercel.app` address with `clinic.webosmotic.com` does not, and then sign-in is lost on every
+  page refresh. Serve the dashboards from a `webosmotic.com` address, or change D-002 first.
 
 After a change, open the deployed app and check the browser console for "Content Security
 Policy" errors: sign in, open a prescription PDF, an image report and a call recording.
