@@ -60,15 +60,11 @@ describe('the admin console security headers', () => {
     expect(directive('base-uri')).toEqual(["'self'"]);
   });
 
-  it('load images from no site but its own, because the console opens no files', () => {
-    const external = directive('img-src').filter((source) => source.startsWith('http'));
-    expect(external).toEqual([]);
-  });
-
-  it('call only the API outside the app', () => {
-    const external = directive('connect-src').filter((source) => source.startsWith('http'));
-    expect(external).toEqual(['https://clinic.webosmotic.com']);
-    expect(directive('connect-src')).not.toContain('https:');
+  it('reach no site but its own, because the console opens no files', () => {
+    for (const name of ['img-src', 'connect-src']) {
+      const external = directive(name).filter((source) => source.startsWith('http'));
+      expect(external, name).toEqual([]);
+    }
   });
 
   it('stop the browser guessing content types and sending the address to other sites', () => {
