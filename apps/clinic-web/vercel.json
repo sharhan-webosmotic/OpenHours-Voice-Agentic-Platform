@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://openhours-voice-agentic-platform.onrender.com/api/:path*"
+      "destination": "https://clinic.webosmotic.com/api/:path*"
     },
     {
       "source": "/(.*)",
