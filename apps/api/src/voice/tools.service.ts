@@ -843,6 +843,7 @@ type LineBooking = Upcoming & {
   readonly serviceId: string | null;
   readonly serviceName: string | null;
   readonly doctorName: string;
+  readonly awaitingConfirmation: boolean;
 };
 
 /**
@@ -885,6 +886,7 @@ const lineBookings = async (
       serviceId: row.serviceId,
       serviceName: row.serviceName,
       doctorName: row.doctorName,
+      awaitingConfirmation: row.awaitingConfirmation,
     };
   });
 };
@@ -920,17 +922,22 @@ const CONTEXT_UPCOMING_LIMIT = 3;
 const spokenPastDay = (day: ClinicDay, today: ClinicDay): string =>
   day.slice(0, 4) === today.slice(0, 4) ? spokenDay(day) : `${spokenDay(day)} ${day.slice(0, 4)}`;
 
-/** "Tuesday 8 December at 5:00 PM for Follow-up with Dr Rao", the service only when it has one. */
+/**
+ * "Tuesday 8 December at 5:00 PM for Follow-up with Dr Rao (awaiting the clinic's
+ * confirmation)", the service only when it has one. Whether reception has confirmed it is how
+ * the agent knows to tell a caller asking for a new appointment about the one already waiting,
+ * instead of offering times for a second (client feedback, 2026-12-11).
+ */
 const contextBooking = (row: LineBooking): string =>
-  `${row.day} at ${row.spoken}${row.serviceName === null ? '' : ` for ${row.serviceName}`} with ${row.doctorName}`;
+  `${row.day} at ${row.spoken}${row.serviceName === null ? '' : ` for ${row.serviceName}`} with ${row.doctorName} (${row.awaitingConfirmation ? 'awaiting the clinic’s confirmation' : 'confirmed'})`;
 
 /**
  * The returning caller's summary for the agent, built only from what is passed in.
  *
  * WHAT IT MAY HOLD (D-025, second and third amendments): the stored name, the count of
  * completed visits, the last one's service, day and doctor, and the caller's own upcoming
- * bookings with their doctors. The doctor is there so "book me with my previous doctor" can be
- * done (2026-12-11). Nothing else reaches this function, so no note, prescription, report,
+ * bookings with their doctors and whether each is confirmed. The doctor is there so "book me
+ * with my previous doctor" can be done (2026-12-11). Nothing else reaches this function, so no note, prescription, report,
  * charge, address, other number or other patient on the line can appear in it.
  */
 const patientContextOf = (

@@ -798,6 +798,11 @@ list does not gain the doctor, so a family's line still learns nothing new about
 it. What this discloses, accepted: the doctor a patient sees, which in a single-specialty clinic
 says little beyond what the visit already does.
 
+Each of those upcoming bookings also says whether reception has confirmed it ("(awaiting the
+clinic's confirmation)" or "(confirmed)"), so a caller asking for a new appointment while one is
+still waiting is told about that one first, instead of being offered times for a second
+(client feedback, 2026-12-11). Only the record's own bookings carry it.
+
 ## D-026 Patients per slot is enforced by the server, and the desk may book any time
 
 Decided 2026-11-30 with the clinic, for the pilot. Supersedes the database's no-overlap rule

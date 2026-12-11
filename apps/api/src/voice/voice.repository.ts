@@ -458,6 +458,8 @@ export type UpcomingBookingRow = {
   readonly serviceName: string | null;
   /** For the caller's own summary only, so "my previous doctor" can be booked again. */
   readonly doctorName: string;
+  /** Still SCHEDULED: made, but reception has not confirmed it yet. */
+  readonly awaitingConfirmation: boolean;
 };
 
 /**
@@ -489,6 +491,7 @@ export const upcomingBookings = async (
       doctorId: true,
       serviceId: true,
       startAt: true,
+      status: true,
       service: { select: { name: true } },
       doctor: { select: { fullName: true } },
     },
@@ -496,10 +499,11 @@ export const upcomingBookings = async (
     take,
   });
 
-  return rows.map(({ service, doctor, ...row }) => ({
+  return rows.map(({ service, doctor, status, ...row }) => ({
     ...row,
     serviceName: service?.name ?? null,
     doctorName: doctor.fullName,
+    awaitingConfirmation: status === 'SCHEDULED',
   }));
 };
 

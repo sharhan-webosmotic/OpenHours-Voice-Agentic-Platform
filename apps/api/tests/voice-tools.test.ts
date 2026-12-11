@@ -1856,7 +1856,7 @@ describe('what the agent is told about a returning caller (D-025, second amendme
 
     expect(envelope.data).toMatchObject({ found: true, fullName: 'Lalit Varma' });
     expect(envelope.data?.['patientContext']).toBe(
-      `Name: Lalit Varma. Past visits: 2. Last visit: Consultation on ${pastDay(last)} with Doctor VoiceTools. Upcoming: ${spokenDay(when.date)} at ${spokenTime(when.time)} for Consultation with Doctor VoiceTools.`,
+      `Name: Lalit Varma. Past visits: 2. Last visit: Consultation on ${pastDay(last)} with Doctor VoiceTools. Upcoming: ${spokenDay(when.date)} at ${spokenTime(when.time)} for Consultation with Doctor VoiceTools (awaiting the clinic’s confirmation).`,
     );
     // The doctor is the caller's own summary only, never the per-booking list said back.
     expect(envelope.data?.['upcoming']).not.toContainEqual(
@@ -1873,6 +1873,21 @@ describe('what the agent is told about a returning caller (D-025, second amendme
     // The spoken sentence is unchanged by the summary: no name, no history.
     expect(envelope.message).not.toContain('Lalit');
     expect(envelope.message).not.toContain('Past visits');
+
+    // Once reception confirms it, the summary says so.
+    await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.updateMany({
+        where: { patientId, status: 'SCHEDULED' },
+        data: { status: 'CONFIRMED' },
+      }),
+    );
+    const confirmed = await lookup({ callerNumber: line });
+    expect(String(confirmed.data?.['patientContext'])).toContain(
+      'Past visits: 2. Last visit: Consultation',
+    );
+    expect(String(confirmed.data?.['patientContext'])).toContain(
+      'for Consultation with Doctor VoiceTools (confirmed).',
+    );
   });
 
   it('says plainly when a matched caller has no visits and nothing booked', async () => {
