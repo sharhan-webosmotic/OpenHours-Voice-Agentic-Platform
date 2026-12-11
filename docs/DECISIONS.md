@@ -790,6 +790,14 @@ The lookup also logs one line with its outcome and timing and no number in any f
 not (rule 4). The same two open points stand: whether Sarvam passes `data` to the model, and no
 prompt version reads these fields yet.
 
+**Amended a third time 2026-12-11, approved by the clinic.** `data.patientContext` also names the
+doctor of the last completed visit and of each of the record's own upcoming bookings ("Last visit:
+Cardiac consultation on Friday 11 December with Dr Vinay Rao"), so a caller who asks for "my
+previous doctor" can be booked with them without being asked. The per-booking `data.upcoming`
+list does not gain the doctor, so a family's line still learns nothing new about another person on
+it. What this discloses, accepted: the doctor a patient sees, which in a single-specialty clinic
+says little beyond what the visit already does.
+
 ## D-026 Patients per slot is enforced by the server, and the desk may book any time
 
 Decided 2026-11-30 with the clinic, for the pilot. Supersedes the database's no-overlap rule
@@ -1072,6 +1080,24 @@ A yes or no that was not asked is stored as null, never as no.
 know and the records can. Prices in the prompt would go stale the day the clinic changed one,
 and letting the agent choose between tiers would let a caller choose their own price.
 
+**Amended 2026-12-11, approved by the clinic.** At booking time nothing changes: a follow-up
+booked before the earlier visit was marked done still goes in as the nearest (longest)
+follow-up, with its fee left to reception. When a visit is then marked done, each of that
+patient's later agent bookings still awaiting reception (SCHEDULED, made by the agent) that is
+on a follow-up is tiered again: the gap runs from that visit to the booking's own day, with the
+angiography answer the caller gave. The service, its end time and its price move in place, and
+each move is audited as `appointment.service_retiered` with the two service ids. A booking
+reception confirmed, or one the desk made, is never touched: a person settled it. A tier that
+needs more time than the booking holds moves only when the doctor is free for the extra time
+(no appointment and no time off before the new end), so a move can never run into the next
+appointment. Otherwise it stays for reception. Reception can also change an appointment's
+service in the reschedule dialog.
+
+Visits marked done before this rule existed are caught up once by
+`pnpm --filter @clinicai/api db:retier-pending-follow-ups`, which applies the same rule to every
+clinic's pending agent follow-ups. It is safe to run again: a booking already on its tier is
+left alone. It runs on the deploy that ships this rule, by a person, against production.
+
 ## D-036 A confirmed appointment moves only later, and at most 7 days after its confirmed date
 
 Decided 2026-12-10 with the clinic (client requirement 1).
@@ -1113,6 +1139,13 @@ so there is no "handled" state, by the clinic's choice.
 The overview's "Needs Attention" card is unchanged and still counts unanswered calls (missed,
 abandoned, failed). The two are different things under similar names, which is a known overlap
 to revisit if the clinic wants one count.
+
+**Amended 2026-12-11: one count.** The clinic asked for it. "Needs attention" now means a call
+the agent flagged OR one that ended unanswered (missed, abandoned, failed), everywhere: the
+overview's card and its trend, the card's link (`?attention=flagged`), and the Calls filter
+(`needsAttention=true`). The Calls page has one Outcome filter (All outcomes, Needs attention,
+Answered, Missed) in place of the status list and the separate flag filter. The row's badge is
+unchanged: "Needs attention" for a flagged call, how it ended for an unanswered one.
 
 **Why:** a call the agent cannot handle is one reception has to return, and the agent is the only
 party that knows it at the end of the call. A flag the clinic cannot clear avoids a permission
