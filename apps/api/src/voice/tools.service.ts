@@ -842,6 +842,7 @@ type LineBooking = Upcoming & {
   readonly doctorId: string;
   readonly serviceId: string | null;
   readonly serviceName: string | null;
+  readonly doctorName: string;
 };
 
 /**
@@ -883,6 +884,7 @@ const lineBookings = async (
       doctorId: row.doctorId,
       serviceId: row.serviceId,
       serviceName: row.serviceName,
+      doctorName: row.doctorName,
     };
   });
 };
@@ -918,17 +920,18 @@ const CONTEXT_UPCOMING_LIMIT = 3;
 const spokenPastDay = (day: ClinicDay, today: ClinicDay): string =>
   day.slice(0, 4) === today.slice(0, 4) ? spokenDay(day) : `${spokenDay(day)} ${day.slice(0, 4)}`;
 
-/** "Tuesday 8 December at 5:00 PM for Follow-up", or without the service when it has none. */
+/** "Tuesday 8 December at 5:00 PM for Follow-up with Dr Rao", the service only when it has one. */
 const contextBooking = (row: LineBooking): string =>
-  `${row.day} at ${row.spoken}${row.serviceName === null ? '' : ` for ${row.serviceName}`}`;
+  `${row.day} at ${row.spoken}${row.serviceName === null ? '' : ` for ${row.serviceName}`} with ${row.doctorName}`;
 
 /**
  * The returning caller's summary for the agent, built only from what is passed in.
  *
- * WHAT IT MAY HOLD (D-025, second amendment): the stored name, the count of completed
- * visits, the last one's service and day, and the caller's own upcoming bookings. Nothing
- * else reaches this function, so no note, prescription, report, charge, address, other
- * number or other patient on the line can appear in it.
+ * WHAT IT MAY HOLD (D-025, second and third amendments): the stored name, the count of
+ * completed visits, the last one's service, day and doctor, and the caller's own upcoming
+ * bookings with their doctors. The doctor is there so "book me with my previous doctor" can be
+ * done (2026-12-11). Nothing else reaches this function, so no note, prescription, report,
+ * charge, address, other number or other patient on the line can appear in it.
  */
 const patientContextOf = (
   fullName: string,
@@ -941,8 +944,10 @@ const patientContextOf = (
 
   if (history.lastVisit !== null) {
     const day = spokenPastDay(clinicDayOf(history.lastVisit.startAt, timeZone), today);
-    const service = history.lastVisit.serviceName;
-    parts.push(`Last visit: ${service === null ? day : `${service} on ${day}`}.`);
+    const { serviceName: service, doctorName } = history.lastVisit;
+    parts.push(
+      `Last visit: ${service === null ? day : `${service} on ${day}`} with ${doctorName}.`,
+    );
   }
 
   if (own.length === 0) {

@@ -456,6 +456,8 @@ export type UpcomingBookingRow = {
   readonly serviceId: string | null;
   readonly startAt: Date;
   readonly serviceName: string | null;
+  /** For the caller's own summary only, so "my previous doctor" can be booked again. */
+  readonly doctorName: string;
 };
 
 /**
@@ -488,27 +490,37 @@ export const upcomingBookings = async (
       serviceId: true,
       startAt: true,
       service: { select: { name: true } },
+      doctor: { select: { fullName: true } },
     },
     orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
     take,
   });
 
-  return rows.map(({ service, ...row }) => ({ ...row, serviceName: service?.name ?? null }));
+  return rows.map(({ service, doctor, ...row }) => ({
+    ...row,
+    serviceName: service?.name ?? null,
+    doctorName: doctor.fullName,
+  }));
 };
 
 export type VisitHistoryRow = {
   readonly completedVisits: number;
-  readonly lastVisit: { readonly startAt: Date; readonly serviceName: string | null } | null;
+  readonly lastVisit: {
+    readonly startAt: Date;
+    readonly serviceName: string | null;
+    readonly doctorName: string;
+  } | null;
 };
 
 /**
  * How many visits one patient has completed and the latest of them, for the agent's summary
  * of a returning caller (D-025 amended 2026-12-07, second amendment).
  *
- * THE SELECT IS THE PRIVACY CONTROL. It reads a count, one date and one service name, and
- * nothing else: no notes, prescription, report, charge or other contact, so the summary
- * cannot carry them even by mistake. COMPLETED is the only status that means the visit
- * happened (D-024). One call, on the `(organisation_id, patient_id, start_at)` index.
+ * THE SELECT IS THE PRIVACY CONTROL. It reads a count, one date, one service name and the
+ * doctor who saw them (D-025, third amendment), and nothing else: no notes, prescription,
+ * report, charge or other contact, so the summary cannot carry them even by mistake.
+ * COMPLETED is the only status that means the visit happened (D-024). One call, on the
+ * `(organisation_id, patient_id, start_at)` index.
  */
 export const visitHistory = async (
   db: TenantDb,
@@ -521,7 +533,11 @@ export const visitHistory = async (
       _count: { select: { appointments: { where: { status: 'COMPLETED' } } } },
       appointments: {
         where: { status: 'COMPLETED' },
-        select: { startAt: true, service: { select: { name: true } } },
+        select: {
+          startAt: true,
+          service: { select: { name: true } },
+          doctor: { select: { fullName: true } },
+        },
         orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
         take: 1,
       },
@@ -534,7 +550,11 @@ export const visitHistory = async (
     lastVisit:
       last === undefined
         ? null
-        : { startAt: last.startAt, serviceName: last.service?.name ?? null },
+        : {
+            startAt: last.startAt,
+            serviceName: last.service?.name ?? null,
+            doctorName: last.doctor.fullName,
+          },
   };
 };
 

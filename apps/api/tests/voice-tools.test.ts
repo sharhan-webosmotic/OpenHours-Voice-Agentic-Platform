@@ -1838,6 +1838,8 @@ describe('what the agent is told about a returning caller (D-025, second amendme
     'diagnos',
   ];
 
+  // With the doctor on each (D-025, third amendment), so "book me with my previous doctor" can
+  // be done without asking (client feedback, 2026-12-11).
   it('sums up one matched caller: name, visits, the last one, and what is booked', async () => {
     const line = '+919812300890';
     const patientId = await patientOn(line, 'Lalit Varma');
@@ -1854,7 +1856,11 @@ describe('what the agent is told about a returning caller (D-025, second amendme
 
     expect(envelope.data).toMatchObject({ found: true, fullName: 'Lalit Varma' });
     expect(envelope.data?.['patientContext']).toBe(
-      `Name: Lalit Varma. Past visits: 2. Last visit: Consultation on ${pastDay(last)}. Upcoming: ${spokenDay(when.date)} at ${spokenTime(when.time)} for Consultation.`,
+      `Name: Lalit Varma. Past visits: 2. Last visit: Consultation on ${pastDay(last)} with Doctor VoiceTools. Upcoming: ${spokenDay(when.date)} at ${spokenTime(when.time)} for Consultation with Doctor VoiceTools.`,
+    );
+    // The doctor is the caller's own summary only, never the per-booking list said back.
+    expect(envelope.data?.['upcoming']).not.toContainEqual(
+      expect.objectContaining({ doctorName: expect.anything() as unknown }),
     );
     expect(envelope.data?.['upcoming']).toEqual([
       expect.objectContaining({ date: when.date, service: 'Consultation' }),
