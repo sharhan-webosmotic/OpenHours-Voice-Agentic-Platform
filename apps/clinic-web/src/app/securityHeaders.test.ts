@@ -18,6 +18,8 @@ type HeaderRule = {
 type VercelConfig = { readonly headers?: readonly HeaderRule[] };
 
 const STORAGE_HOST = 'https://s3.eu-central-003.backblazeb2.com';
+/** The API, called straight from the browser since it moved off the Vercel rewrite. */
+const API_HOST = 'https://clinic.webosmotic.com';
 
 const config = JSON.parse(vercelJson) as VercelConfig;
 
@@ -63,10 +65,15 @@ describe('the dashboard security headers', () => {
   });
 
   it('load patient files from the storage host and nowhere else outside the app', () => {
-    for (const name of ['img-src', 'media-src', 'connect-src']) {
+    for (const name of ['img-src', 'media-src']) {
       const external = directive(name).filter((source) => source.startsWith('http'));
       expect(external, name).toEqual([STORAGE_HOST]);
     }
+  });
+
+  it('call only the API and the storage host outside the app', () => {
+    const external = directive('connect-src').filter((source) => source.startsWith('http'));
+    expect(external).toEqual([API_HOST, STORAGE_HOST]);
     expect(directive('connect-src')).not.toContain('https:');
   });
 
