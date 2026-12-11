@@ -18,14 +18,8 @@ type HeaderRule = {
 type VercelConfig = { readonly headers?: readonly HeaderRule[] };
 
 const STORAGE_HOST = 'https://s3.eu-central-003.backblazeb2.com';
-/**
- * The API hosts the browser calls directly, since the move off the Vercel rewrite: the live
- * API on Render, and the clinic.webosmotic.com server it is moving to.
- */
-const API_HOSTS = [
-  'https://clinic.webosmotic.com',
-  'https://openhours-voice-agentic-platform.onrender.com',
-];
+/** The API, called straight from the browser since it moved off the Vercel rewrite. */
+const API_HOST = 'https://clinic.webosmotic.com';
 
 const config = JSON.parse(vercelJson) as VercelConfig;
 
@@ -79,7 +73,7 @@ describe('the dashboard security headers', () => {
 
   it('call only the API and the storage host outside the app', () => {
     const external = directive('connect-src').filter((source) => source.startsWith('http'));
-    expect(external).toEqual([...API_HOSTS, STORAGE_HOST]);
+    expect(external).toEqual([API_HOST, STORAGE_HOST]);
     expect(directive('connect-src')).not.toContain('https:');
   });
 
