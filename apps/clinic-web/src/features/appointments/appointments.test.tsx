@@ -1729,6 +1729,82 @@ describe('rescheduling', () => {
     expect(moved).toHaveBeenCalledWith(APPOINTMENT_ID);
   });
 
+  // Reception corrects a phone booking's consultation when they call to confirm (2026-12-11).
+  describe('the service', () => {
+    const FOLLOW_UP_ID = '0199ff00-0000-7000-8000-00000000f447';
+    const followUp = {
+      ...clinic.services[0],
+      id: FOLLOW_UP_ID,
+      name: 'Follow up (<1.5 years)',
+      durationMinutes: 15,
+    } as (typeof clinic.services)[number];
+
+    const openWithTwoServices = () => {
+      const stub = signedIn({
+        ...baseRoutes,
+        [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+          body: { ...clinic, services: [...clinic.services, followUp] },
+        },
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/reschedule`]: {
+          status: 201,
+          body: { appointmentId: APPOINTMENT_ID, replayed: false },
+        },
+      });
+      renderWith(
+        <RescheduleForm
+          appointment={appointment}
+          timeZone="Asia/Kolkata"
+          onClose={() => undefined}
+        />,
+        stub,
+      );
+      return stub;
+    };
+
+    it('changes with the time, and the free times are the new service’s', async () => {
+      const stub = openWithTwoServices();
+
+      // Starts on the booked service, so a plain move changes nothing else.
+      const select = await screen.findByRole('combobox', { name: 'Service' });
+      expect(select).toHaveTextContent('Consultation');
+      // The doctor's bookable services only: never a retired or a visit-only one.
+      await userEvent.click(select);
+      expect(screen.queryByRole('option', { name: 'Retired Service' })).toBeNull();
+      expect(screen.queryByRole('option', { name: 'Medicine' })).toBeNull();
+      await userEvent.click(screen.getByRole('option', { name: 'Follow up (<1.5 years)' }));
+
+      await waitFor(() => {
+        expect(
+          stub.calls.requests.some(
+            (request) =>
+              request.path.includes('/availability') &&
+              request.path.includes(`serviceId=${FOLLOW_UP_ID}`),
+          ),
+        ).toBe(true);
+      });
+      await userEvent.click(await screen.findByRole('button', { name: '9:30 am' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Move appointment' }));
+
+      await waitFor(() => {
+        const sent = stub.calls.requests.find((request) => request.path.endsWith('/reschedule'));
+        expect(sent?.body).toMatchObject({ serviceId: FOLLOW_UP_ID });
+      });
+    });
+
+    it('is not sent when only the time moves', async () => {
+      const stub = openWithTwoServices();
+
+      await userEvent.click(await screen.findByRole('button', { name: '9:30 am' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Move appointment' }));
+
+      await waitFor(() => {
+        const sent = stub.calls.requests.find((request) => request.path.endsWith('/reschedule'));
+        expect(sent?.body).toBeDefined();
+        expect(sent?.body).not.toHaveProperty('serviceId');
+      });
+    });
+  });
+
   it('shows the server’s reason in an error toast and stays open when it is refused', async () => {
     const moved = await moveTo930({
       status: 409,

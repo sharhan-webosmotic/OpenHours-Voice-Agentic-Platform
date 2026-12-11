@@ -10,7 +10,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Overlay } from '../../components/ui/Overlay';
 import { Loading } from '../../components/ui/Loading';
-import { TextAreaField } from '../../components/ui/Input';
+import { SelectField, TextAreaField } from '../../components/ui/Input';
 import { DateInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { errorMessage } from '../../lib/problem';
@@ -22,6 +22,8 @@ import {
   formatLongDay,
   formatTime,
 } from '../../lib/clinicTime';
+import { useClinic } from '../clinic/api';
+import { bookableServicesFor } from '../clinic/bookableServices';
 import { useAvailabilityQuery, useRescheduleMutation } from './api';
 
 /**
@@ -29,9 +31,13 @@ import { useAvailabilityQuery, useRescheduleMutation } from './api';
  *
  * The prototype reaches this through "Edit or reschedule" in the detail drawer, which
  * reopens the booking wizard with the appointment's values. This is that wizard reduced to
- * the one step that can actually change: the patient, the service and the doctor are the
- * same appointment, so offering them again would invite a receptionist to change three
- * things while meaning to change one.
+ * the time and the service. The patient and the doctor are the same appointment.
+ *
+ * THE SERVICE CAN CHANGE (client feedback, 2026-12-11). A phone booking can be on the wrong
+ * consultation, for instance a follow-up booked before the earlier visit was marked done, and
+ * reception fixes it when they call to confirm. It starts on the booked service, so a
+ * receptionist who only means to move the time changes nothing else. The choice is the doctor's
+ * own bookable services, the same list booking offers, and the times follow the chosen one.
  *
  * THE OLD TIME IS STILL OFFERED, and that is not a bug. The server excludes the appointment
  * being moved from its own availability check, so 09:00 to 09:15 is a legitimate reschedule;
@@ -58,6 +64,19 @@ export const RescheduleForm = ({
   readonly onMoved?: ((appointmentId: string) => void) | undefined;
 }) => {
   const [reschedule, moving] = useRescheduleMutation();
+  const { data: clinic } = useClinic();
+
+  const bookedServiceId = appointment.service?.id ?? '';
+  const [serviceId, setServiceId] = useState(bookedServiceId);
+  const doctor = clinic?.doctors.find((candidate) => candidate.id === appointment.doctor.id);
+  const offered = bookableServicesFor(clinic?.services ?? [], doctor);
+  // The booked service stays choosable even if it is no longer offered, so nothing changes by itself.
+  const serviceOptions = [
+    ...(appointment.service === null || offered.some(({ id }) => id === bookedServiceId)
+      ? []
+      : [{ value: appointment.service.id, label: appointment.service.name }]),
+    ...offered.map((service) => ({ value: service.id, label: service.name })),
+  ];
 
   const [date, setDate] = useState(() => clinicDay(appointment.startAt, timeZone));
   const moveWindow =
@@ -76,17 +95,13 @@ export const RescheduleForm = ({
   const toast = useToast();
 
   useEffect(() => {
-    // A new day means the chosen time no longer exists.
+    // A new day, or a service of another length, means the chosen time may no longer exist.
     setStartAt('');
-  }, [date]);
+  }, [date, serviceId]);
 
   const availability = useAvailabilityQuery(
-    {
-      doctorId: appointment.doctor.id,
-      serviceId: appointment.service?.id ?? '',
-      date,
-    },
-    { skip: appointment.service === null || date === '' || outsideWindow },
+    { doctorId: appointment.doctor.id, serviceId, date },
+    { skip: serviceId === '' || date === '' || outsideWindow },
   );
 
   /** The day's free times, without any earlier than a confirmed appointment may move to. */
@@ -114,7 +129,12 @@ export const RescheduleForm = ({
     try {
       const result = await reschedule({
         appointmentId: appointment.id,
-        input: { startAt, reason: reason.trim() === '' ? null : reason.trim() },
+        input: {
+          startAt,
+          reason: reason.trim() === '' ? null : reason.trim(),
+          // Sent only when changed, so a plain move keeps the service exactly as booked.
+          ...(serviceId === bookedServiceId ? {} : { serviceId }),
+        },
       }).unwrap();
 
       toast.success('Appointment rescheduled');
@@ -164,9 +184,21 @@ export const RescheduleForm = ({
           </p>
         </div>
 
-        {appointment.service === null ? (
+        {serviceOptions.length > 0 && (
+          <SelectField
+            label="Service"
+            value={serviceId}
+            placeholder={serviceId === '' ? 'Choose a service' : undefined}
+            onChange={setServiceId}
+            options={serviceOptions}
+          />
+        )}
+
+        {serviceId === '' ? (
           <Alert kind="warning">
-            This appointment has no service recorded, so no times can be offered for it.
+            {serviceOptions.length === 0
+              ? 'This appointment has no service recorded, so no times can be offered for it.'
+              : 'Choose a service to see the free times.'}
           </Alert>
         ) : (
           <>
