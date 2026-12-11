@@ -556,6 +556,19 @@ const spokenFees = (services: readonly SpokenService[]): string =>
 /** How the consultations are offered in the list of services. */
 const CONSULTATION_OFFERED = 'Consultation, for a first visit or a follow-up';
 
+/**
+ * ", with Dr A or Dr B" after a service, so a caller who asks which doctors there are hears it
+ * (client feedback, 2026-12-11). Nothing is added for a clinic with one doctor, where there is no
+ * choice to make, and the rule for who offers what is the one booking uses (`offers`).
+ */
+const offeredBy = (doctors: readonly DoctorRow[], choice: ServiceChoice): string => {
+  if (doctors.length <= 1) {
+    return '';
+  }
+  const able = doctors.filter((doctor) => offers(doctor, choice)).map((d) => d.fullName);
+  return able.length === 0 ? ', with no doctor at the moment' : `, with ${listed(able)}`;
+};
+
 /** Said with the fees instead of a consultation price, which depends on the caller. */
 const CONSULTATION_FEE_DEPENDS =
   'The consultation fee depends on whether this is a first visit or a follow-up, and I can check it for you.';
@@ -657,8 +670,18 @@ export const clinicInfo = async (
     const consultations = clinic.services.filter(isConsultation);
     const others = clinic.services.filter((service) => !isConsultation(service));
     const offered = [
-      ...(consultations.length === 0 ? [] : [CONSULTATION_OFFERED]),
-      ...(others.length === 0 ? [] : [spokenServices(others)]),
+      ...(consultations.length === 0
+        ? []
+        : [
+            `${CONSULTATION_OFFERED}${offeredBy(clinic.doctors, {
+              kind: 'consultation',
+              services: consultations,
+            })}`,
+          ]),
+      ...others.map(
+        (service) =>
+          `${spokenServices([service])}${offeredBy(clinic.doctors, { kind: 'service', service })}`,
+      ),
     ].join('; ');
 
     const servicesMessage =

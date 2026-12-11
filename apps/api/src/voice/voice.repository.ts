@@ -92,6 +92,28 @@ const SERVICE_FIELDS = {
   advanceMinor: true,
 } as const;
 
+/** The clinic's active doctors, each with the services they are linked to. Bounded. */
+const activeDoctors = (db: TenantDb, organisationId: string) =>
+  db.doctor.findMany({
+    where: { organisationId, active: true, deletedAt: null },
+    select: {
+      id: true,
+      fullName: true,
+      services: { where: { organisationId }, select: { serviceId: true } },
+    },
+    orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+    take: 50,
+  });
+
+/** A doctor linked to no service offers them all, so their list is `null`, never empty. */
+const withServiceIds = (
+  doctors: Awaited<ReturnType<typeof activeDoctors>>,
+): ResolvableTargets['doctors'] =>
+  doctors.map(({ services: links, ...doctor }) => ({
+    ...doctor,
+    serviceIds: links.length === 0 ? null : links.map(({ serviceId }) => serviceId),
+  }));
+
 /**
  * The clinic's active doctors and services, for resolving what a patient said into an id.
  *
@@ -104,16 +126,7 @@ export const resolvableTargets = async (
   organisationId: string,
 ): Promise<ResolvableTargets> => {
   const [doctors, services] = await db.$transaction([
-    db.doctor.findMany({
-      where: { organisationId, active: true, deletedAt: null },
-      select: {
-        id: true,
-        fullName: true,
-        services: { where: { organisationId }, select: { serviceId: true } },
-      },
-      orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
-      take: 50,
-    }),
+    activeDoctors(db, organisationId),
     db.service.findMany({
       // Bookable only (D-031): the agent never offers or quotes a charge the desk adds.
       where: { organisationId, active: true, bookable: true, deletedAt: null },
@@ -123,13 +136,7 @@ export const resolvableTargets = async (
     }),
   ]);
 
-  return {
-    doctors: doctors.map(({ services: links, ...doctor }) => ({
-      ...doctor,
-      serviceIds: links.length === 0 ? null : links.map(({ serviceId }) => serviceId),
-    })),
-    services,
-  };
+  return { doctors: withServiceIds(doctors), services };
 };
 
 export type ClinicInformation = {
@@ -151,12 +158,14 @@ export type ClinicInformation = {
   }[];
   readonly faqs: readonly { readonly question: string; readonly answer: string }[];
   readonly services: ResolvableTargets['services'];
+  /** Read so the services can be said with who offers each, when there is a choice. */
+  readonly doctors: ResolvableTargets['doctors'];
 };
 
 /**
  * Everything the agent may say about the clinic itself.
  *
- * FIVE READS IN ONE ROUND TRIP, for the same reason `slotInputs` batches six: this answers
+ * SIX READS IN ONE ROUND TRIP, for the same reason `slotInputs` batches six: this answers
  * "what are your timings" while a patient waits.
  *
  * `opening_hours_collected_at` is read as well as the rows, because D-013 turns on the
@@ -167,7 +176,7 @@ export const clinicInformation = async (
   db: TenantDb,
   organisationId: string,
 ): Promise<ClinicInformation | null> => {
-  const [organisation, profile, hours, faqs, services] = await db.$transaction([
+  const [organisation, profile, hours, faqs, services, doctors] = await db.$transaction([
     db.organisation.findUnique({
       where: { id: organisationId },
       select: { name: true, timezone: true, openingHoursCollectedAt: true },
@@ -203,6 +212,7 @@ export const clinicInformation = async (
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 50,
     }),
+    activeDoctors(db, organisationId),
   ]);
 
   if (organisation === null) {
@@ -217,6 +227,7 @@ export const clinicInformation = async (
     hours,
     faqs,
     services,
+    doctors: withServiceIds(doctors),
   };
 };
 

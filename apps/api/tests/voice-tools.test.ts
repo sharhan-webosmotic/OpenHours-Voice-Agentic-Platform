@@ -1250,6 +1250,8 @@ describe('a clinic that lists several services', () => {
     expect(envelope.message).toContain('Follow-up review, 15 minutes');
     expect(envelope.message).toContain('Consultation, 30 minutes');
     expect(envelope.message).not.toMatch(/₹|fee/i);
+    // One doctor is no choice, so no doctor is named.
+    expect(envelope.message).not.toContain(', with ');
   });
 
   // Sarvam hands the model only `message` (2026-11-24): fees in `data`, in paise, never
@@ -1365,6 +1367,20 @@ describe('which doctor, when the clinic has several (client feedback, 2026-12-11
       doctorsSecret = await mintToolSecret(tx, organisationId);
     });
   }, 60_000);
+
+  // "Which doctors do you have?" had no answer on a real call (2026-12-11): the services did not
+  // say who offers them, so the agent could not name a doctor until a booking asked.
+  it('names who offers each service when the caller asks what the clinic offers', async () => {
+    const envelope = envelopeOf(
+      await tool('clinic-info', doctorsSecret).send({ topic: 'services' }),
+    );
+
+    expect(envelope.ok).toBe(true);
+    expect(envelope.message).toContain('ECG, 15 minutes, with Dr Asha Rao;');
+    expect(envelope.message).toContain('Echo, 15 minutes, with Dr Asha Rao or Dr Vikram Shah;');
+    expect(envelope.message).toContain('Holter, 15 minutes, with no doctor at the moment');
+    expect(envelope.message).not.toMatch(/₹|fee/i);
+  });
 
   it('books the one doctor who offers the service, without asking', async () => {
     const envelope = envelopeOf(
