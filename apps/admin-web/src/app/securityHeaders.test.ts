@@ -67,7 +67,11 @@ describe('the admin console security headers', () => {
 
   it('call only the API outside the app', () => {
     const external = directive('connect-src').filter((source) => source.startsWith('http'));
-    expect(external).toEqual(['https://clinic.webosmotic.com']);
+    // The live API on Render, and the clinic.webosmotic.com server it is moving to.
+    expect(external).toEqual([
+      'https://clinic.webosmotic.com',
+      'https://openhours-voice-agentic-platform.onrender.com',
+    ]);
     expect(directive('connect-src')).not.toContain('https:');
   });
 
