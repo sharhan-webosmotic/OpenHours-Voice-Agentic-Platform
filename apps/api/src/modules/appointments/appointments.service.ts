@@ -740,9 +740,10 @@ const MOVE_DAY = new Intl.DateTimeFormat('en-GB', {
 });
 
 /**
- * A CONFIRMED appointment moves only to a later time, up to the seventh day after the day it was
- * confirmed for (client requirements, 2026-12-10, D-036). The desk and the agent alike: the
- * clinic holds the confirmed slot for the patient, and the window is how long it holds it.
+ * A CONFIRMED appointment moves to any day from today up to the seventh day after the day it
+ * was confirmed for (client requirements, 2026-12-10, widened 2026-12-11, D-036). The desk and
+ * the agent alike: the clinic holds the confirmed slot for the patient, and the window is how
+ * long it holds it.
  *
  * A booking still awaiting confirmation has no window, so the agent's own bookings move freely
  * until reception confirms them. The refusal names the last day, so the desk sees it and the
@@ -753,20 +754,21 @@ const refuseOutsideConfirmedWindow = async (
   organisationId: string,
   existing: repository.AppointmentRow,
   startAt: Date,
+  now: Date,
 ): Promise<void> => {
   if (existing.status !== 'CONFIRMED') {
     return;
   }
 
   const timeZone = await repository.organisationTimeZone(db, organisationId);
-  const window = confirmedMoveWindow(existing.confirmedStartAt ?? existing.startAt, timeZone);
+  const window = confirmedMoveWindow(existing.confirmedStartAt ?? existing.startAt, timeZone, now);
 
   if (!withinConfirmedMoveWindow(window, startAt, timeZone)) {
     const lastDay = MOVE_DAY.format(new Date(`${window.lastDay}T00:00:00.000Z`));
     throw new OutsideConfirmedWindowError(
       `appointment ${existing.id} moved outside its confirmed window`,
-      `A confirmed appointment can only be moved to a later time, up to ${lastDay}.`,
-      [{ field: 'body.startAt', message: `choose a later time, up to ${lastDay}` }],
+      `A confirmed appointment can be moved to any day from today up to ${lastDay}.`,
+      [{ field: 'body.startAt', message: `choose a day from today up to ${lastDay}` }],
       lastDay,
     );
   }
@@ -812,7 +814,7 @@ const rescheduleWithin = async (
 
   const startAt = new Date(input.startAt);
 
-  await refuseOutsideConfirmedWindow(db, organisationId, existing, startAt);
+  await refuseOutsideConfirmedWindow(db, organisationId, existing, startAt, now);
 
   const offerable = await placeAppointment(db, organisationId, {
     // The voice agent names itself; every other mover is the desk (D-026).

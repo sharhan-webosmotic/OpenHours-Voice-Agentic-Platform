@@ -1127,6 +1127,15 @@ move to, and an offer to move it to a day up to then. It says nothing about refu
 **Why:** the clinic holds a confirmed slot for the patient and wants a move to stay close to it.
 A booking reception has not confirmed yet is still being arranged, so it is left free.
 
+**Amended 2026-12-11, at the clinic's request.** A confirmed appointment may also be brought
+forward: it moves to any day from today up to the seventh day after its confirmed date. Booked
+on 10 December for the 25th and moved on the 12th, it may go to any free time from the 12th to
+1 January. The seven-day ceiling is unchanged and still counts from the first confirmation.
+Today is the floor because the desk may place an appointment at any minute (D-026), and a
+confirmed booking is not to be moved into an earlier day. The refusals now say "any day from
+today up to" the last day (the agent: "to any day up to"), and the reschedule form offers
+earlier days and times.
+
 ## D-037 The agent flags a call it could not handle, and the flag is a badge, not a task
 
 Decided 2026-12-10 with the clinic (client requirement 7). WhatsApp hand-off is out for now.

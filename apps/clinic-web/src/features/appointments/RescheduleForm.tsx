@@ -44,8 +44,8 @@ import { useAvailabilityQuery, useRescheduleMutation } from './api';
  * without the exclusion the appointment would block its own new time and the clinic would be
  * told the slot was taken by itself.
  *
- * A CONFIRMED APPOINTMENT MOVES WITHIN A WINDOW (D-036): to a later time, up to the seventh day
- * after the day it was confirmed for. The days outside it offer no times and say why, and the
+ * A CONFIRMED APPOINTMENT MOVES WITHIN A WINDOW (D-036): any day from today up to the seventh
+ * day after the day it was confirmed for, earlier than the confirmed day included. The days outside it offer no times and say why, and the
  * API refuses them whatever this form shows.
  *
  * A RESCHEDULE MAKES A NEW APPOINTMENT and cancels this one, which the API does in one
@@ -81,14 +81,14 @@ export const RescheduleForm = ({
   const [date, setDate] = useState(() => clinicDay(appointment.startAt, timeZone));
   const moveWindow =
     appointment.status === 'CONFIRMED'
-      ? confirmedMoveWindow(new Date(appointment.confirmedStartAt ?? appointment.startAt), timeZone)
+      ? confirmedMoveWindow(
+          new Date(appointment.confirmedStartAt ?? appointment.startAt),
+          timeZone,
+          new Date(),
+        )
       : undefined;
-  const windowStartDay =
-    moveWindow === undefined ? undefined : clinicDay(moveWindow.from.toISOString(), timeZone);
   const outsideWindow =
-    moveWindow !== undefined &&
-    windowStartDay !== undefined &&
-    (date < windowStartDay || date > moveWindow.lastDay);
+    moveWindow !== undefined && (date < moveWindow.firstDay || date > moveWindow.lastDay);
   const [startAt, setStartAt] = useState('');
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -104,7 +104,7 @@ export const RescheduleForm = ({
     { skip: serviceId === '' || date === '' || outsideWindow },
   );
 
-  /** The day's free times, without any earlier than a confirmed appointment may move to. */
+  /** The day's free times, without any outside the days a confirmed appointment may move to. */
   const slots = (availability.data?.slots ?? []).filter(
     (slot) =>
       moveWindow === undefined ||
@@ -206,18 +206,14 @@ export const RescheduleForm = ({
               label="New date"
               value={date}
               today={clinicToday(timeZone)}
-              min={
-                windowStartDay !== undefined && windowStartDay > clinicToday(timeZone)
-                  ? windowStartDay
-                  : clinicToday(timeZone)
-              }
+              min={clinicToday(timeZone)}
               clearable={false}
               onChange={setDate}
             />
 
             {moveWindow !== undefined && (
               <p className="m-0 text-muted text-sm">
-                This appointment is confirmed, so it can move to a later time, up to{' '}
+                This appointment is confirmed, so it can move to any day up to{' '}
                 <strong className="font-semibold text-default">
                   {formatLongDay(moveWindow.lastDay)}
                 </strong>
@@ -235,7 +231,7 @@ export const RescheduleForm = ({
               {outsideWindow && moveWindow !== undefined && (
                 <Alert kind="warning">
                   Choose a day up to {formatLongDay(moveWindow.lastDay)}. A confirmed appointment
-                  cannot move earlier or further out.
+                  cannot move further out.
                 </Alert>
               )}
 

@@ -150,8 +150,9 @@ describe('rescheduleAppointmentSchema', () => {
 
 describe('the window a confirmed appointment may move within (client requirements, 2026-12-10)', () => {
   const ZONE = 'Asia/Kolkata';
-  // Confirmed for 22 December at 10:00 in the clinic, which is 04:30 UTC.
-  const window = confirmedMoveWindow(new Date('2026-12-22T04:30:00.000Z'), ZONE);
+  // Confirmed for 22 December at 10:00 in the clinic (04:30 UTC), moved on 12 December.
+  const NOW = new Date('2026-12-12T06:00:00.000Z');
+  const window = confirmedMoveWindow(new Date('2026-12-22T04:30:00.000Z'), ZONE, NOW);
   const at = (instant: string) => withinConfirmedMoveWindow(window, new Date(instant), ZONE);
 
   it('runs to the seventh day after the confirmed day, and not one day more', () => {
@@ -163,16 +164,19 @@ describe('the window a confirmed appointment may move within (client requirement
     expect(at('2026-12-30T04:30:00.000Z')).toBe(false);
   });
 
-  it('refuses any earlier time, on the same day too, and allows the same or a later one', () => {
-    expect(at('2026-12-21T04:30:00.000Z')).toBe(false);
-    expect(at('2026-12-22T04:00:00.000Z')).toBe(false);
-    expect(at('2026-12-22T04:30:00.000Z')).toBe(true);
-    expect(at('2026-12-22T08:00:00.000Z')).toBe(true);
+  it('may come earlier than the confirmed day, down to today and not before (2026-12-11)', () => {
+    expect(window.firstDay).toBe('2026-12-12');
+    expect(at('2026-12-22T04:00:00.000Z')).toBe(true);
+    expect(at('2026-12-21T04:30:00.000Z')).toBe(true);
+    expect(at('2026-12-12T03:30:00.000Z')).toBe(true);
+    // 11 December at 11:00 PM in the clinic is still the day before today there.
+    expect(at('2026-12-11T17:30:00.000Z')).toBe(false);
+    expect(at('2026-12-10T04:30:00.000Z')).toBe(false);
   });
 
   it('counts days on the clinic’s calendar, not in UTC', () => {
     // 22 December at 2:00 AM in the clinic is still 21 December in UTC.
-    const early = confirmedMoveWindow(new Date('2026-12-21T20:30:00.000Z'), ZONE);
+    const early = confirmedMoveWindow(new Date('2026-12-21T20:30:00.000Z'), ZONE, NOW);
     expect(early.lastDay).toBe('2026-12-29');
     expect(CONFIRMED_MOVE_DAYS).toBe(7);
   });

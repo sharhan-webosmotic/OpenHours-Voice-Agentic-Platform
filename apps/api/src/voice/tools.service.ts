@@ -1919,7 +1919,7 @@ export const reschedule = async (
      */
     if (error instanceof OutsideConfirmedWindowError) {
       return refusal(
-        `As per the clinic policy, I can move this appointment only to a later time, up to ${error.lastDay}. I will not be able to move it after that date. If you like, I can move it to another day up to ${error.lastDay}.`,
+        `As per the clinic policy, I can move this appointment to any day up to ${error.lastDay}. I will not be able to move it after that date. If you like, I can move it to another day up to ${error.lastDay}.`,
       );
     }
     if (error instanceof SlotUnavailableError && located.serviceId !== null) {

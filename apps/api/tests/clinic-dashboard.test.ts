@@ -526,16 +526,24 @@ describe('rescheduling', () => {
       return (created.body as Booking).appointmentId;
     };
 
-    it('refuses an earlier time, on the same day too, and names the last day', async () => {
+    // Widened 2026-12-11: a confirmed visit may be brought forward, down to today.
+    it('allows an earlier time, refuses a day before today, and names the last day', async () => {
       const token = await tokenFor(ownerEmail);
       const startAt = bookableStart(4);
       const id = await bookQuiet(token, startAt);
 
-      const response = await move(token, id, later(startAt, -30 * 60_000));
+      const earlier = await move(token, id, later(startAt, -2 * DAY_MS));
+      expect(earlier.status).toBe(201);
+
+      const response = await move(
+        token,
+        jsonBody<Booking>(earlier).appointmentId,
+        new Date(Date.now() - DAY_MS).toISOString(),
+      );
 
       expect(response.status).toBe(400);
       expect(problemBody(response).detail).toMatch(
-        /^A confirmed appointment can only be moved to a later time, up to \w+ \d+ \w+\.$/,
+        /^A confirmed appointment can be moved to any day from today up to \w+ \d+ \w+\.$/,
       );
     }, 120_000);
 
@@ -596,8 +604,8 @@ describe('rescheduling', () => {
         .send({ status: 'CONFIRMED' });
       expect(confirmed.status).toBeLessThan(300);
 
-      // Confirmed now, for the time it was moved to: nothing earlier than that.
-      expect((await move(token, movedId, later(earlier, -30 * 60_000))).status).toBe(400);
+      // Confirmed now, for the time it was moved to: the window counts from that time.
+      expect((await move(token, movedId, later(earlier, 8 * DAY_MS))).status).toBe(400);
     }, 120_000);
   });
 

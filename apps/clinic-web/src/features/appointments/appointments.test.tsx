@@ -1854,12 +1854,18 @@ describe('moving a confirmed appointment (client requirements, 2026-12-10)', () 
     return stub;
   };
 
-  it('says how far it can move, and offers no time earlier than the confirmed one', async () => {
+  // Widened 2026-12-11: a confirmed visit may be brought forward, down to today.
+  it('says how far it can move, and offers earlier times and days too', async () => {
     open(confirmed);
 
     expect(await screen.findByRole('button', { name: '9:30 am' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '9:00 am' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '9:00 am' })).toBeInTheDocument();
     expect(screen.getByText('23 November 2026')).toBeInTheDocument();
+
+    await pickDate(screen.getByLabelText('New date'), '2026-11-12');
+
+    expect(await screen.findByRole('button', { name: '9:00 am' })).toBeInTheDocument();
+    expect(screen.queryByText(/Choose a day up to/)).not.toBeInTheDocument();
   });
 
   it('offers no times on a day past the window, and says which day is the last', async () => {
@@ -1881,6 +1887,6 @@ describe('moving a confirmed appointment (client requirements, 2026-12-10)', () 
     open({ ...appointment, startAt: '2026-11-16T04:00:00.000Z' });
 
     expect(await screen.findByRole('button', { name: '9:00 am' })).toBeInTheDocument();
-    expect(screen.queryByText(/can move to a later time/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/can move to any day/)).not.toBeInTheDocument();
   });
 });

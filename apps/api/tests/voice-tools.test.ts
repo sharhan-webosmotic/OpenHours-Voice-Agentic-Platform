@@ -789,7 +789,7 @@ describe('moving and cancelling', () => {
 
     expect(envelope).toMatchObject({ ok: false, data: null });
     expect(envelope.message).toBe(
-      `The appointment has not been moved yet. As per the clinic policy, I can move this appointment only to a later time, up to ${lastDay}. I will not be able to move it after that date. If you like, I can move it to another day up to ${lastDay}.`,
+      `The appointment has not been moved yet. As per the clinic policy, I can move this appointment to any day up to ${lastDay}. I will not be able to move it after that date. If you like, I can move it to another day up to ${lastDay}.`,
     );
     expect(envelope.message).not.toMatch(/refund/i);
   });

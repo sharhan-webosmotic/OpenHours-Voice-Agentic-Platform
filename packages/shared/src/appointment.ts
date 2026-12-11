@@ -83,17 +83,22 @@ export const holdsSlot = (status: AppointmentStatus): boolean =>
 export const CONFIRMED_MOVE_DAYS = 7;
 
 /**
- * Where a CONFIRMED appointment may be moved (client requirements, 2026-12-10): no earlier than
- * the time it was confirmed for, and no later than the seventh day after that day, on the
- * clinic's calendar. Confirmed on 22 December, it may move to 29 December but not 30, and not
- * to an earlier time even on the 22nd.
+ * Where a CONFIRMED appointment may be moved (client requirements, 2026-12-10, widened
+ * 2026-12-11): any day from today up to the seventh day after the day it was confirmed for, on
+ * the clinic's calendar. Booked on 10 December for the 25th and moved on the 12th, it may go to
+ * any day from the 12th to 1 January, earlier than the 25th included.
  *
- * COUNTED FROM THE CONFIRMED DATE, NOT THE LATEST MOVE, so moving a booking twice cannot walk it
- * further out than once. A booking still awaiting confirmation (the agent's) has no window.
+ * TODAY IS THE FLOOR, not the confirmed time: a patient may bring a confirmed visit forward. The
+ * floor is still needed because the desk may place an appointment at any minute (D-026), and a
+ * confirmed booking is not to be moved into the past.
+ *
+ * THE CEILING COUNTS FROM THE CONFIRMED DATE, NOT THE LATEST MOVE, so moving a booking twice
+ * cannot walk it further out than once. A booking still awaiting confirmation (the agent's) has
+ * no window.
  */
 export type ConfirmedMoveWindow = {
-  /** The earliest start, the time it was confirmed for. */
-  readonly from: Date;
+  /** The first clinic day a new start may fall on: today. */
+  readonly firstDay: ClinicDay;
   /** The last clinic day a new start may fall on. */
   readonly lastDay: ClinicDay;
 };
@@ -101,8 +106,9 @@ export type ConfirmedMoveWindow = {
 export const confirmedMoveWindow = (
   confirmedStartAt: Date,
   timeZone: string,
+  now: Date,
 ): ConfirmedMoveWindow => ({
-  from: confirmedStartAt,
+  firstDay: clinicDayOf(now, timeZone),
   lastDay: addDays(clinicDayOf(confirmedStartAt, timeZone), CONFIRMED_MOVE_DAYS),
 });
 
@@ -110,8 +116,10 @@ export const withinConfirmedMoveWindow = (
   window: ConfirmedMoveWindow,
   startAt: Date,
   timeZone: string,
-): boolean =>
-  startAt.getTime() >= window.from.getTime() && clinicDayOf(startAt, timeZone) <= window.lastDay;
+): boolean => {
+  const day = clinicDayOf(startAt, timeZone);
+  return day >= window.firstDay && day <= window.lastDay;
+};
 
 const clinicDay = z
   .string()
