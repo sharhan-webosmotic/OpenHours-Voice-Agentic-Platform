@@ -841,6 +841,36 @@ describe('moving and cancelling', () => {
     expect(row?.status).toBe('CANCELLED');
   });
 
+  // The clinic, 2026-12-14 (D-036 amended): a confirmed visit is not cancelled on a call.
+  it('does not cancel a confirmed appointment, and offers a move up to the last day', async () => {
+    const phone = '+919812300334';
+    const appointmentId = await bookFor(phone);
+    const row = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status: 'CONFIRMED' },
+        select: { startAt: true },
+      }),
+    );
+    const day = clinicDayOf(row.startAt, 'Asia/Kolkata');
+    const lastDay = new Date(Date.parse(`${day}T00:00:00.000Z`) + 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+
+    const envelope = envelopeOf(
+      await tool('cancel', secret).send({ callerNumber: phone, reason: 'Cannot make it' }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toBe(
+      `Nothing has been cancelled yet. As per the clinic policy, a confirmed appointment cannot be cancelled, and the advance paid is non-refundable. If you like, I can move it to another day up to ${spokenDay(lastDay)}.`,
+    );
+    const after = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.findFirst({ where: { id: appointmentId }, select: { status: true } }),
+    );
+    expect(after?.status).toBe('CONFIRMED');
+  });
+
   it('offers a call back rather than cancelling something else', async () => {
     const response = await tool('cancel', secret).send({ callerNumber: '+919812300444' });
 

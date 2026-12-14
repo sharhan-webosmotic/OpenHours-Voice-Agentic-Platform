@@ -460,6 +460,8 @@ export type UpcomingBookingRow = {
   readonly doctorName: string;
   /** Still SCHEDULED: made, but reception has not confirmed it yet. */
   readonly awaitingConfirmation: boolean;
+  /** When it was first confirmed for (D-036), null for a row confirmed before the column. */
+  readonly confirmedStartAt: Date | null;
 };
 
 /**
@@ -491,6 +493,7 @@ export const upcomingBookings = async (
       doctorId: true,
       serviceId: true,
       startAt: true,
+      confirmedStartAt: true,
       status: true,
       service: { select: { name: true } },
       doctor: { select: { fullName: true } },

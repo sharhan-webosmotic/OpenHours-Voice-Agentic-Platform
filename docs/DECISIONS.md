@@ -1142,6 +1142,15 @@ confirmed booking is not to be moved into an earlier day. The refusals now say "
 today up to" the last day (the agent: "to any day up to"), and the reschedule form offers
 earlier days and times.
 
+**Amended 2026-12-14, at the clinic's request.** The voice agent does not cancel a CONFIRMED
+appointment. Its cancel tool refuses, cancels nothing, and says: "As per the clinic policy, a
+confirmed appointment cannot be cancelled, and the advance paid is non-refundable. If you like,
+I can move it to another day up to" the window's last day. This reverses, for this one refusal,
+the earlier "nothing about refunds". If the caller still insists, the agent passes the request
+to staff for a callback (the prompt's CALLBACK, flagged for attention). A booking still awaiting
+confirmation is cancelled as before, and reception can still cancel a confirmed appointment
+from the dashboard: the rule binds the agent only, so the clinic keeps the decision.
+
 ## D-037 The agent flags a call it could not handle, and the flag is a badge, not a task
 
 Decided 2026-12-10 with the clinic (client requirement 7). WhatsApp hand-off is out for now.
