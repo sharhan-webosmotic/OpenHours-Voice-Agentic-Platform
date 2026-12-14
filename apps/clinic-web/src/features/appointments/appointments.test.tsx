@@ -1767,11 +1767,14 @@ describe('rescheduling', () => {
       // Starts on the booked service, so a plain move changes nothing else.
       const select = await screen.findByRole('combobox', { name: 'Service' });
       expect(select).toHaveTextContent('Consultation');
-      // The doctor's bookable services only: never a retired or a visit-only one.
       await userEvent.click(select);
+      // Waits for the clinic's services: the select shows the booked one before they load, and
+      // on a slower machine (the release server, 2026-12-14) a plain lookup ran ahead of them.
+      const followUpOption = await screen.findByRole('option', { name: 'Follow up (<1.5 years)' });
+      // The doctor's bookable services only: never a retired or a visit-only one.
       expect(screen.queryByRole('option', { name: 'Retired Service' })).toBeNull();
       expect(screen.queryByRole('option', { name: 'Medicine' })).toBeNull();
-      await userEvent.click(screen.getByRole('option', { name: 'Follow up (<1.5 years)' }));
+      await userEvent.click(followUpOption);
 
       await waitFor(() => {
         expect(
