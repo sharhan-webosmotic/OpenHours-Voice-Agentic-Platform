@@ -27,6 +27,15 @@ import tailwindcss from '@tailwindcss/vite';
 const INITIAL_JS_BUDGET_BYTES = 550 * 1024;
 
 /**
+ * Where the console is served from. "/" in development; "/admin/" when it shares a host with
+ * the clinic dashboard (set ADMIN_BASE_PATH at build time). Always starts and ends with "/".
+ */
+const BASE_PATH = `/${(process.env.ADMIN_BASE_PATH ?? '').replace(/^\/+|\/+$/g, '')}/`.replace(
+  /^\/\/$/,
+  '/',
+);
+
+/**
  * Measures the entry script and every `modulepreload` the built document declares, which is
  * exactly what the browser fetches before it can render. Matching `index-*.js` by name, as
  * this did before, reports a smaller number as soon as a shared dependency is split into its
@@ -49,7 +58,9 @@ const bundleBudget = (): Plugin => ({
       ].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 
       for (const href of eager) {
-        entryBytes += statSync(join(outDir, href.replace(/^\//, ''))).size;
+        // Strip the base path too ("/admin/assets/x.js" lives at dist/assets/x.js), or the
+        // stat throws and the catch below silently skips the budget.
+        entryBytes += statSync(join(outDir, href.slice(BASE_PATH.length))).size;
       }
     } catch {
       return;
@@ -66,6 +77,7 @@ const bundleBudget = (): Plugin => ({
 });
 
 export default defineConfig({
+  base: BASE_PATH,
   plugins: [react(), tailwindcss(), bundleBudget()],
   resolve: {
     /**

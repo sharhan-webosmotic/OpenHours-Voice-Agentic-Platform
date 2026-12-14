@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { Logo } from '../../components/ui/Logo';
 import { useAuth } from '../../app/AuthProvider';
+import { BASE_PATH } from '../../lib/basePath';
 import { AuthLayout } from './AuthLayout';
 
 /**
@@ -94,7 +95,11 @@ export const ChangePasswordPage = () => {
             Your password has been updated and every other session was signed out. Sign in again
             with your new password.
           </Alert>
-          <Button size="lg" fullWidth onClick={() => window.location.assign('/sign-in')}>
+          <Button
+            size="lg"
+            fullWidth
+            onClick={() => window.location.assign(`${BASE_PATH}/sign-in`)}
+          >
             Go to sign in
           </Button>
         </>
