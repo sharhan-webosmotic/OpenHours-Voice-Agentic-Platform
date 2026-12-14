@@ -158,7 +158,8 @@ export const CallDetail = ({
           </div>
 
           {call.needsAttention && (
-            <Alert kind="danger">
+            // "Needs attention." is the label: the kind's "Error" would call a flag a failure.
+            <Alert kind="danger" label={null}>
               {/*
                * D-037: the agent flagged a call it could not handle. Its reason is its own words,
                * and says so, as the summary does.

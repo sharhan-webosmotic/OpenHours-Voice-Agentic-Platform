@@ -33,21 +33,29 @@ const KINDS: Record<AlertKind, { readonly box: string; readonly label: string }>
   info: { box: 'bg-background text-muted', label: 'Note' },
 };
 
+/**
+ * `label` replaces the kind's word, and `null` drops it, for a message whose own first words
+ * already say what it is. A call's "Needs attention." is a flag, not an error, and read as
+ * "Error: Needs attention." (2026-12-14). The colour alone still never carries the status.
+ */
 export const Alert = ({
   kind = 'info',
+  label,
   children,
 }: {
   readonly kind?: AlertKind | undefined;
+  readonly label?: string | null | undefined;
   readonly children: ReactNode;
 }) => {
   const style = KINDS[kind];
+  const shown = label === undefined ? style.label : label;
 
   return (
     <div
       role={kind === 'danger' ? 'alert' : 'status'}
       className={cn('rounded-md px-3 py-2.5 text-xs', style.box)}
     >
-      <strong className="font-semibold">{style.label}: </strong>
+      {shown !== null && <strong className="font-semibold">{shown}: </strong>}
       {children}
     </div>
   );

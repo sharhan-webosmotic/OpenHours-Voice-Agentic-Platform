@@ -636,6 +636,10 @@ describe('a call the AI receptionist flagged (D-037)', () => {
     expect(
       within(dialog).getByText('Flagged by the AI receptionist after the call.'),
     ).toBeInTheDocument();
+    // A flag, not an error (2026-12-14): the notice opens with its own label.
+    const notice = within(dialog).getByRole('alert');
+    expect(notice).toHaveTextContent(/^Needs attention\. Wants Panchakarma timings\./);
+    expect(notice).not.toHaveTextContent('Error');
   });
 
   // One Outcome filter, with what the column shows (2026-12-11): no separate flag pill, and no
