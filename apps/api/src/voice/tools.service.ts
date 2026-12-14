@@ -1,5 +1,6 @@
 import {
   clinicDayOf,
+  confirmedMoveWindow,
   formatMinuteOfDay,
   normalisePhone,
   WEEKDAYS,
@@ -844,6 +845,8 @@ type LineBooking = Upcoming & {
   readonly serviceName: string | null;
   readonly doctorName: string;
   readonly awaitingConfirmation: boolean;
+  /** The last day a confirmed booking may move to (D-036), null while it awaits confirmation. */
+  readonly lastMoveDay: ClinicDay | null;
 };
 
 /**
@@ -887,6 +890,9 @@ const lineBookings = async (
       serviceName: row.serviceName,
       doctorName: row.doctorName,
       awaitingConfirmation: row.awaitingConfirmation,
+      lastMoveDay: row.awaitingConfirmation
+        ? null
+        : confirmedMoveWindow(row.confirmedStartAt ?? row.startAt, timeZone, now).lastDay,
     };
   });
 };
@@ -1760,6 +1766,8 @@ type Located =
       readonly appointmentId: string;
       readonly doctorId: string;
       readonly serviceId: string | null;
+      /** Set when reception has confirmed it: the last day it may move to. */
+      readonly lastMoveDay: ClinicDay | null;
     }
   | { readonly ok: false; readonly ask: string };
 
@@ -1824,6 +1832,7 @@ const locateAppointment = async (
         appointmentId: row.appointmentId,
         doctorId: row.doctorId,
         serviceId: row.serviceId,
+        lastMoveDay: row.lastMoveDay,
       });
 
       if (body.appointmentId !== undefined) {
@@ -1953,6 +1962,22 @@ export const cancel = async (
 
   if (!located.ok) {
     return refusal(located.ask);
+  }
+
+  /**
+   * A CONFIRMED APPOINTMENT IS NOT CANCELLED ON A CALL (the clinic, 2026-12-14, D-036 amended).
+   * The caller is told so, that the advance is non-refundable, and offered a move within the
+   * window instead. Only the agent is refused: reception still cancels from the dashboard.
+   */
+  if (located.lastMoveDay !== null) {
+    logger.info(
+      { appointmentId: located.appointmentId },
+      'voice cancel refused: the appointment is confirmed',
+    );
+    const lastDay = spokenDay(located.lastMoveDay);
+    return refusal(
+      `As per the clinic policy, a confirmed appointment cannot be cancelled, and the advance paid is non-refundable. If you like, I can move it to another day up to ${lastDay}.`,
+    );
   }
 
   await appointments.cancel(
