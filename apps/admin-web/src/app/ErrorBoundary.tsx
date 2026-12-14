@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { House, RotateCw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Logo } from '../components/ui/Logo';
+import { HOME_PATH } from '../lib/basePath';
 
 /**
  * The last line before a white screen.
@@ -75,7 +76,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 Reload the page
               </Button>
               <a
-                href="/"
+                href={HOME_PATH}
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-border bg-surface px-5 font-semibold text-default text-sm hover:bg-background"
               >
                 <House size={15} aria-hidden="true" />

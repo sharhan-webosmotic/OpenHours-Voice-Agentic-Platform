@@ -1,6 +1,7 @@
 import { Provider } from 'react-redux';
 import { BrowserRouter } from 'react-router';
 import { apiClient, sessionBus } from '../lib/apiClient';
+import { HOME_PATH } from '../lib/basePath';
 import { AuthProvider } from './AuthProvider';
 import { ErrorBoundary } from './ErrorBoundary';
 import { AppRoutes } from './routes';
@@ -23,7 +24,7 @@ import { store } from './store';
 export const App = () => (
   <ErrorBoundary>
     <Provider store={store}>
-      <BrowserRouter>
+      <BrowserRouter basename={HOME_PATH}>
         <AuthProvider client={apiClient} sessionLost={sessionBus.subscribe}>
           <AppRoutes />
         </AuthProvider>

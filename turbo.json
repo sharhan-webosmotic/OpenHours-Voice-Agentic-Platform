@@ -24,6 +24,11 @@
     "dev": {
       "cache": false,
       "persistent": true
+    },
+    "@clinicai/admin-web#build": {
+      "dependsOn": ["^build", "generate"],
+      "outputs": ["dist/**"],
+      "env": ["ADMIN_BASE_PATH"]
     }
   }
 }
