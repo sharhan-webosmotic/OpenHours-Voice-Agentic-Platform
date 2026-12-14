@@ -1,0 +1,42 @@
+# Add this map inside the existing http context (outside any server block).
+# Preserve the raw encoded URI/query; only strip the transport prefix /files.
+map $request_uri $clinicai_storage_uri {
+    ~^/files(?<clinicai_storage_path>/.*)$ $clinicai_storage_path;
+    default "";
+}
+
+# Add these locations INSIDE the existing clinicai.webosmotic.com HTTPS server block.
+# Do not replace its dashboard, /api or /admin locations.
+location = /files {
+    return 404;
+}
+
+location ^~ /files/ {
+    # Only media object paths. Never expose bucket listing, backups or admin APIs.
+    # Change clinicai-recordings here if LOCAL_STORAGE_BUCKET uses another name.
+    if ($uri !~ "^/files/clinicai-recordings/(recordings|prescriptions|patient-reports|reports)/.+") {
+        return 404;
+    }
+    # Nginx permits HEAD along with GET. Uploads/deletes only use the internal endpoint.
+    limit_except GET { deny all; }
+
+    # If storage is on another machine, replace only the upstream IP with
+    # 192.168.1.210 and firewall port 8333 to the proxy's IP.
+    proxy_pass http://127.0.0.1:8333$clinicai_storage_uri;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+    proxy_read_timeout 120s;
+    proxy_cache off;
+    proxy_hide_header Cache-Control;
+    proxy_hide_header Expires;
+    add_header Cache-Control "private, no-store" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    # Keep temporary bearer links out of access logs. Configure redaction or a protected
+    # sink for error logs at this and any preceding proxy: errors may include request URLs.
+    access_log off;
+}

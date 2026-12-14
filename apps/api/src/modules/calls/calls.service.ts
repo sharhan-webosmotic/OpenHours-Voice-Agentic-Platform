@@ -321,49 +321,56 @@ export const recordingUrl = async (
   const scope = requirePermission('recordings', 'read', principal);
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
-  return withOrganisationScope(principal, organisationId, 'calls.recording', async (db) => {
-    if (scope === 'clinic_opt_in' && !(await recordingsVisibleToStaff(db, organisationId))) {
-      throw new ForbiddenError(
-        `recordings are not visible to staff in organisation ${organisationId}`,
-        'This clinic has not made recordings available to staff.',
-      );
-    }
+  const key = await withOrganisationScope(
+    principal,
+    organisationId,
+    'calls.recording',
+    async (db) => {
+      if (scope === 'clinic_opt_in' && !(await recordingsVisibleToStaff(db, organisationId))) {
+        throw new ForbiddenError(
+          `recordings are not visible to staff in organisation ${organisationId}`,
+          'This clinic has not made recordings available to staff.',
+        );
+      }
 
-    const row = await repository.findById(db, organisationId, callId);
+      const row = await repository.findById(db, organisationId, callId);
 
-    if (row === null) {
-      throw new NotFoundError(`call ${callId} not reachable`, 'That call was not found.');
-    }
+      if (row === null) {
+        throw new NotFoundError(`call ${callId} not reachable`, 'That call was not found.');
+      }
 
-    if (row.recordingKey === null) {
-      /**
-       * A real state, not an error in the system: consent may have been declined, the
-       * recording may not have been copied yet, or the call may have had none. The screen
-       * says which, so this is a 404 with a plain reason rather than a 500.
-       */
-      throw new NotFoundError(
-        `call ${callId} has no recording`,
-        'There is no recording for this call.',
-      );
-    }
+      if (row.recordingKey === null) {
+        /**
+         * A real state, not an error in the system: consent may have been declined, the
+         * recording may not have been copied yet, or the call may have had none. The screen
+         * says which, so this is a 404 with a plain reason rather than a 500.
+         */
+        throw new NotFoundError(
+          `call ${callId} has no recording`,
+          'There is no recording for this call.',
+        );
+      }
 
-    const url = await storage.presignGet({
-      bucket: config.RECORDINGS_BUCKET,
-      key: row.recordingKey,
-      expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS,
-    });
+      await record(db, {
+        action: 'call.recording_accessed',
+        entityType: 'call',
+        entityId: callId,
+        organisationId,
+        // No key and no URL. Both are credentials of a sort for the lifetime of the signature.
+        metadata: { ttlSeconds: config.PRESIGNED_URL_TTL_SECONDS },
+      });
 
-    await record(db, {
-      action: 'call.recording_accessed',
-      entityType: 'call',
-      entityId: callId,
-      organisationId,
-      // No key and no URL. Both are credentials of a sort for the lifetime of the signature.
-      metadata: { ttlSeconds: config.PRESIGNED_URL_TTL_SECONDS },
-    });
-
-    return { url, expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS };
+      return row.recordingKey;
+    },
+  );
+  // Storage selection may perform a HEAD request during migration. Keep network I/O
+  // outside the permission/audit transaction, and issue no link until it commits.
+  const url = await storage.presignGet({
+    bucket: config.RECORDINGS_BUCKET,
+    key,
+    expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS,
   });
+  return { url, expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS };
 };
 
 /** Exported for this module's tests, which drive the day-window arithmetic directly. */

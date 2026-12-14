@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -97,6 +98,17 @@ export const createS3Client = (appConfig: Config = config): S3Client =>
 export const createObjectStorage = (
   client: S3Client = createS3Client(),
   appConfig: Config = config,
+  legacyClient: S3Client | undefined = appConfig.LEGACY_S3_ENDPOINT === ''
+    ? undefined
+    : new S3Client({
+        endpoint: appConfig.LEGACY_S3_ENDPOINT,
+        region: appConfig.LEGACY_S3_REGION,
+        forcePathStyle: true,
+        credentials: {
+          accessKeyId: appConfig.LEGACY_S3_ACCESS_KEY_ID,
+          secretAccessKey: appConfig.LEGACY_S3_SECRET_ACCESS_KEY,
+        },
+      }),
 ): StorageClient => ({
   put: async ({ bucket, key, body, contentType }) => {
     // The key, never the body and never a URL. A key is an id path by construction.
@@ -126,10 +138,59 @@ export const createObjectStorage = (
      * It carries a signature that grants read access to patient audio for as long as it
      * lives, so a log line holding one is a log line holding the recording.
      */
-    return timedExternalCall(
-      { service: 'object-storage', operation: 'presign-get', fields: { bucket, key, expiresIn } },
-      () => getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn }),
+    let downloadClient = client;
+    let downloadBucket = bucket;
+    if (legacyClient !== undefined && bucket === appConfig.RECORDINGS_BUCKET) {
+      try {
+        await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+      } catch (error) {
+        // Only an explicit missing object permits fallback. An outage or denied access
+        // must surface rather than silently serving a possibly stale legacy copy.
+        if (
+          !(error instanceof Error) ||
+          !('$metadata' in error) ||
+          typeof error.$metadata !== 'object' ||
+          error.$metadata === null ||
+          !('httpStatusCode' in error.$metadata) ||
+          error.$metadata.httpStatusCode !== 404
+        ) {
+          throw error;
+        }
+        downloadClient = legacyClient;
+        downloadBucket = appConfig.LEGACY_RECORDINGS_BUCKET;
+      }
+    }
+    // Sign the URI the storage gateway receives, then add the transport prefix.
+    // The reverse proxy strips that prefix and preserves Host and the raw query.
+    // Internal writes/HEAD use client; legacy B2 links keep their original host/path.
+    const publicUrl =
+      downloadClient === client &&
+      bucket === appConfig.RECORDINGS_BUCKET &&
+      appConfig.S3_PUBLIC_URL !== ''
+        ? new URL(appConfig.S3_PUBLIC_URL)
+        : undefined;
+    const signingClient =
+      publicUrl === undefined
+        ? downloadClient
+        : createS3Client({
+            ...appConfig,
+            S3_ENDPOINT: publicUrl.origin,
+          });
+    const signedUrl = await timedExternalCall(
+      {
+        service: 'object-storage',
+        operation: 'presign-get',
+        fields: { bucket: downloadBucket, key, expiresIn },
+      },
+      () =>
+        getSignedUrl(signingClient, new GetObjectCommand({ Bucket: downloadBucket, Key: key }), {
+          expiresIn,
+        }),
     );
+    if (publicUrl === undefined) return signedUrl;
+    const result = new URL(signedUrl);
+    result.pathname = `${publicUrl.pathname.replace(/\/+$/, '')}${result.pathname}`;
+    return result.toString();
   },
 
   list: async ({ bucket, prefix, pageSize }) => {

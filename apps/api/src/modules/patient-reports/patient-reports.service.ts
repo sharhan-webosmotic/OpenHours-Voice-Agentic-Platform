@@ -182,34 +182,41 @@ export const reportFileUrl = async (
   const scope = requirePermission('prescriptions', 'read', principal);
   const organisationId = organisationInScope(principal, undefined);
 
-  return withOrganisationScope(principal, organisationId, 'patient_reports.file', async (db) => {
-    const report = await repository.findReport(db, organisationId, reportId);
+  const key = await withOrganisationScope(
+    principal,
+    organisationId,
+    'patient_reports.file',
+    async (db) => {
+      const report = await repository.findReport(db, organisationId, reportId);
 
-    // One 404 for both, so a Doctor cannot tell "not your patient" from "does not exist".
-    if (
-      report === null ||
-      !(await patientReachable(db, principal, organisationId, report.patientId, scope))
-    ) {
-      throw new NotFoundError(
-        `patient report ${reportId} not reachable`,
-        'That report was not found.',
-      );
-    }
+      // One 404 for both, so a Doctor cannot tell "not your patient" from "does not exist".
+      if (
+        report === null ||
+        !(await patientReachable(db, principal, organisationId, report.patientId, scope))
+      ) {
+        throw new NotFoundError(
+          `patient report ${reportId} not reachable`,
+          'That report was not found.',
+        );
+      }
 
-    const url = await storage.presignGet({
-      bucket: config.RECORDINGS_BUCKET,
-      key: report.fileKey,
-      expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS,
-    });
+      await record(db, {
+        action: 'patient_report.file_accessed',
+        entityType: 'patient_report',
+        entityId: reportId,
+        // No key and no URL: a signed URL is a credential for its lifetime.
+        metadata: { ttlSeconds: config.PRESIGNED_URL_TTL_SECONDS },
+      });
 
-    await record(db, {
-      action: 'patient_report.file_accessed',
-      entityType: 'patient_report',
-      entityId: reportId,
-      // No key and no URL: a signed URL is a credential for its lifetime.
-      metadata: { ttlSeconds: config.PRESIGNED_URL_TTL_SECONDS },
-    });
-
-    return { url, expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS };
+      return report.fileKey;
+    },
+  );
+  // Storage selection may perform a HEAD request during migration. Keep network I/O
+  // outside the permission/audit transaction, and issue no link until it commits.
+  const url = await storage.presignGet({
+    bucket: config.RECORDINGS_BUCKET,
+    key,
+    expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS,
   });
+  return { url, expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS };
 };

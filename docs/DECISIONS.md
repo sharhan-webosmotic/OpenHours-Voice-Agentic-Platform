@@ -1,5 +1,11 @@
 # Decisions that bind future work
 
+Server-hosted storage amendment: the company-server deployment may use SeaweedFS as primary
+media storage with temporary B2 read fallback while existing files are migrated. This extends
+D-018's configuration-based provider choice; it does not change D-007 or access controls.
+See [ADR-0002](architecture/adr-0002-local-media-storage.md) and the
+[deployment runbook](operations/local-storage.md). Activation requires the documented server checks.
+
 Read this before planning or writing anything. These are settled choices, not suggestions:
 a change that contradicts one is a change to the decision, which goes through the person
 who owns the ticket, not through code review.

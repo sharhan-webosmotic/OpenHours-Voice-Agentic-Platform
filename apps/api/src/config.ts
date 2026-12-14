@@ -149,8 +149,8 @@ const configSchema = z
     /**
      * ─── OBJECT STORAGE ─────────────────────────────────────────────────────────
      *
-     * S3-COMPATIBLE, NOT S3. The provider is Cloudflare R2 (D-018), and before that it
-     * was AWS S3, and locally it is SeaweedFS. All three speak the same API, so the
+     * S3-compatible providers include B2, R2 (D-018), AWS S3 and server-hosted SeaweedFS.
+     * They speak the same API, so the
      * provider is four environment variables rather than a code change: an endpoint, a
      * region, an addressing style and a pair of credentials.
      *
@@ -173,6 +173,33 @@ const configSchema = z
       .transform((raw) => raw.trim().replace(/\/+$/, ''))
       .refine((value) => value === '' || /^https?:\/\//.test(value), {
         message: 'must be empty (AWS) or an http(s) URL',
+      }),
+
+    /** Browser-facing media URL. Its path prefix is removed by the trusted proxy. */
+    S3_PUBLIC_URL: z
+      .string()
+      .default('')
+      .superRefine((value, ctx) => {
+        if (value === '') return;
+        try {
+          const url = new URL(value);
+          if (
+            !['http:', 'https:'].includes(url.protocol) ||
+            url.username !== '' ||
+            url.password !== '' ||
+            url.search !== '' ||
+            url.hash !== '' ||
+            !/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]*$/.test(url.pathname)
+          ) {
+            ctx.addIssue({
+              code: 'custom',
+              message:
+                'must be an http(s) URL with a simple path, no credentials, query or fragment',
+            });
+          }
+        } catch {
+          ctx.addIssue({ code: 'custom', message: 'must be an http(s) URL' });
+        }
       }),
 
     /**
@@ -198,6 +225,13 @@ const configSchema = z
 
     AWS_ACCESS_KEY_ID: z.string().default(''),
     AWS_SECRET_ACCESS_KEY: z.string().default(''),
+
+    /** Read-only fallback during a move to local storage. Never used for uploads/backups. */
+    LEGACY_S3_ENDPOINT: z.union([z.literal(''), z.url()]).default(''),
+    LEGACY_S3_REGION: z.string().default(''),
+    LEGACY_S3_ACCESS_KEY_ID: z.string().default(''),
+    LEGACY_S3_SECRET_ACCESS_KEY: z.string().default(''),
+    LEGACY_RECORDINGS_BUCKET: z.string().default(''),
 
     /** Call recordings. PHI, private, and only ever served as a presigned URL (D-007). */
     RECORDINGS_BUCKET: z.string().default('clinicai-recordings'),
@@ -237,6 +271,35 @@ const configSchema = z
     BACKUP_RETENTION_DAYS: z.coerce.number().int().positive().max(3650).default(30),
   })
   .superRefine((value, ctx) => {
+    if (
+      value.S3_PUBLIC_URL !== '' &&
+      (!value.S3_FORCE_PATH_STYLE ||
+        (value.NODE_ENV === 'production' && !value.S3_PUBLIC_URL.startsWith('https://')))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_PUBLIC_URL'],
+        message: 'requires path-style storage and HTTPS in production',
+      });
+    }
+    const legacyFields = [
+      'LEGACY_S3_ENDPOINT',
+      'LEGACY_S3_REGION',
+      'LEGACY_S3_ACCESS_KEY_ID',
+      'LEGACY_S3_SECRET_ACCESS_KEY',
+      'LEGACY_RECORDINGS_BUCKET',
+    ] as const;
+    if (legacyFields.some((field) => value[field] !== '')) {
+      for (const field of legacyFields) {
+        if (value[field].trim() === '') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field],
+            message: 'all legacy storage fields are required when fallback is enabled',
+          });
+        }
+      }
+    }
     // A wildcard origin with credentials lets any site read authenticated responses.
     // Browsers reject the combination anyway; failing at boot makes it un-deployable
     // rather than a surprise at runtime.

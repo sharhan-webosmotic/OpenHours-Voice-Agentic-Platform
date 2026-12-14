@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { backupKey, createS3Client, recordingKey } from './object-storage.js';
+import { describe, expect, it, vi } from 'vitest';
+import { backupKey, createObjectStorage, createS3Client, recordingKey } from './object-storage.js';
+import { parseConfig } from '../config.js';
 import { makeTestConfig } from '../test-support/config.js';
 
 /**
@@ -92,5 +93,200 @@ describe('the keys', () => {
     // A key reaches provider logs, bucket listings and billing exports, none of which this
     // product controls. Ids only, which this asserts structurally.
     expect(recordingKey('org-1', 'call-9')).toMatch(/^recordings\/[\w-]+\/[\w-]+\.wav$/);
+  });
+});
+
+const migrationStorage = () => {
+  const appConfig = makeTestConfig({
+    S3_ENDPOINT: 'https://files.example.test',
+    LEGACY_S3_ENDPOINT: 'https://b2.example.test',
+    LEGACY_S3_REGION: 'us-west-004',
+    LEGACY_S3_ACCESS_KEY_ID: 'legacy-key',
+    LEGACY_S3_SECRET_ACCESS_KEY: 'legacy-secret',
+    LEGACY_RECORDINGS_BUCKET: 'old-media',
+  });
+  const primary = createS3Client(appConfig);
+  const legacy = createS3Client({ ...appConfig, S3_ENDPOINT: appConfig.LEGACY_S3_ENDPOINT });
+  const primarySend = vi.spyOn(primary, 'send').mockResolvedValue(undefined);
+  const legacySend = vi.spyOn(legacy, 'send').mockResolvedValue(undefined);
+  return {
+    storage: createObjectStorage(primary, appConfig, legacy),
+    primarySend,
+    legacySend,
+    appConfig,
+  };
+};
+
+describe('local media during B2 migration', () => {
+  it('uses the public path for links while writes stay on the internal endpoint', async () => {
+    const appConfig = makeTestConfig({ S3_PUBLIC_URL: 'https://clinic.webosmotic.com/files/' });
+    const client = createS3Client(appConfig);
+    const send = vi.spyOn(client, 'send').mockResolvedValue(undefined);
+    const storage = createObjectStorage(client, appConfig);
+    const key = 'patient-reports/org/file with spaces+plus';
+    await storage.put({
+      bucket: appConfig.RECORDINGS_BUCKET,
+      key,
+      body: 'synthetic',
+      contentType: 'image/png',
+    });
+    const url = new URL(await storage.presignGet({ bucket: appConfig.RECORDINGS_BUCKET, key }));
+    expect(url.origin).toBe('https://clinic.webosmotic.com');
+    expect(url.pathname).toBe(
+      '/files/test-recordings/patient-reports/org/file%20with%20spaces%2Bplus',
+    );
+    expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
+    expect(await client.config.endpoint?.()).toMatchObject({ hostname: '127.0.0.1' });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('leaves legacy B2 links unchanged when a public path is configured', async () => {
+    const { appConfig } = migrationStorage();
+    const withPublicUrl = { ...appConfig, S3_PUBLIC_URL: 'https://clinic.webosmotic.com/files' };
+    const client = createS3Client(withPublicUrl);
+    vi.spyOn(client, 'send').mockRejectedValue(
+      Object.assign(new Error('missing'), { $metadata: { httpStatusCode: 404 } }),
+    );
+    const url = new URL(
+      await createObjectStorage(client, withPublicUrl).presignGet({
+        bucket: appConfig.RECORDINGS_BUCKET,
+        key: 'file',
+      }),
+    );
+    expect(url.hostname).toBe('b2.example.test');
+    expect(url.pathname).toBe('/old-media/file');
+  });
+  it.each(['recordings/org/call.wav', 'patient-reports/org/report', 'prescriptions/org/file'])(
+    'signs the local copy of %s when present',
+    async (key) => {
+      const { storage, primarySend, legacySend } = migrationStorage();
+      const url = await storage.presignGet({ bucket: 'test-recordings', key });
+      expect(new URL(url).hostname).toBe('files.example.test');
+      expect(new URL(url).pathname).toBe(`/test-recordings/${key}`);
+      expect(primarySend).toHaveBeenCalledOnce();
+      expect(legacySend).not.toHaveBeenCalled();
+    },
+  );
+
+  it('signs the same key in the old bucket only when local storage answers 404', async () => {
+    const { storage, primarySend } = migrationStorage();
+    primarySend.mockRejectedValue(
+      Object.assign(new Error('missing'), { $metadata: { httpStatusCode: 404 } }),
+    );
+    const url = new URL(
+      await storage.presignGet({ bucket: 'test-recordings', key: 'patient-reports/org/report' }),
+    );
+    expect(url.hostname).toBe('b2.example.test');
+    expect(url.pathname).toBe('/old-media/patient-reports/org/report');
+    expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
+  });
+
+  it.each([403, 500, 503, undefined])('does not mask a primary failure (%s)', async (status) => {
+    const { storage, primarySend } = migrationStorage();
+    const error = Object.assign(new Error('unavailable'), {
+      $metadata: { httpStatusCode: status },
+    });
+    primarySend.mockRejectedValue(error);
+    await expect(storage.presignGet({ bucket: 'test-recordings', key: 'file' })).rejects.toBe(
+      error,
+    );
+  });
+
+  it('writes new files only to primary storage, even if it fails', async () => {
+    const { storage, primarySend, legacySend } = migrationStorage();
+    const input = {
+      bucket: 'test-recordings',
+      key: 'new',
+      body: 'synthetic',
+      contentType: 'text/plain',
+    };
+    await storage.put(input);
+    const error = new Error('disk full');
+    primarySend.mockRejectedValue(error);
+    await expect(storage.put(input)).rejects.toBe(error);
+    expect(legacySend).not.toHaveBeenCalled();
+  });
+
+  it('never falls back for backups', async () => {
+    const { storage, primarySend } = migrationStorage();
+    const url = new URL(await storage.presignGet({ bucket: 'test-backups', key: 'dump.sql.gz' }));
+    expect(url.hostname).toBe('files.example.test');
+    expect(primarySend).not.toHaveBeenCalled();
+  });
+
+  it('keeps the existing no-HEAD behaviour when fallback is disabled', async () => {
+    const appConfig = makeTestConfig();
+    const client = createS3Client(appConfig);
+    const send = vi.spyOn(client, 'send');
+    await createObjectStorage(client, appConfig).presignGet({
+      bucket: 'test-recordings',
+      key: 'file',
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('constructs a legacy signer from configured credentials', async () => {
+    const { appConfig } = migrationStorage();
+    const client = createS3Client(appConfig);
+    vi.spyOn(client, 'send').mockRejectedValue(
+      Object.assign(new Error('missing'), { $metadata: { httpStatusCode: 404 } }),
+    );
+    const url = new URL(
+      await createObjectStorage(client, appConfig).presignGet({
+        bucket: 'test-recordings',
+        key: 'file',
+      }),
+    );
+    expect(url.searchParams.get('X-Amz-Credential')).toContain('legacy-key/');
+  });
+});
+
+describe('legacy storage environment validation', () => {
+  const env = {
+    DATABASE_URL: 'postgresql://test:test@127.0.0.1:1/test',
+    JWT_SECRET: 'synthetic-key-at-least-thirty-two-bytes',
+    SARVAM_WEBHOOK_IP_CHECK_DISABLED: 'true',
+  };
+
+  it('defaults to no fallback', () => {
+    expect(parseConfig(env).LEGACY_S3_ENDPOINT).toBe('');
+  });
+
+  it.each([
+    'https://user:secret@example.com/files',
+    'https://example.com/files?token=secret',
+    'https://example.com/files#fragment',
+    'ftp://example.com/files',
+    'https://example.com/a%20b',
+  ])('rejects unsafe public storage URL %s', (url) => {
+    expect(() => parseConfig({ ...env, S3_PUBLIC_URL: url })).toThrow('S3_PUBLIC_URL');
+  });
+
+  it('accepts a same-domain files path', () => {
+    expect(
+      parseConfig({ ...env, S3_PUBLIC_URL: 'https://clinic.webosmotic.com/files' }).S3_PUBLIC_URL,
+    ).toBe('https://clinic.webosmotic.com/files');
+  });
+
+  it('rejects incomplete settings without disclosing credentials', () => {
+    expect(() => parseConfig({ ...env, LEGACY_S3_SECRET_ACCESS_KEY: 'private-secret' })).toThrow(
+      'LEGACY_S3_ENDPOINT',
+    );
+    expect(() =>
+      parseConfig({ ...env, LEGACY_S3_SECRET_ACCESS_KEY: 'private-secret' }),
+    ).not.toThrow('private-secret');
+  });
+
+  it('accepts a complete fallback configuration', () => {
+    expect(
+      parseConfig({
+        ...env,
+        LEGACY_S3_ENDPOINT: 'https://b2.example.test',
+        LEGACY_S3_REGION: 'us-west-004',
+        LEGACY_S3_ACCESS_KEY_ID: 'synthetic-key',
+        LEGACY_S3_SECRET_ACCESS_KEY: 'synthetic-secret',
+        LEGACY_RECORDINGS_BUCKET: 'old-media',
+      }).LEGACY_RECORDINGS_BUCKET,
+    ).toBe('old-media');
   });
 });

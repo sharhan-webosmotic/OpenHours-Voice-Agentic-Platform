@@ -90,6 +90,47 @@ afterAll(async () => {
 });
 
 describe('object storage against a custom S3-compatible endpoint', () => {
+  it('reads an old file from a legacy bucket, then prefers its migrated local copy', async () => {
+    const legacyBucket = 'clinicai-legacy-media-test';
+    const appConfig = makeTestConfig({
+      S3_ENDPOINT: endpoint,
+      AWS_REGION: 'us-east-1',
+      AWS_ACCESS_KEY_ID: ACCESS_KEY,
+      AWS_SECRET_ACCESS_KEY: SECRET_KEY,
+      RECORDINGS_BUCKET: BUCKET,
+      LEGACY_S3_ENDPOINT: endpoint,
+      LEGACY_S3_REGION: 'us-east-1',
+      LEGACY_S3_ACCESS_KEY_ID: ACCESS_KEY,
+      LEGACY_S3_SECRET_ACCESS_KEY: SECRET_KEY,
+      LEGACY_RECORDINGS_BUCKET: legacyBucket,
+    });
+    const client = createS3Client(appConfig);
+    await client.send(new CreateBucketCommand({ Bucket: legacyBucket }));
+    const migrating = createObjectStorage(client, appConfig);
+    const key = 'patient-reports/org-test/migrating-report';
+    // Seed old storage explicitly; application uploads always use the primary bucket.
+    await storage.put({
+      bucket: legacyBucket,
+      key,
+      body: 'old-synthetic-report',
+      contentType: 'text/plain',
+    });
+    const oldUrl = await migrating.presignGet({ bucket: BUCKET, key });
+    expect(new URL(oldUrl).pathname).toBe(`/${legacyBucket}/${key}`);
+    expect(await (await fetch(oldUrl)).text()).toBe('old-synthetic-report');
+
+    await migrating.put({
+      bucket: BUCKET,
+      key,
+      body: 'local-synthetic-report',
+      contentType: 'text/plain',
+    });
+    const localUrl = await migrating.presignGet({ bucket: BUCKET, key });
+    expect(new URL(localUrl).pathname).toBe(`/${BUCKET}/${key}`);
+    expect(await (await fetch(localUrl)).text()).toBe('local-synthetic-report');
+    expect((await fetch(`${endpoint}/${BUCKET}/${key}`)).status).toBeGreaterThanOrEqual(400);
+  }, 120_000);
+
   it('stores an object and serves it back through a presigned URL a browser can fetch', async () => {
     const key = 'recordings/org-test/call-1.mp3';
     const body = 'synthetic-audio-bytes';

@@ -505,7 +505,7 @@ export const prescriptionFileUrl = async (
   const scope = requirePermission('prescriptions', 'read', principal);
   const organisationId = organisationInScope(principal, undefined);
 
-  return withOrganisationScope(
+  const key = await withOrganisationScope(
     principal,
     organisationId,
     'visits.prescription.file',
@@ -524,12 +524,6 @@ export const prescriptionFileUrl = async (
         );
       }
 
-      const url = await storage.presignGet({
-        bucket: config.RECORDINGS_BUCKET,
-        key: prescription.fileKey,
-        expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS,
-      });
-
       await record(db, {
         action: 'prescription.file_accessed',
         entityType: 'prescription',
@@ -538,7 +532,15 @@ export const prescriptionFileUrl = async (
         metadata: { ttlSeconds: config.PRESIGNED_URL_TTL_SECONDS },
       });
 
-      return { url, expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS };
+      return prescription.fileKey;
     },
   );
+  // Storage selection may perform a HEAD request during migration. Keep network I/O
+  // outside the permission/audit transaction, and issue no link until it commits.
+  const url = await storage.presignGet({
+    bucket: config.RECORDINGS_BUCKET,
+    key,
+    expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS,
+  });
+  return { url, expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS };
 };

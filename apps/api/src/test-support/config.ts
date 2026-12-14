@@ -37,10 +37,16 @@ export const makeTestConfig = (overrides: Partial<Config> = {}): Config =>
      * bucket, and the credentials are obviously synthetic.
      */
     S3_ENDPOINT: 'http://127.0.0.1:1',
+    S3_PUBLIC_URL: '',
     AWS_REGION: 'ap-south-1',
     S3_FORCE_PATH_STYLE: true,
     AWS_ACCESS_KEY_ID: 'test-access-key-id',
     AWS_SECRET_ACCESS_KEY: 'test-secret-access-key',
+    LEGACY_S3_ENDPOINT: '',
+    LEGACY_S3_REGION: '',
+    LEGACY_S3_ACCESS_KEY_ID: '',
+    LEGACY_S3_SECRET_ACCESS_KEY: '',
+    LEGACY_RECORDINGS_BUCKET: '',
     RECORDINGS_BUCKET: 'test-recordings',
     BACKUPS_BUCKET: 'test-backups',
     PRESIGNED_URL_TTL_SECONDS: 300,

@@ -1,0 +1,51 @@
+name: clinicai-storage
+
+services:
+  storage:
+    image: chrislusf/seaweedfs:3.97
+    restart: unless-stopped
+    entrypoint: ['/bin/sh', '/storage-entrypoint.sh']
+    environment:
+      AWS_ACCESS_KEY_ID: ${LOCAL_STORAGE_ACCESS_KEY_ID:?required}
+      AWS_SECRET_ACCESS_KEY: ${LOCAL_STORAGE_SECRET_ACCESS_KEY:?required}
+      LOCAL_STORAGE_EXPECTED_VOLUME_UUID: ${LOCAL_STORAGE_EXPECTED_VOLUME_UUID:?set to the provisioned disk filesystem UUID}
+    ports:
+      - '${LOCAL_STORAGE_BIND_IP:-127.0.0.1}:${LOCAL_STORAGE_PORT:-8333}:8333'
+    volumes:
+      - '${LOCAL_STORAGE_DATA_DIR:?required}:/data'
+      - ./entrypoint.sh:/storage-entrypoint.sh:ro
+      - ../local/seaweedfs/entrypoint.sh:/entrypoint.sh:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -S -O /dev/null http://127.0.0.1:8333/ 2>&1 | grep -q HTTP/']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  init:
+    image: amazon/aws-cli:2.33.9
+    depends_on:
+      storage:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${LOCAL_STORAGE_ACCESS_KEY_ID:?required}
+      AWS_SECRET_ACCESS_KEY: ${LOCAL_STORAGE_SECRET_ACCESS_KEY:?required}
+      AWS_DEFAULT_REGION: us-east-1
+      RECORDINGS_BUCKET: ${LOCAL_STORAGE_BUCKET:?required}
+      BACKUPS_BUCKET: ${LOCAL_STORAGE_BACKUPS_BUCKET:-clinicai-backups}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        for bucket in "$${RECORDINGS_BUCKET}" "$${BACKUPS_BUCKET}"; do
+          if ! aws --endpoint-url http://storage:8333 s3api head-bucket --bucket "$$bucket" >/dev/null 2>&1; then
+            aws --endpoint-url http://storage:8333 s3api create-bucket --bucket "$$bucket"
+          fi
+          aws --endpoint-url http://storage:8333 s3api head-bucket --bucket "$$bucket"
+        done
