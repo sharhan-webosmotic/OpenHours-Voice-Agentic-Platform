@@ -169,6 +169,7 @@ model User {
   signedInDevices   Device[]              @relation("DeviceSignedInUser")
   createdAiHours    AiHours[]             @relation("AiHoursCreatedBy")
   updatedAiHours    AiHours[]             @relation("AiHoursUpdatedBy")
+  guardianConsents  Patient[]             @relation("GuardianConsentRecordedBy")
 
   @@index([organisationId, status])
   @@index([organisationId, role])
@@ -768,39 +769,48 @@ enum PatientSex {
 }
 
 model Patient {
-  id             String      @id @db.Uuid
-  organisationId String      @map("organisation_id") @db.Uuid
+  id                      String      @id @db.Uuid
+  organisationId          String      @map("organisation_id") @db.Uuid
   /// PHI. Trigram index for search added in M1-06.
-  fullName       String      @map("full_name")
+  fullName                String      @map("full_name")
   /// PHI, E.164. Indexed but NOT unique: families share numbers, and a clinic may hold
   /// two records for one number until they are merged.
-  phone          String
-  dateOfBirth    DateTime?   @map("date_of_birth") @db.Date
+  phone                   String
+  dateOfBirth             DateTime?   @map("date_of_birth") @db.Date
   /// PHI. Optional, and null means not recorded. Only staff set it: the voice agent never
   /// asks for it and never writes it.
-  sex            PatientSex?
+  sex                     PatientSex?
   /// PHI. Optional contact address, stored lower-cased.
-  email          String?
+  email                   String?
   /// PHI, E.164. A second number to reach the patient on, given when it differs from the
   /// line the record is found by (`phone`). NEVER searched: see the migration's note.
-  contactPhone   String?     @map("contact_phone")
-  notes          String?
+  contactPhone            String?     @map("contact_phone")
+  notes                   String?
   /// Where the patient lives, as they said it: an area and a city, never a full address
   /// (client requirements, 2026-12-10). Patient data.
-  area           String?
-  city           String?
+  area                    String?
+  city                    String?
+  /// A minor's parent or guardian (2026-12-15), entered by the desk after a call back. The
+  /// name and the relationship ("Mother", "Uncle") are patient data: never logged, never in an
+  /// audit row. The consent is when staff recorded that the guardian agreed, and who did; NULL
+  /// is not recorded. The database keeps the two consent columns set or unset together.
+  guardianName            String?     @map("guardian_name")
+  guardianRelationship    String?     @map("guardian_relationship")
+  guardianConsentAt       DateTime?   @map("guardian_consent_at") @db.Timestamptz(6)
+  guardianConsentByUserId String?     @map("guardian_consent_by_user_id") @db.Uuid
   /// Soft delete: appointment and prescription history must survive a patient removal.
-  deletedAt      DateTime?   @map("deleted_at") @db.Timestamptz(6)
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt               DateTime?   @map("deleted_at") @db.Timestamptz(6)
+  createdAt               DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organisation  Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  appointments  Appointment[]
-  calls         Call[]
-  prescriptions Prescription[]
-  followUps     FollowUp[]
-  outboundCalls OutboundCall[]
-  reports       PatientReport[]
+  organisation      Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  guardianConsentBy User?           @relation("GuardianConsentRecordedBy", fields: [guardianConsentByUserId], references: [id], onDelete: Restrict)
+  appointments      Appointment[]
+  calls             Call[]
+  prescriptions     Prescription[]
+  followUps         FollowUp[]
+  outboundCalls     OutboundCall[]
+  reports           PatientReport[]
 
   @@index([organisationId, phone])
   @@index([organisationId, deletedAt])
@@ -843,6 +853,9 @@ model Appointment {
   bloodReport        Boolean?          @map("blood_report")
   otherReports       String?           @map("other_reports")
   angiography        Boolean?
+  /// What the caller said when the agent asked whether the patient is under 18 (2026-12-15).
+  /// NULL is not asked. A patient's date of birth, when known, decides instead. Patient data.
+  minorStated        Boolean?          @map("minor_stated")
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
