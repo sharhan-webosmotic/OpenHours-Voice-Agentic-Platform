@@ -89,7 +89,6 @@ type ServiceFormValues = {
   readonly priceRupees: string;
   readonly bookable: boolean;
   readonly priceAtVisit: boolean;
-  readonly offeredToCallers: boolean;
   readonly followUpMonths: string;
   readonly advanceRupees: string;
 };
@@ -136,7 +135,6 @@ export const ServiceForm = ({
           : String(service.priceMinor / 100),
       bookable: service?.bookable ?? true,
       priceAtVisit: service?.priceAtVisit ?? false,
-      offeredToCallers: service?.offeredToCallers ?? true,
       followUpMonths:
         service?.followUpWithinMonths === null || service?.followUpWithinMonths === undefined
           ? ''
@@ -182,7 +180,6 @@ export const ServiceForm = ({
       active: service?.active ?? true,
       bookable: values.bookable,
       priceAtVisit: values.priceAtVisit,
-      offeredToCallers: values.offeredToCallers,
       visitRule: visitRule === '' ? null : visitRule,
       // Only a follow-up has a gap. A disabled field submits nothing, hence the blank check.
       followUpWithinMonths:
@@ -348,19 +345,6 @@ export const ServiceForm = ({
               {...register('advanceRupees')}
             />
           </div>
-        </div>
-
-        {/*
-         * THE VOICE AGENT (D-039). A service kept off the lists the agent reads out is still
-         * booked when a caller names it, and its doctors are left out of the agent's lists too.
-         */}
-        <div className="flex flex-col gap-2.5 border-border-chrome border-t pt-4">
-          <InlineToggle label="Mention to callers" {...register('offeredToCallers')} />
-          <small className="text-muted text-xs">
-            Turn off for a service the voice agent should book only when a caller asks for it by
-            name. It is never listed to callers, and a doctor who offers only such services is never
-            named to them.
-          </small>
         </div>
 
         {onlyDoctor === undefined && (

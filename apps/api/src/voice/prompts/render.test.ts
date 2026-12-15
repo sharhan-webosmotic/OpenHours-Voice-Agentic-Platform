@@ -104,7 +104,6 @@ const configuration = (overrides: Partial<ClinicConfiguration> = {}): ClinicConf
       visitRule: null,
       followUpWithinMonths: null,
       advanceMinor: null,
-      offeredToCallers: true,
     },
     {
       id: 's2',
@@ -117,7 +116,6 @@ const configuration = (overrides: Partial<ClinicConfiguration> = {}): ClinicConf
       visitRule: null,
       followUpWithinMonths: null,
       advanceMinor: null,
-      offeredToCallers: true,
     },
   ],
   doctors: [
@@ -287,7 +285,6 @@ describe('what is baked in', () => {
           visitRule: null,
           followUpWithinMonths: null,
           advanceMinor: null,
-          offeredToCallers: true,
         },
         {
           id: 's2',
@@ -300,7 +297,6 @@ describe('what is baked in', () => {
           visitRule: null,
           followUpWithinMonths: null,
           advanceMinor: null,
-          offeredToCallers: true,
         },
       ],
     });
@@ -325,7 +321,6 @@ describe('what is baked in', () => {
           visitRule: null,
           followUpWithinMonths: null,
           advanceMinor: null,
-          offeredToCallers: true,
         },
         {
           id: 's2',
@@ -338,64 +333,12 @@ describe('what is baked in', () => {
           visitRule: null,
           followUpWithinMonths: null,
           advanceMinor: null,
-          offeredToCallers: true,
         },
       ],
     });
 
     expect(text).not.toContain('Medicine');
     expect(text).toMatch(/Dressing: 20 minutes, price decided at the visit, so do not quote one/);
-  });
-
-  it('leaves out a service kept off the lists the agent reads (D-039)', () => {
-    const text = render({
-      services: [
-        {
-          id: 's1',
-          name: 'Panchakarma',
-          durationMinutes: 60,
-          priceMinor: null,
-          active: true,
-          bookable: true,
-          priceAtVisit: false,
-          visitRule: null,
-          followUpWithinMonths: null,
-          advanceMinor: null,
-          offeredToCallers: false,
-        },
-      ],
-    });
-
-    expect(text).not.toContain('Panchakarma');
-  });
-
-  it('leaves out a doctor who offers only services kept off the lists (D-039)', () => {
-    const service = {
-      durationMinutes: 60,
-      priceMinor: null,
-      active: true,
-      bookable: true,
-      priceAtVisit: false,
-      visitRule: null,
-      followUpWithinMonths: null,
-      advanceMinor: null,
-    };
-    const doctor = { specialty: null, bufferMinutes: 0, active: true };
-    const text = render({
-      services: [
-        { ...service, id: 's1', name: 'Panchakarma', offeredToCallers: false },
-        { ...service, id: 's2', name: 'ECG', offeredToCallers: true },
-      ],
-      doctors: [
-        { ...doctor, id: 'd1', fullName: 'Dr Panch Vaidya', serviceIds: ['s1'] },
-        { ...doctor, id: 'd2', fullName: 'Dr Both Services', serviceIds: ['s1', 's2'] },
-        { ...doctor, id: 'd3', fullName: 'Dr Everything', serviceIds: null },
-      ],
-    });
-
-    expect(text).not.toContain('Dr Panch Vaidya');
-    expect(text).toContain('Dr Both Services');
-    expect(text).toContain('Dr Everything');
   });
 
   it('includes only the active frequently asked answers, verbatim', () => {
