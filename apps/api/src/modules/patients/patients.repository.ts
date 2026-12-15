@@ -50,6 +50,17 @@ const PATIENT_SELECT = {
 } as const;
 
 /**
+ * A minor's guardian (2026-12-15): read with one patient, never with a list. The name and the
+ * relationship are patient data. Who recorded the consent is a staff member's name.
+ */
+export type PatientDetailRow = PatientRow & {
+  readonly guardianName: string | null;
+  readonly guardianRelationship: string | null;
+  readonly guardianConsentAt: Date | null;
+  readonly guardianConsentBy: { readonly fullName: string } | null;
+};
+
+/**
  * One patient by id, or null when it does not exist, is deleted, or belongs elsewhere.
  *
  * All three cases are deliberately indistinguishable from the caller's side, which is root
@@ -59,10 +70,16 @@ export const findById = async (
   db: TenantDb,
   organisationId: string,
   id: string,
-): Promise<PatientRow | null> =>
+): Promise<PatientDetailRow | null> =>
   db.patient.findFirst({
     where: { id, organisationId, deletedAt: null },
-    select: PATIENT_SELECT,
+    select: {
+      ...PATIENT_SELECT,
+      guardianName: true,
+      guardianRelationship: true,
+      guardianConsentAt: true,
+      guardianConsentBy: { select: { fullName: true } },
+    },
   });
 
 /**
@@ -182,6 +199,11 @@ export type CreateInput = {
   readonly notes: string | null;
   readonly area: string | null;
   readonly city: string | null;
+  readonly guardianName: string | null;
+  readonly guardianRelationship: string | null;
+  /** Set together, or not at all: the database refuses one without the other. */
+  readonly guardianConsentAt: Date | null;
+  readonly guardianConsentByUserId: string | null;
 };
 
 /**
@@ -210,6 +232,10 @@ export const create = async (
       notes: input.notes,
       area: input.area,
       city: input.city,
+      guardianName: input.guardianName,
+      guardianRelationship: input.guardianRelationship,
+      guardianConsentAt: input.guardianConsentAt,
+      guardianConsentByUserId: input.guardianConsentByUserId,
     },
     select: { id: true },
   });
@@ -227,6 +253,10 @@ export type UpdateInput = {
   readonly notes?: string | null;
   readonly area?: string | null;
   readonly city?: string | null;
+  readonly guardianName?: string | null;
+  readonly guardianRelationship?: string | null;
+  readonly guardianConsentAt?: Date | null;
+  readonly guardianConsentByUserId?: string | null;
 };
 
 /**

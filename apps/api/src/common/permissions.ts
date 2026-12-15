@@ -115,6 +115,12 @@ export const MASKED_PATIENT_FIELDS = [
   'otherReports',
   'bloodReport',
   'angiography',
+  // A minor's guardian, and whether the patient is one (2026-12-15).
+  'minor',
+  'minorStated',
+  'guardianName',
+  'guardianRelationship',
+  'guardianConsentRecordedBy',
 ] as const;
 
 export type MaskablePatient = Record<string, unknown>;

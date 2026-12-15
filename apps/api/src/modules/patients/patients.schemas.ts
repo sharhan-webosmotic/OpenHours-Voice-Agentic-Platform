@@ -109,6 +109,15 @@ export const patientDetailResponseSchema = patientSummarySchema.extend({
   /** Where the patient lives: an area and a city, never a full address (2026-12-10). */
   area: z.string().nullable(),
   city: z.string().nullable(),
+  /**
+   * A minor's guardian (2026-12-15). `minor` is from the date of birth, null without one. The
+   * name and relationship are null when masked, as the patient's own fields are.
+   */
+  minor: z.boolean().nullable(),
+  guardianName: z.string().nullable(),
+  guardianRelationship: z.string().nullable(),
+  guardianConsentAt: z.string().nullable(),
+  guardianConsentRecordedBy: z.string().nullable(),
   /** Newest first, bounded. A patient's whole history is not a page a screen can hold. */
   appointments: z.array(appointmentHistoryItemSchema),
   updatedAt: z.string(),

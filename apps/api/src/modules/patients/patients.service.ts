@@ -1,5 +1,11 @@
-import type { PatientInput, PatientSex, UpdatePatientInput } from '@clinicai/shared';
-import { NotFoundError } from '../../common/errors.js';
+import {
+  clinicDayOf,
+  isMinorOn,
+  type PatientInput,
+  type PatientSex,
+  type UpdatePatientInput,
+} from '@clinicai/shared';
+import { NotFoundError, ValidationError } from '../../common/errors.js';
 import {
   MATCHES_NO_DOCTOR,
   maskPatientFields,
@@ -11,6 +17,7 @@ import {
 import { organisationInScope } from '../../common/organisation-scope.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
+import { organisationTimeZone } from '../appointments/appointments.repository.js';
 import { record, recordRead } from '../audit/audit.service.js';
 import * as repository from './patients.repository.js';
 
@@ -93,6 +100,16 @@ export type PatientListPage = {
 };
 
 export type PatientDetail = PatientView & {
+  /**
+   * A minor's guardian (2026-12-15). `minor` is from the date of birth on the clinic's own day,
+   * and null when there is none. The name and relationship are patient data, masked as the
+   * patient's own fields are. `consentRecordedBy` is the staff member who recorded it.
+   */
+  readonly minor: boolean | null;
+  readonly guardianName: string | null;
+  readonly guardianRelationship: string | null;
+  readonly guardianConsentAt: string | null;
+  readonly guardianConsentRecordedBy: string | null;
   readonly appointments: readonly {
     readonly id: string;
     readonly startAt: string;
@@ -114,6 +131,66 @@ export type PatientDetail = PatientView & {
  * UTC, which is the classic version of this bug.
  */
 const toDay = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
+
+/** The clinic's own date today, which decides whether a patient is still a minor. */
+const clinicToday = async (db: TenantDb, organisationId: string): Promise<string> =>
+  clinicDayOf(new Date(), await organisationTimeZone(db, organisationId));
+
+type GuardianState = {
+  readonly dateOfBirth: string | null;
+  readonly guardianName: string | null;
+  readonly guardianRelationship: string | null;
+  readonly consented: boolean;
+};
+
+const GUARDIAN_NEEDED =
+  'This patient is under 18. Add their parent or guardian, and record that the guardian agreed.';
+
+/**
+ * THE GUARDIAN RULES (2026-12-15), on the patient as it will be after the write.
+ *
+ * A recorded consent always names the guardian who gave it. A date of birth entered or changed
+ * to one under 18 needs a guardian who has consented, so a minor is never registered by the
+ * desk without one. Editing anything else on a minor registered before this rule is allowed,
+ * so an old record can still be corrected: the dashboard flags it instead.
+ */
+const refuseGuardianGaps = (
+  state: GuardianState,
+  dateOfBirthWritten: boolean,
+  today: string,
+): void => {
+  const named = state.guardianName !== null && state.guardianRelationship !== null;
+
+  if (state.consented && !named) {
+    throw new ValidationError(
+      'guardian consent without a named guardian',
+      'Enter the guardian’s name and relationship before recording their consent.',
+      [
+        ...(state.guardianName === null
+          ? [{ field: 'body.guardianName', message: 'is required with a consent' }]
+          : []),
+        ...(state.guardianRelationship === null
+          ? [{ field: 'body.guardianRelationship', message: 'is required with a consent' }]
+          : []),
+      ],
+    );
+  }
+
+  const minor = state.dateOfBirth !== null && isMinorOn(state.dateOfBirth, today);
+  if (dateOfBirthWritten && minor && !(named && state.consented)) {
+    throw new ValidationError('a minor saved without a guardian’s consent', GUARDIAN_NEEDED, [
+      ...(state.guardianName === null
+        ? [{ field: 'body.guardianName', message: 'is required for a patient under 18' }]
+        : []),
+      ...(state.guardianRelationship === null
+        ? [{ field: 'body.guardianRelationship', message: 'is required for a patient under 18' }]
+        : []),
+      ...(state.consented
+        ? []
+        : [{ field: 'body.guardianConsent', message: 'is required for a patient under 18' }]),
+    ]);
+  }
+};
 
 const nextView = (next: repository.NextAppointment | null): PatientView['nextAppointment'] =>
   next === null
@@ -278,10 +355,12 @@ export const get = async (
       }
     }
 
-    const [history, bounds] = await Promise.all([
+    const [history, bounds, today] = await Promise.all([
       repository.appointmentHistory(db, organisationId, patientId, HISTORY_LIMIT),
       repository.appointmentBounds(db, organisationId, [patientId], new Date()),
+      clinicToday(db, organisationId),
     ]);
+    const dateOfBirth = toDay(patient.dateOfBirth);
 
     await recordRead(db, 'patient', patientId);
 
@@ -291,13 +370,18 @@ export const get = async (
       id: patient.id,
       fullName: patient.fullName,
       phone: patient.phone,
-      dateOfBirth: toDay(patient.dateOfBirth),
+      dateOfBirth,
       sex: patient.sex,
       email: patient.email,
       contactPhone: patient.contactPhone,
       notes: patient.notes,
       area: patient.area,
       city: patient.city,
+      minor: dateOfBirth === null ? null : isMinorOn(dateOfBirth, today),
+      guardianName: patient.guardianName,
+      guardianRelationship: patient.guardianRelationship,
+      guardianConsentAt: patient.guardianConsentAt?.toISOString() ?? null,
+      guardianConsentRecordedBy: patient.guardianConsentBy?.fullName ?? null,
       lastAppointmentAt: bounds[0]?.lastAppointmentAt?.toISOString() ?? null,
       nextAppointmentAt: bounds[0]?.nextAppointmentAt?.toISOString() ?? null,
       nextAppointment: nextView(bounds[0]?.next ?? null),
@@ -356,6 +440,15 @@ export const createWithin = async (
 ): Promise<{ readonly patientId: string }> => {
   requirePermission('patients', 'write', principal);
 
+  const guardianName = input.guardianName ?? null;
+  const guardianRelationship = input.guardianRelationship ?? null;
+  const consented = input.guardianConsent === true;
+  refuseGuardianGaps(
+    { dateOfBirth: input.dateOfBirth, guardianName, guardianRelationship, consented },
+    input.dateOfBirth !== null,
+    await clinicToday(db, organisationId),
+  );
+
   const patientId = await repository.create(db, organisationId, {
     fullName: input.fullName,
     phone: input.phone,
@@ -366,6 +459,11 @@ export const createWithin = async (
     notes: input.notes,
     area: input.area ?? null,
     city: input.city ?? null,
+    guardianName,
+    guardianRelationship,
+    // Who and when come from the session, never the request (root CLAUDE.md rule 2).
+    guardianConsentAt: consented ? new Date() : null,
+    guardianConsentByUserId: consented ? principal.userId : null,
   });
 
   await record(db, {
@@ -380,6 +478,8 @@ export const createWithin = async (
       hasContactPhone: input.contactPhone != null,
       hasArea: input.area != null,
       hasCity: input.city != null,
+      hasGuardian: guardianName !== null,
+      guardianConsent: consented,
     },
   });
 
@@ -399,6 +499,57 @@ export const create = async (
   );
 };
 
+/**
+ * The guardian columns after an update. A consent belongs to the guardian who gave it, so
+ * changing the guardian's name or relationship clears a recorded one unless the same request
+ * records it again, which is what the form does when staff tick it for the new guardian.
+ */
+const guardianAfter = (
+  existing: repository.PatientDetailRow,
+  input: UpdatePatientInput,
+  userId: string,
+  now: Date,
+): {
+  readonly write: {
+    readonly guardianName?: string | null;
+    readonly guardianRelationship?: string | null;
+    readonly guardianConsentAt?: Date | null;
+    readonly guardianConsentByUserId?: string | null;
+  };
+  readonly state: {
+    readonly guardianName: string | null;
+    readonly guardianRelationship: string | null;
+    readonly consented: boolean;
+  };
+  readonly consentChange: 'recorded' | 'withdrawn' | null;
+} => {
+  const guardianName =
+    input.guardianName === undefined ? existing.guardianName : input.guardianName;
+  const guardianRelationship =
+    input.guardianRelationship === undefined
+      ? existing.guardianRelationship
+      : input.guardianRelationship;
+  const had = existing.guardianConsentAt !== null;
+  const sameGuardian =
+    guardianName === existing.guardianName &&
+    guardianRelationship === existing.guardianRelationship;
+  // Ticked again for the same guardian, the first record stands: who and when it was given.
+  const consented = input.guardianConsent ?? (had && sameGuardian);
+  const recordAnew = consented && !(had && sameGuardian);
+  const withdraw = !consented && had;
+
+  return {
+    write: {
+      ...(input.guardianName === undefined ? {} : { guardianName }),
+      ...(input.guardianRelationship === undefined ? {} : { guardianRelationship }),
+      ...(recordAnew ? { guardianConsentAt: now, guardianConsentByUserId: userId } : {}),
+      ...(withdraw ? { guardianConsentAt: null, guardianConsentByUserId: null } : {}),
+    },
+    state: { guardianName, guardianRelationship, consented },
+    consentChange: recordAnew ? 'recorded' : withdraw ? 'withdrawn' : null,
+  };
+};
+
 export const update = async (
   principal: Principal,
   requestedOrganisationId: string | undefined,
@@ -409,6 +560,22 @@ export const update = async (
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   await withOrganisationScope(principal, organisationId, 'patients.update', async (db) => {
+    const existing = await repository.findById(db, organisationId, patientId);
+    if (existing === null) {
+      throw new NotFoundError(`patient ${patientId} not reachable`, 'That patient was not found.');
+    }
+
+    const guardian = guardianAfter(existing, input, principal.userId, new Date());
+    refuseGuardianGaps(
+      {
+        dateOfBirth:
+          input.dateOfBirth === undefined ? toDay(existing.dateOfBirth) : input.dateOfBirth,
+        ...guardian.state,
+      },
+      input.dateOfBirth !== undefined,
+      await clinicToday(db, organisationId),
+    );
+
     const changed = await repository.update(db, organisationId, patientId, {
       ...(input.fullName === undefined ? {} : { fullName: input.fullName }),
       ...(input.phone === undefined ? {} : { phone: input.phone }),
@@ -424,6 +591,7 @@ export const update = async (
       ...(input.notes === undefined ? {} : { notes: input.notes }),
       ...(input.area === undefined ? {} : { area: input.area }),
       ...(input.city === undefined ? {} : { city: input.city }),
+      ...guardian.write,
     });
 
     if (changed === 0) {
@@ -435,7 +603,10 @@ export const update = async (
       entityType: 'patient',
       entityId: patientId,
       // WHICH fields changed, never what they changed to. That is the line rule 5 draws.
-      metadata: { fields: Object.keys(input).toSorted() },
+      metadata: {
+        fields: Object.keys(input).toSorted(),
+        ...(guardian.consentChange === null ? {} : { guardianConsent: guardian.consentChange }),
+      },
     });
   });
 };
