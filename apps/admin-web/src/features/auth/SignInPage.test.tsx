@@ -217,21 +217,15 @@ describe('the session ending on its own', () => {
 });
 
 describe('forgot password', () => {
-  it('is visible and disabled, and says why', async () => {
+  it('is not offered', async () => {
     const stub = stubClient();
     renderWith(<AppRoutes />, stub, ['/sign-in']);
 
-    const forgot = await screen.findByRole('button', { name: 'Forgot password?' });
+    await screen.findByRole('button', { name: 'Sign in' });
 
-    /**
-     * D-003: there is no email provider, so there is nothing to send a reset link with.
-     * Visible, because an absent control is a mystery and generates a support call.
-     * Disabled, because the prototype's version simulates sending an email, which is fine
-     * in a prototype and a lie in a product that holds patient records.
-     */
-    expect(forgot).toBeDisabled();
-    expect(forgot).toHaveAccessibleDescription(/coming soon/i);
-    expect(screen.getByText(/ask an administrator/i)).toBeInTheDocument();
+    // D-003: no email provider, so there is no reset to offer. Removed on request, 2026-12-15.
+    expect(screen.queryByRole('button', { name: /forgot password/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
   });
 });
 

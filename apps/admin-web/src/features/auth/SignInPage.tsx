@@ -30,9 +30,10 @@ import { AuthLayout } from './AuthLayout';
  * "Demo Access" is a prototype affordance: it signs you in without credentials. This
  * product holds patient records and has no demo mode, so there is no button to build.
  *
- * FORGOT PASSWORD IS VISIBLE AND DISABLED. D-003: there is no email provider, so there is
- * nothing to send a reset link with. The prototype's version simulates sending one, which
- * is fine in a prototype and a lie in production.
+ * THERE IS NO FORGOT PASSWORD CONTROL. D-003: there is no email provider, so there is
+ * nothing to send a reset link with. It used to show disabled with a "coming soon" note,
+ * and was removed at the client's request (2026-12-15). A user who forgets their password
+ * asks an administrator for a new temporary password.
  */
 
 type Fields = { readonly email: string; readonly password: string };
@@ -168,27 +169,10 @@ export const SignInPage = ({ audienceNote }: { readonly audienceNote: string }) 
           {...register('password', { required: 'Enter your password.' })}
         />
 
-        {/* The wireframe's row. "Remember me" is absent: see the header comment. */}
-        <div className="flex items-center justify-end">
-          <button
-            type="button"
-            disabled
-            className="text-xs font-semibold text-subtle disabled:cursor-not-allowed"
-            aria-describedby="forgot-note"
-          >
-            Forgot password?
-          </button>
-        </div>
-
         <Button type="submit" size="lg" fullWidth loading={isSubmitting}>
           Sign in
         </Button>
       </form>
-
-      <small id="forgot-note" className="text-xs leading-[1.6] text-subtle">
-        Password reset is coming soon. For now, ask an administrator to issue a new temporary
-        password.
-      </small>
     </AuthLayout>
   );
 };
