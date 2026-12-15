@@ -68,9 +68,14 @@ export {
 } from './ai-hours.js';
 
 export {
+  ADULT_AGE_YEARS,
+  GUARDIAN_NAME_MAX,
+  GUARDIAN_RELATIONSHIP_MAX,
   PATIENT_PLACE_MAX,
   PATIENT_SEXES,
   PATIENT_SORTS,
+  isMinorOn,
+  needsGuardian,
   patientSchema,
   updatePatientSchema,
   type PatientInput,

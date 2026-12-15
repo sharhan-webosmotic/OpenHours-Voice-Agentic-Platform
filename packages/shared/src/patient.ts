@@ -37,6 +37,35 @@ const fullName = z
 /** The longest area or city name stored. A name, not an address. */
 export const PATIENT_PLACE_MAX = 120;
 
+/** A guardian's name and their relationship to the patient, as the database bounds them. */
+export const GUARDIAN_NAME_MAX = 120;
+export const GUARDIAN_RELATIONSHIP_MAX = 60;
+
+/** The age from which a patient consents for themselves (DPDP Act: a child is under 18). */
+export const ADULT_AGE_YEARS = 18;
+
+/**
+ * Whether someone born on `dateOfBirth` is still under 18 on `today`, both as yyyy-MM-dd days
+ * in the clinic's time zone. The 18th birthday is the first adult day. Someone born on 29
+ * February becomes an adult on 1 March in a year with no 29th.
+ */
+export const isMinorOn = (dateOfBirth: string, today: string): boolean => {
+  const year = Number(dateOfBirth.slice(0, 4)) + ADULT_AGE_YEARS;
+  // Days compare as strings, so the 18th birthday is the same month and day, 18 years on.
+  return today < `${String(year).padStart(4, '0')}${dateOfBirth.slice(4)}`;
+};
+
+/**
+ * Whether a patient needs a guardian's consent (2026-12-15). A known date of birth decides.
+ * Without one, the caller's answer to the agent's "is the patient under 18?" decides, and a
+ * patient nobody asked about does not need one.
+ */
+export const needsGuardian = (
+  dateOfBirth: string | null,
+  minorStated: boolean | null,
+  today: string,
+): boolean => (dateOfBirth === null ? minorStated === true : isMinorOn(dateOfBirth, today));
+
 const optionalText = (max: number) =>
   z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
@@ -126,6 +155,15 @@ export const patientSchema = z.object({
    */
   area: optionalText(PATIENT_PLACE_MAX).optional(),
   city: optionalText(PATIENT_PLACE_MAX).optional(),
+  /**
+   * A minor's parent or guardian (2026-12-15). Optional, and blank is "not recorded". Required
+   * by the server for a patient under 18, which it decides against the clinic's own date. The
+   * consent is a yes the staff member saving the form vouches for: the server records who and
+   * when, so neither is ever sent. `false` withdraws a recorded consent.
+   */
+  guardianName: optionalText(GUARDIAN_NAME_MAX).optional(),
+  guardianRelationship: optionalText(GUARDIAN_RELATIONSHIP_MAX).optional(),
+  guardianConsent: z.boolean().optional(),
 });
 
 export type PatientInput = z.infer<typeof patientSchema>;

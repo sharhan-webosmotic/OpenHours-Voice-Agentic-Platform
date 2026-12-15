@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { patientSchema, updatePatientSchema } from './patient.js';
+import { isMinorOn, needsGuardian, patientSchema, updatePatientSchema } from './patient.js';
 
 /**
  * No real patient data in here, which is the rule for test data (root CLAUDE.md rule 6).
@@ -144,5 +144,51 @@ describe('a patient’s contact number', () => {
 
   it('refuses a number nobody could ring', () => {
     expect(patientSchema.safeParse({ ...valid, contactPhone: '12345' }).success).toBe(false);
+  });
+});
+
+describe('a minor and their guardian (2026-12-15)', () => {
+  it('is a minor until the 18th birthday, which is the first adult day', () => {
+    expect(isMinorOn('2008-12-15', '2026-12-14')).toBe(true);
+    expect(isMinorOn('2008-12-15', '2026-12-15')).toBe(false);
+    expect(isMinorOn('1990-01-01', '2026-12-15')).toBe(false);
+    expect(isMinorOn('2020-06-30', '2026-12-15')).toBe(true);
+  });
+
+  it('turns 18 on 1 March for a 29 February birthday in a year without one', () => {
+    expect(isMinorOn('2008-02-29', '2026-02-28')).toBe(true);
+    expect(isMinorOn('2008-02-29', '2026-03-01')).toBe(false);
+  });
+
+  it('lets a known date of birth decide, and the caller’s answer only without one', () => {
+    expect(needsGuardian('2010-01-01', false, '2026-12-15')).toBe(true);
+    expect(needsGuardian('1990-01-01', true, '2026-12-15')).toBe(false);
+    expect(needsGuardian(null, true, '2026-12-15')).toBe(true);
+    expect(needsGuardian(null, false, '2026-12-15')).toBe(false);
+    expect(needsGuardian(null, null, '2026-12-15')).toBe(false);
+  });
+
+  it('takes the guardian on a patient, blank as not recorded, and a consent yes or no', () => {
+    const base = { fullName: 'Test Minor', phone: '+919812300001', dateOfBirth: null, notes: null };
+
+    expect(
+      patientSchema.parse({
+        ...base,
+        guardianName: '  Test Guardian ',
+        guardianRelationship: 'Mother',
+        guardianConsent: true,
+      }),
+    ).toMatchObject({
+      guardianName: 'Test Guardian',
+      guardianRelationship: 'Mother',
+      guardianConsent: true,
+    });
+    expect(patientSchema.parse({ ...base, guardianName: '   ' })).toMatchObject({
+      guardianName: null,
+    });
+    expect(patientSchema.safeParse({ ...base, guardianName: 'x'.repeat(121) }).success).toBe(false);
+    expect(updatePatientSchema.parse({ guardianConsent: false })).toEqual({
+      guardianConsent: false,
+    });
   });
 });
