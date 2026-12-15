@@ -196,13 +196,15 @@ unused variant is a variant nobody maintains.
 The dashboard is desktop-first, because reception PCs are the main screen, but every page
 works from a 320px phone up to a 1920px monitor. The breakpoints are Tailwind's defaults.
 
-| Width         | What changes                                                                                       |
-| ------------- | -------------------------------------------------------------------------------------------------- |
-| Below 768px   | List tables become cards, controls are at least 40px tall, the report preview is one card per row  |
-| Below 1024px  | The sidebar becomes a drawer opened from a menu button in the header                               |
-| Below 1280px  | The top bar search collapses to a button that opens it over the header                             |
-| 1024px and up | The sidebar can be collapsed to an icon rail. The choice is not stored (D-002 keeps storage empty) |
-| Above 1500px  | Clinic Settings stops growing at 1200px, aligned left, so form fields stay a readable width        |
+| Width          | What changes                                                                                                                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Below 768px    | List tables become cards, controls are at least 40px tall, the report preview is one card per row                                                                                                   |
+| Below 1024px   | The sidebar becomes a drawer opened from a menu button in the header                                                                                                                                |
+| Below 1280px   | The top bar search collapses to a button that opens it over the header                                                                                                                              |
+| 1024px and up  | The sidebar can be collapsed to an icon rail. The choice is not stored (D-002 keeps storage empty)                                                                                                  |
+| 1024 to 1279px | The expanded sidebar opens over the page with a backdrop, like the drawer, and closes on the backdrop, Escape or a page chosen. The page keeps the rail's width (an upright iPad is 1024 to 1032px) |
+| 1280px and up  | The expanded sidebar sits beside the page and takes its 252px from it                                                                                                                               |
+| Above 1500px   | Clinic Settings stops growing at 1200px, aligned left, so form fields stay a readable width                                                                                                         |
 
 - **Cards, not sideways scrolling, on phones.** `Table` takes `stacked`, which turns each row
   into a two-column grid below 768px. A page places its cells with `max-md:order-*`,

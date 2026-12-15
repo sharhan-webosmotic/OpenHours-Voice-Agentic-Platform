@@ -19,6 +19,7 @@ import {
   type ConsultationService,
   type VisitHistory,
 } from './consultation.js';
+import { doctorKeptOffLists, serviceKeptOffLists } from './kept-off-lists.js';
 import { isSameSpokenName } from './name-match.js';
 import { resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
 import { organisationInScope } from '../common/organisation-scope.js';
@@ -176,6 +177,15 @@ const byName = <T extends { readonly id: string }>(
   return exact.length > 0 ? exact : rows.filter((row) => comparable(nameOf(row)).includes(wanted));
 };
 
+/**
+ * Whether the caller said this name in full: "panchakarma treatment" and "pancha karma" both name
+ * "Panchakarma". Spaces are ignored because a speech transcript splits words unpredictably.
+ */
+const namedIn = (spoken: string, name: string): boolean => {
+  const wanted = comparable(name).replaceAll(' ', '');
+  return wanted !== '' && comparable(spoken).replaceAll(' ', '').includes(wanted);
+};
+
 /** "A, B or C", for a question that names the choices. */
 const listed = (names: readonly string[]): string =>
   names.length <= 1
@@ -206,13 +216,18 @@ const SERVICE_ASK: Asked = {
   many: (matches) => `Which is the visit for: ${listed(matches)}?`,
 };
 
+/**
+ * `listed` decides which rows a question may name when it offers every choice. A row it leaves
+ * out is still found by its id or its name (D-039): only the agent's lists skip it.
+ */
 const resolveTarget = <T extends { readonly id: string }>(
   rows: readonly T[],
   nameOf: (row: T) => string,
   input: { readonly id?: string | undefined; readonly name?: string | undefined },
   asked: Asked,
+  listed: (row: T) => boolean = () => true,
 ): Resolved<T> => {
-  const all = rows.map(nameOf);
+  const all = rows.filter(listed).map(nameOf);
 
   if (input.id !== undefined) {
     const found = rows.find((row) => row.id === input.id);
@@ -295,13 +310,32 @@ const resolveDoctorService = (
    * the tiers ("follow up") means the consultation too, unless a service is called exactly that.
    */
   const consultations = services.filter(isConsultation);
+
+  /**
+   * A SERVICE KEPT OFF THE LISTS (D-039) is booked only when the caller names it in full, so a
+   * question about "therapy" never reveals it. It is never in a question that names the choices,
+   * never the default of a clinic with one service, and an id finds it as it finds any service.
+   */
+  const hidden = services.filter(serviceKeptOffLists);
+  const hiddenById = hidden.find(({ id }) => id === input.serviceId);
+  const hiddenNamed =
+    input.consultation === true || input.serviceName === undefined
+      ? []
+      : hidden.filter((service) => namedIn(input.serviceName ?? '', service.name));
+  if (hiddenById !== undefined) {
+    return { ok: true, value: { kind: 'service', service: hiddenById } };
+  }
+  if (hiddenNamed.length === 1 && hiddenNamed[0] !== undefined) {
+    return { ok: true, value: { kind: 'service', service: hiddenNamed[0] } };
+  }
+
   const rows: readonly {
     readonly id: string;
     readonly name: string;
     readonly choice: ServiceChoice;
   }[] = [
     ...services
-      .filter((service) => !isConsultation(service))
+      .filter((service) => !isConsultation(service) && !serviceKeptOffLists(service))
       .map((service) => ({
         id: service.id,
         name: service.name,
@@ -317,6 +351,21 @@ const resolveDoctorService = (
           },
         ]),
   ];
+
+  /**
+   * NOTHING LEFT TO NAME: a doctor whose only services are kept off the lists, asked for
+   * something else (D-039). A question would offer no choices, and naming their service would
+   * give it away, so the caller is offered another doctor.
+   */
+  if (rows.length === 0) {
+    return {
+      ok: false,
+      ask:
+        doctor === undefined
+          ? 'I could not find that treatment. I can have the clinic call you back.'
+          : 'That doctor does not offer this. Would you like another doctor?',
+    };
+  }
 
   /**
    * An id names that exact service, consultation or not. It is what a reschedule's refused slot
@@ -390,6 +439,7 @@ const pickDoctorAndService = (
       (row) => row.fullName,
       { id: input.doctorId, name: input.doctorName },
       DOCTOR_ASK,
+      (row) => !doctorKeptOffLists(row, targets.services),
     );
     return doctor.ok ? withDoctor(doctor.value) : { ok: false, about: 'doctor', ask: doctor.ask };
   }
@@ -669,19 +719,24 @@ export const clinicInfo = async (
      * one a caller books, and its fee, is worked out from their own record.
      */
     const consultations = clinic.services.filter(isConsultation);
-    const others = clinic.services.filter((service) => !isConsultation(service));
+    // A service kept off the lists (D-039) is neither offered nor priced unprompted.
+    const others = clinic.services.filter(
+      (service) => !isConsultation(service) && !serviceKeptOffLists(service),
+    );
+    // A doctor who offers only such services would give them away by name (D-039).
+    const doctors = clinic.doctors.filter((doctor) => !doctorKeptOffLists(doctor, clinic.services));
     const offered = [
       ...(consultations.length === 0
         ? []
         : [
-            `${CONSULTATION_OFFERED}${offeredBy(clinic.doctors, {
+            `${CONSULTATION_OFFERED}${offeredBy(doctors, {
               kind: 'consultation',
               services: consultations,
             })}`,
           ]),
       ...others.map(
         (service) =>
-          `${spokenServices([service])}${offeredBy(clinic.doctors, { kind: 'service', service })}`,
+          `${spokenServices([service])}${offeredBy(doctors, { kind: 'service', service })}`,
       ),
     ].join('; ');
 
@@ -709,7 +764,7 @@ export const clinicInfo = async (
      */
     const generalMessage = [
       `This is ${clinic.name}.`,
-      clinic.services.length === 0 ? '' : servicesMessage,
+      offered === '' ? '' : servicesMessage,
       address === '' ? '' : `The clinic is at ${address}.`,
       ...clinic.faqs.map((faq) => `${faq.question.trim()} ${faq.answer.trim()}`),
     ]
@@ -748,7 +803,7 @@ export const clinicInfo = async (
         address: address === '' ? null : address,
         hoursCollected: clinic.hoursCollected,
         hours: clinic.hours,
-        services: clinic.services,
+        services: clinic.services.filter((service) => !serviceKeptOffLists(service)),
         faqs: clinic.faqs,
       },
     );
@@ -1678,6 +1733,16 @@ export const book = async (
         }
       }
 
+      /**
+       * The caller's answers, kept for the desk. Absent is not asked, never a "no", except for a
+       * service kept off the lists (D-039): the clinic books Panchakarma with no report
+       * questions, and asked that its blood report and angiography read "No". Other reports is
+       * free text with no "no" to give, so it stays not asked. An answer the agent did send wins.
+       */
+      const namedOnly = choice.kind === 'service' && serviceKeptOffLists(choice.service);
+      const bloodReport = body.bloodReport ?? (namedOnly ? false : undefined);
+      const angiography = body.angiography ?? (namedOnly ? false : undefined);
+
       const booking = await appointments.bookWithin(
         db,
         principal,
@@ -1687,9 +1752,8 @@ export const book = async (
           doctorId: doctor.id,
           serviceId: service.value.id,
           startAt: startAt.toISOString(),
-          // The caller's answers, kept for the desk. Absent is not asked, never a "no".
-          ...(body.bloodReport === undefined ? {} : { bloodReport: body.bloodReport }),
-          ...(body.angiography === undefined ? {} : { angiography: body.angiography }),
+          ...(bloodReport === undefined ? {} : { bloodReport }),
+          ...(angiography === undefined ? {} : { angiography }),
           ...(body.otherReports === undefined ? {} : { otherReports: body.otherReports }),
         },
         { source: SOURCE, idempotencyKey: key },

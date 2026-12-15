@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWith, stubClient, user } from '../test-support/harness';
@@ -111,6 +111,68 @@ describe('the sidebar toggle', () => {
 
     expect(window.localStorage).toHaveLength(0);
     expect(window.sessionStorage).toHaveLength(0);
+  });
+});
+
+describe('the sidebar on a tablet, 1024 to 1279px wide (2026-12-15)', () => {
+  /** jsdom has no media queries: this answers the tablet query as a window of `width` would. */
+  const windowOf = (width: number) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width: 1024px') && width >= 1024 && width < 1280,
+      media: query,
+    }));
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('opens over the page, so the page keeps its width', async () => {
+    windowOf(1032);
+    const { container } = renderWith(<AppRoutes />, signedIn(), ['/patients']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand sidebar' }));
+
+    // Tailwind is not applied in jsdom, so the classes are what can be checked.
+    const layout = container.querySelector('.min-h-screen');
+    expect(layout?.className).toContain('lg:grid-cols-[76px_minmax(0,1fr)]');
+    expect(layout?.className).not.toMatch(/(^|\s)lg:grid-cols-\[252px/);
+    expect(layout?.className).toContain('xl:grid-cols-[252px_minmax(0,1fr)]');
+    expect(document.getElementById('app-sidebar')?.className).toContain('lg:max-xl:fixed');
+  });
+
+  it('closes from the backdrop', async () => {
+    windowOf(1032);
+    renderWith(<AppRoutes />, signedIn(), ['/patients']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand sidebar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse the menu' }));
+
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Collapse the menu' })).not.toBeInTheDocument();
+  });
+
+  it('closes on Escape, and after choosing a page so the page is not hidden', async () => {
+    windowOf(1032);
+    renderWith(<AppRoutes />, signedIn(), ['/patients']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand sidebar' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Services' }));
+    expect(await screen.findByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+  });
+
+  it('stays beside the page from 1280px, where Escape leaves it open', async () => {
+    windowOf(1280);
+    renderWith(<AppRoutes />, signedIn(), ['/patients']);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand sidebar' }));
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
   });
 });
 

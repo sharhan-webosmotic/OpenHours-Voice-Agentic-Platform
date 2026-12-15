@@ -116,6 +116,19 @@ const NewAppointmentButton = () => {
 
 const SIDEBAR_ID = 'app-sidebar';
 
+/**
+ * THE TABLET RANGE (2026-12-15): from 1024px, where the drawer ends, up to 1280px. An iPad held
+ * upright is 1024 to 1032px wide, and a 252px sidebar beside the page left it too narrow for the
+ * dashboard's cards. So in this range the expanded sidebar opens OVER the page, as the drawer
+ * does, and the page keeps the rail's width. From 1280px up it sits beside the page as before.
+ * Must match the `lg:max-xl:` classes below.
+ */
+const TABLET_RANGE = '(min-width: 1024px) and (max-width: 1279.98px)';
+
+/** Read at the moment of use, so a window resized or rotated since the page loaded is honoured. */
+const sidebarOverlaysPage = (): boolean =>
+  typeof window.matchMedia === 'function' && window.matchMedia(TABLET_RANGE).matches;
+
 const SidebarToggle = ({
   collapsed,
   onToggle,
@@ -186,6 +199,22 @@ export const AppShell = ({
     menuButton.current?.focus();
   }, []);
 
+  /** Escape closes the expanded sidebar only where it covers the page (the tablet range). */
+  useEffect(() => {
+    if (collapsed) {
+      return undefined;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && sidebarOverlaysPage()) {
+        setCollapsed(true);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [collapsed]);
+
   useEffect(() => {
     if (!drawerOpen) {
       return undefined;
@@ -217,8 +246,10 @@ export const AppShell = ({
     <BookingProvider>
       <div
         className={cn(
-          'grid min-h-screen bg-background lg:transition-[grid-template-columns] lg:duration-200',
-          collapsed ? 'lg:grid-cols-[76px_minmax(0,1fr)]' : 'lg:grid-cols-[252px_minmax(0,1fr)]',
+          'grid min-h-screen bg-background lg:grid-cols-[76px_minmax(0,1fr)]',
+          'xl:transition-[grid-template-columns] xl:duration-200',
+          // Only from 1280px does the open sidebar take its width from the page.
+          !collapsed && 'xl:grid-cols-[252px_minmax(0,1fr)]',
         )}
       >
         {drawerOpen && (
@@ -228,6 +259,19 @@ export const AppShell = ({
             tabIndex={-1}
             onClick={closeDrawer}
             className="fixed inset-0 z-40 cursor-default bg-scrim backdrop-blur-[3px] lg:hidden"
+          />
+        )}
+
+        {/* The same backdrop for the sidebar opened over the page in the tablet range. */}
+        {!collapsed && (
+          <button
+            type="button"
+            aria-label="Collapse the menu"
+            tabIndex={-1}
+            onClick={() => {
+              setCollapsed(true);
+            }}
+            className="fixed inset-0 z-40 hidden cursor-default bg-scrim backdrop-blur-[3px] lg:max-xl:block"
           />
         )}
 
@@ -244,7 +288,15 @@ export const AppShell = ({
               : 'max-lg:invisible max-lg:-translate-x-full max-lg:[transition:transform_200ms,visibility_0s_200ms]',
           )}
         >
-          <aside id={SIDEBAR_ID} className="sticky top-0 flex h-dvh flex-col overflow-hidden px-4">
+          <aside
+            id={SIDEBAR_ID}
+            className={cn(
+              'sticky top-0 flex h-dvh flex-col overflow-hidden px-4',
+              // Open in the tablet range: over the page, not beside it.
+              !collapsed &&
+                'lg:max-xl:fixed lg:max-xl:inset-y-0 lg:max-xl:left-0 lg:max-xl:z-50 lg:max-xl:w-[252px] lg:max-xl:border-border-chrome lg:max-xl:border-r lg:max-xl:bg-surface lg:max-xl:shadow-modal',
+            )}
+          >
             <div
               className={cn(
                 'flex h-[76px] shrink-0 items-center',
@@ -310,6 +362,10 @@ export const AppShell = ({
                       title={rail ? item.label : undefined}
                       onClick={() => {
                         setDrawerOpen(false);
+                        // Over the page, an open sidebar would hide the page just opened.
+                        if (sidebarOverlaysPage()) {
+                          setCollapsed(true);
+                        }
                       }}
                       className={({ isActive }) =>
                         cn(

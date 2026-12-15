@@ -196,6 +196,7 @@ export type ServiceRow = {
   readonly visitRule: VisitRule | null;
   readonly followUpWithinMonths: number | null;
   readonly advanceMinor: number | null;
+  readonly offeredToCallers: boolean;
 };
 
 export type DoctorRow = {
@@ -335,6 +336,7 @@ export const findClinicConfiguration = async (
           visitRule: true,
           followUpWithinMonths: true,
           advanceMinor: true,
+          offeredToCallers: true,
         },
         orderBy: { name: 'asc' },
       },
@@ -638,6 +640,7 @@ export const createService = async (
     readonly visitRule: VisitRule | null;
     readonly followUpWithinMonths: number | null;
     readonly advanceMinor: number | null;
+    readonly offeredToCallers: boolean;
   },
 ): Promise<string> => {
   const id = uuidV7();
@@ -667,6 +670,7 @@ export const updateService = async (
     readonly visitRule?: VisitRule | null;
     readonly followUpWithinMonths?: number | null;
     readonly advanceMinor?: number | null;
+    readonly offeredToCallers?: boolean;
   },
 ): Promise<boolean> => {
   const where = { id: serviceId, organisationId, deletedAt: null };

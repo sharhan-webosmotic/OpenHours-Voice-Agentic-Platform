@@ -554,3 +554,20 @@ describe('sarvamMappingSchema', () => {
     expect(result.success ? Object.keys(result.data) : []).not.toContain('toolSecret');
   });
 });
+
+describe('a service the agent books only when the caller names it (D-039)', () => {
+  const base = { name: 'Panchakarma', durationMinutes: 60, priceMinor: null, active: true };
+
+  it('is offered to callers unless the form says otherwise', () => {
+    expect(serviceSchema.parse(base)).toMatchObject({ offeredToCallers: true });
+  });
+
+  it('keeps the flag as sent, and an update leaves it alone when it does not name it', () => {
+    expect(serviceSchema.parse({ ...base, offeredToCallers: false })).toMatchObject({
+      offeredToCallers: false,
+    });
+    expect(updateServiceSchema.parse({ name: 'Panchakarma therapy' })).not.toHaveProperty(
+      'offeredToCallers',
+    );
+  });
+});
