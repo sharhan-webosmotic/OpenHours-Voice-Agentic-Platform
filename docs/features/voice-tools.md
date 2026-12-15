@@ -8,14 +8,14 @@ dashboard feature, first half. Binding choices: D-004, D-006, D-012, D-021, D-02
 All are `POST`, all under `/voice/tools`, all authenticated by the per-clinic tool secret as
 `Authorization: Bearer <secret>`, and all answer `{ ok, message, data }`.
 
-| Endpoint             | Takes                                                                                                                                                                               | Answers                                                                                  | PHI                        |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------- |
-| `clinic-info`        | `topic` (`hours`, `address`, `services`, `fees`, `visit_fee`, `general`); for `visit_fee` also `callerNumber`, `fullName`, `newPatient`, `angiography`                              | name, address, hours, services, the clinic's own answers, this caller's consultation fee | `visit_fee` only, audited  |
-| `lookup-patient`     | `callerNumber`, optional `fullName`                                                                                                                                                 | whether the caller's own line has a record                                               | yes, audited               |
-| `check-availability` | `date`, the doctor and service by id or by name, or `consultation`; for a consultation also `callerNumber`, `fullName`, `newPatient`, `angiography`                                 | bookable times, or why there are none                                                    | consultation only, audited |
-| `book`               | `callerNumber`, optional `phone` and `fullName`, `date`, `time`, doctor and service or `consultation`, and the answers `angiography`, `bloodReport`, `otherReports`, `area`, `city` | the appointment                                                                          | yes, audited               |
-| `reschedule`         | `callerNumber`, optional `appointmentId` and `fullName`, `date`, `time`                                                                                                             | the moved appointment                                                                    | yes, audited               |
-| `cancel`             | `callerNumber`, optional `appointmentId`, `fullName` and `reason`                                                                                                                   | confirmation                                                                             | yes, audited               |
+| Endpoint             | Takes                                                                                                                                                                                        | Answers                                                                                  | PHI                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------- |
+| `clinic-info`        | `topic` (`hours`, `address`, `services`, `fees`, `visit_fee`, `general`); for `visit_fee` also `callerNumber`, `fullName`, `newPatient`, `angiography`                                       | name, address, hours, services, the clinic's own answers, this caller's consultation fee | `visit_fee` only, audited  |
+| `lookup-patient`     | `callerNumber`, optional `fullName`                                                                                                                                                          | whether the caller's own line has a record                                               | yes, audited               |
+| `check-availability` | `date`, the doctor and service by id or by name, or `consultation`; for a consultation also `callerNumber`, `fullName`, `newPatient`, `angiography`                                          | bookable times, or why there are none                                                    | consultation only, audited |
+| `book`               | `callerNumber`, optional `phone` and `fullName`, `date`, `time`, doctor and service or `consultation`, and the answers `angiography`, `bloodReport`, `otherReports`, `area`, `city`, `minor` | the appointment                                                                          | yes, audited               |
+| `reschedule`         | `callerNumber`, optional `appointmentId` and `fullName`, `date`, `time`                                                                                                                      | the moved appointment                                                                    | yes, audited               |
+| `cancel`             | `callerNumber`, optional `appointmentId`, `fullName` and `reason`                                                                                                                            | confirmation                                                                             | yes, audited               |
 
 `message` is a whole short sentence, because it is spoken. It carries only what the caller said
 in this call: no stored name and no stored detail. `data` carries no stored detail either, with
@@ -64,6 +64,15 @@ agent's prompt: a price changed on the Services page is the price the next calle
 A `serviceId` always names its exact service, so a reschedule's refused slot offers times for
 the service already booked rather than choosing again. The logic is in
 `apps/api/src/voice/consultation.ts`, unit tested in `consultation.test.ts`.
+
+## A minor's booking (D-040)
+
+`book` takes `minor`, the caller's answer to whether the patient is under 18, as yes or no. It
+is the only thing the agent asks. A yes books as usual, stays `SCHEDULED` and is stored as the
+appointment's `minorStated`. The clinic cannot confirm it until staff have called back and
+recorded the parent or guardian and their consent on the patient. Absent means not asked, and
+the booking is confirmed as before. The agent should flag a yes for attention so the call back
+is not missed.
 
 ## Who the caller is
 

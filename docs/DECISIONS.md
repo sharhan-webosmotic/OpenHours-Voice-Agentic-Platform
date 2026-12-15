@@ -1205,3 +1205,42 @@ books a service with "Mention to callers" off when the caller names it, hides th
 doctor from its lists, and records the report answers as No) was merged and reverted the same
 day. It is kept, ready to merge, on the branch `feat/panchakarma-agent-booking`, with its
 D-039 entry and the matching prompt section in `docs/features/panchakarma-prompt.md`.
+
+## D-040 A minor's booking waits for their guardian's consent, recorded by staff
+
+Decided 2026-12-15 with the clinic (compliance: consent for children under the DPDP Act).
+D-039 is skipped here because it is held by the parked Panchakarma branch (D-038).
+
+**What:** the agent asks only whether the patient is under 18 and sends the answer to `book` as
+`minor` (yes or no). It never takes the guardian's name or consent on the call. A yes is stored
+on the appointment as `minor_stated`, and the agent flags the call for attention so reception
+calls back.
+
+The guardian is stored on the patient, not the appointment, so the next visit does not ask
+again: `guardian_name`, `guardian_relationship`, and `guardian_consent_at` with
+`guardian_consent_by_user_id`, the staff member who recorded it. Those two are set by the server
+from the session and the clock, never sent by the client. CHECK constraints keep a consent from
+existing without both a name and a relationship, and without who recorded it.
+
+A guardian is needed when the patient's date of birth makes them under 18 on the clinic's
+today. With no date of birth, the caller's answer decides. A date of birth always outweighs the
+answer.
+
+- **Confirming is held.** `SCHEDULED` to `CONFIRMED` is refused with 409 for a patient who needs
+  a guardian and has no consent. The appointment drawer shows a guardian panel, saved through
+  the patient update, and the Confirm button stays disabled until the consent is recorded. The
+  list marks such a row "Guardian needed".
+- **The desk form asks.** Saving a date of birth under 18 needs the guardian's name,
+  relationship and consent. A patient registered before this rule can still be edited without
+  one, as long as the date of birth is not changed.
+- **Desk bookings are not held.** They are confirmed on creation (D-027), and a visit's
+  follow-up is booked confirmed (D-032). Both still show "Guardian needed" until it is recorded.
+- **Changing the guardian clears the consent** unless it is recorded again for the new one.
+  Recording it again for the same guardian keeps the first record. Sending `false` withdraws it.
+- **Audit rows say whether a guardian exists and whether consent was recorded or withdrawn,**
+  never the guardian's name. The guardian fields are masked for platform roles.
+
+**Why:** a minor's data needs a parent's or guardian's verifiable consent, and a phone call
+cannot verify it. Staff calling back can. Holding only the confirmation keeps the agent's
+booking and the slot, so the call is not wasted, while nothing is confirmed for a minor without
+a recorded consent.
