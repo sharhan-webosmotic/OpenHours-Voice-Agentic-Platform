@@ -1199,10 +1199,9 @@ writes them, and every row keeps its default. If the exception returns, they can
 now. A Panchakarma section added to the agent's Sarvam prompt for this decision should be removed
 with it.
 
-**Panchakarma in the prompt only (2026-12-15).** The clinic chose to handle Panchakarma in the
-agent's Sarvam prompt alone, as a single case, with no setting in the system. A short-lived D-039
-brought back "Mention to callers" for it and was reverted the same day. For the agent to book it,
-the Panchakarma service is Active and Bookable like any other. The prompt then keeps it out of
-what the agent says unprompted and skips the report questions for it. The limit is accepted: the
-tools still list Panchakarma, its fee and its doctor like any service, so the prompt is the only
-thing keeping them out of a call.
+**Panchakarma parked (2026-12-15).** Neither the system nor the agent's prompt has any
+Panchakarma handling while the clinic confirms what it wants. A short-lived D-039 (the agent
+books a service with "Mention to callers" off when the caller names it, hides that service's
+doctor from its lists, and records the report answers as No) was merged and reverted the same
+day. It is kept, ready to merge, on the branch `feat/panchakarma-agent-booking`, with its
+D-039 entry and the matching prompt section in `docs/features/panchakarma-prompt.md`.
