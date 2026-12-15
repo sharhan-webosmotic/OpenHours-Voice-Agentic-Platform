@@ -78,6 +78,8 @@ export type ResolvableTargets = {
     readonly visitRule: VisitRule | null;
     readonly followUpWithinMonths: number | null;
     readonly advanceMinor: number | null;
+    /** False keeps it out of every list the agent reads out; it is still matched by name (D-039). */
+    readonly offeredToCallers: boolean;
   }[];
 };
 
@@ -90,6 +92,7 @@ const SERVICE_FIELDS = {
   visitRule: true,
   followUpWithinMonths: true,
   advanceMinor: true,
+  offeredToCallers: true,
 } as const;
 
 /** The clinic's active doctors, each with the services they are linked to. Bounded. */

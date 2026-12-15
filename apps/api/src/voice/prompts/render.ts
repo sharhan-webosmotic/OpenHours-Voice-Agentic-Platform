@@ -1,5 +1,6 @@
 import { WEEKDAYS, type ClinicReadiness } from '@clinicai/shared';
 import type { ClinicConfiguration } from '../../modules/organisations/organisations.repository.js';
+import { doctorKeptOffLists } from '../kept-off-lists.js';
 import { findPromptVersion, renderPromptTemplate, type PromptValues } from './registry.js';
 
 /**
@@ -74,7 +75,8 @@ const renderServices = (configuration: ClinicConfiguration): string =>
   bulleted(
     configuration.services
       // Only what a caller can book (D-031): a charge such as medicines is the desk's alone.
-      .filter((candidate) => candidate.active && candidate.bookable)
+      // A service kept off the lists (D-039) is not put in front of the model either.
+      .filter((candidate) => candidate.active && candidate.bookable && candidate.offeredToCallers)
       .map((candidate) => {
         const price = candidate.priceAtVisit
           ? 'price decided at the visit, so do not quote one'
@@ -85,16 +87,21 @@ const renderServices = (configuration: ClinicConfiguration): string =>
       }),
   );
 
-const renderDoctors = (configuration: ClinicConfiguration): string =>
-  bulleted(
+const renderDoctors = (configuration: ClinicConfiguration): string => {
+  // A doctor who offers only services kept off the lists would give them away (D-039).
+  const bookable = configuration.services.filter(
+    (candidate) => candidate.active && candidate.bookable,
+  );
+  return bulleted(
     configuration.doctors
-      .filter((doctor) => doctor.active)
+      .filter((doctor) => doctor.active && !doctorKeptOffLists(doctor, bookable))
       .map((doctor) =>
         doctor.specialty === null || doctor.specialty.trim() === ''
           ? doctor.fullName
           : `${doctor.fullName}, ${doctor.specialty}`,
       ),
   );
+};
 
 const renderBookingPolicy = (configuration: ClinicConfiguration): string => {
   const policy = configuration.bookingPolicy;

@@ -225,8 +225,60 @@ describe('services', () => {
         visitRule: null,
         followUpWithinMonths: null,
         advanceMinor: null,
+        // A new service is mentioned to callers, as every service was before D-039.
+        offeredToCallers: true,
       });
     });
+  });
+
+  it('adds a service the agent books only when a caller names it (D-039)', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`POST /api/v1/organisations/${ORGANISATION_ID}/services`]: {
+        status: 201,
+        body: { serviceId: SERVICE_ID },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+    await userEvent.click(await screen.findByRole('button', { name: /Add service/ }));
+    await userEvent.type(screen.getByLabelText('Service name'), 'Panchakarma');
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('switch', { name: 'Mention to callers' })).toBeChecked();
+    await userEvent.click(dialog.getByRole('switch', { name: 'Mention to callers' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => {
+      const sent = stub.calls.requests.find((request) => request.method === 'POST');
+      expect(sent?.body).toMatchObject({
+        name: 'Panchakarma',
+        offeredToCallers: false,
+      });
+    });
+  });
+
+  it('says on the card that the agent books it only when named', async () => {
+    const stub = signedIn({
+      ...baseRoutes,
+      [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+        body: {
+          ...clinic,
+          services: [
+            {
+              ...clinic.services[0],
+              name: 'Panchakarma',
+              offeredToCallers: false,
+            },
+          ],
+        },
+      },
+    });
+
+    renderWith(<ServicesPage />, stub);
+
+    expect(
+      await screen.findByText('Booked by the voice agent only when a caller names it.'),
+    ).toBeInTheDocument();
   });
 
   it('shows a consultation rule and its advance on the service card', async () => {
