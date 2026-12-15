@@ -1199,9 +1199,34 @@ writes them, and every row keeps its default. If the exception returns, they can
 now. A Panchakarma section added to the agent's Sarvam prompt for this decision should be removed
 with it.
 
-**Panchakarma parked (2026-12-15).** Neither the system nor the agent's prompt has any
-Panchakarma handling while the clinic confirms what it wants. A short-lived D-039 (the agent
-books a service with "Mention to callers" off when the caller names it, hides that service's
-doctor from its lists, and records the report answers as No) was merged and reverted the same
-day. It is kept, ready to merge, on the branch `feat/panchakarma-agent-booking`, with its
-D-039 entry and the matching prompt section in `docs/features/panchakarma-prompt.md`.
+**Superseded in part by D-039 (2026-12-15):** "Mention to callers" is back, and the agent books
+such a service when the caller names it. "Booked by callback" stays removed, and its column stays
+unread.
+
+## D-039 Panchakarma is booked by the agent only when the caller names it
+
+Built 2026-12-15 and parked until the clinic confirms it. Brings back half of D-038. The
+matching Sarvam prompt section is in `docs/features/panchakarma-prompt.md`.
+
+**What:** a service with "Mention to callers" switched off (the Services page) is in no list the
+agent reads out: not the services, the fees or the general answer, not a question that names the
+choices, and not the rendered prompt. When the caller names it in full, it is checked and booked
+like any other service: its own doctor, its own length, a free slot, and "awaiting confirmation"
+(D-027), so the desk still calls the patient to confirm. Panchakarma is the first such service.
+
+**Its doctor stays quiet.** A doctor whose bookable services are all kept off the lists is left
+out of every doctor list the agent reads, so a misheard doctor name cannot reveal them. They are
+still found by name. Asked for anything else, they answer "That doctor does not offer this", so
+their service is never named. A doctor linked to no service offers everything and is never hidden.
+
+**The report answers are No.** The clinic books Panchakarma without the blood report, other
+reports and angiography questions, and asked that the answers read No rather than "not asked". So
+a booking for such a service stores blood report and angiography as No when the agent sent no
+answer. Other reports is free text with no "no" to give, so it stays not asked. Every other
+service keeps the rule that an answer nobody gave is not asked, never a No.
+
+**No migration.** The column `services.offered_to_callers` is the one D-038 added and kept. Every
+service keeps its default (on), so nothing changes until the clinic switches Panchakarma off.
+
+**Why:** the clinic wants Panchakarma in the appointment list, not only as a flagged call, while
+still not offering it to callers who did not ask for it.

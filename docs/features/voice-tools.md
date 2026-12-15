@@ -65,6 +65,29 @@ A `serviceId` always names its exact service, so a reschedule's refused slot off
 the service already booked rather than choosing again. The logic is in
 `apps/api/src/voice/consultation.ts`, unit tested in `consultation.test.ts`.
 
+## A service the agent books only when the caller names it (D-039)
+
+One setting on each service, on the Services page: **Mention to callers**, on by default.
+
+Off keeps the service out of every list the agent reads out: `clinic-info` services, fees and
+general, the questions that name the choices, the one-service default, and the rendered prompt.
+It is still found when the caller says its whole name, spaces ignored, so "pancha karma
+treatment" finds "Panchakarma" and "karma" does not. An id finds it as it finds any service.
+Once found, it is booked like any other service: its doctor, its length, a free slot, and
+"awaiting confirmation".
+
+- **Its doctor stays quiet too.** A doctor whose bookable services are all kept off the lists
+  is left out of every doctor list: the "could not find that doctor" question, the doctors named
+  after each service in `clinic-info`, and the rendered prompt. They are still found by name
+- **Asked for something else**, such a doctor answers "That doctor does not offer this. Would
+  you like another doctor?", so their service is never named
+- **The report answers.** A booking for such a service stores blood report and angiography as
+  No when the agent sent no answer (the clinic books Panchakarma without asking). Other reports
+  is free text and stays not asked
+
+Consultations ignore the setting: they are already offered as one "Consultation" entry. The
+rule lives in `apps/api/src/voice/kept-off-lists.ts`.
+
 ## Who the caller is
 
 **The caller's own line, never a number they speak** (Feature 3 review, C2 and I6). Before
