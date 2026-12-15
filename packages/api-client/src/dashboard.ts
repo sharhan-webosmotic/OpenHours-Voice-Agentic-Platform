@@ -122,6 +122,18 @@ export type PatientDetail = PatientSummary & {
   /** Where the patient lives: an area and a city, never a full address (2026-12-10). */
   readonly area: string | null;
   readonly city: string | null;
+  /**
+   * Under 18 on the clinic's today, from the date of birth (2026-12-15). Null when no date of
+   * birth is recorded, and for a platform role's masked read.
+   */
+  readonly minor: boolean | null;
+  /** PHI: the parent or guardian a minor comes with, and how they are related. */
+  readonly guardianName: string | null;
+  readonly guardianRelationship: string | null;
+  /** ISO UTC. When staff recorded that the guardian agreed. Null until then. */
+  readonly guardianConsentAt: string | null;
+  /** The staff member who recorded the consent. */
+  readonly guardianConsentRecordedBy: string | null;
   readonly updatedAt: string;
   readonly appointments: readonly PatientAppointment[];
 };
@@ -192,6 +204,22 @@ export type AppointmentView = {
   readonly bookedPriceMinor: number | null;
   /** ISO UTC. The start it had when confirmed, which bounds a confirmed move (D-036). */
   readonly confirmedStartAt: string | null;
+  /**
+   * The caller's answer to the agent's under-18 question (2026-12-15). Null when not asked, and
+   * for a platform role's masked read.
+   */
+  readonly minorStated: boolean | null;
+  /**
+   * The patient's guardian, and whether one is needed: a minor by date of birth or, with none
+   * recorded, by the caller's answer. A needed guardian without consent holds the confirmation.
+   * Null for a platform role's masked read.
+   */
+  readonly guardian: {
+    readonly needed: boolean;
+    readonly name: string | null;
+    readonly relationship: string | null;
+    readonly consentAt: string | null;
+  } | null;
 };
 
 export type AppointmentBilling = {

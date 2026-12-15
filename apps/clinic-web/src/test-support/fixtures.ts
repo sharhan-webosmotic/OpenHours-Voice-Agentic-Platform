@@ -179,6 +179,8 @@ export const appointment: AppointmentView = {
   billing: null,
   bookedPriceMinor: 50000,
   confirmedStartAt: null,
+  minorStated: null,
+  guardian: { needed: false, name: null, relationship: null, consentAt: null },
 };
 
 export const patientList: PatientListPage = {
@@ -210,6 +212,11 @@ export const patientDetail: PatientDetail = {
   notes: 'Prefers morning appointments.',
   area: null,
   city: null,
+  minor: false,
+  guardianName: null,
+  guardianRelationship: null,
+  guardianConsentAt: null,
+  guardianConsentRecordedBy: null,
   updatedAt: '2026-10-01T00:00:00.000Z',
   appointments: [
     {
