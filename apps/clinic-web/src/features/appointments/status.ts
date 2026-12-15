@@ -76,3 +76,16 @@ export const sourceLabel = (source: AppointmentSource): string => {
       return 'Imported';
   }
 };
+
+/**
+ * A minor's open booking whose guardian has not agreed yet (2026-12-15): the row says so, so
+ * the call back is not missed. A past or closed visit is not chased.
+ */
+export const guardianOutstanding = (appointment: {
+  readonly status: AppointmentStatus;
+  readonly guardian: { readonly needed: boolean; readonly consentAt: string | null } | null;
+}): boolean =>
+  (appointment.status === 'SCHEDULED' || appointment.status === 'CONFIRMED') &&
+  appointment.guardian !== null &&
+  appointment.guardian.needed &&
+  appointment.guardian.consentAt === null;

@@ -20,6 +20,7 @@ import { sourceLabel, statusBadge, statusLabel } from './status';
 import { VisitBill } from './VisitBill';
 import { useClinic } from '../clinic/api';
 import { DoctorStatusBadge } from '../clinic/DoctorStatusBadge';
+import { GuardianPanel, useGuardian } from './GuardianPanel';
 
 /**
  * The booked doctor with their status chip (2026-12-04), looked up in the clinic data the
@@ -220,6 +221,7 @@ export const AppointmentDetail = ({
       : [['Cancellation reason', appointment.cancellationReason] as const]),
   ];
 
+  const guardian = useGuardian(appointment);
   const completed = appointment.status === 'COMPLETED';
   const awaitsConfirmation =
     canWrite &&
@@ -344,17 +346,22 @@ export const AppointmentDetail = ({
                   Awaiting confirmation
                 </strong>
                 <span className="text-muted text-xs">
-                  {appointment.source === 'VOICE_AGENT'
-                    ? 'Booked by the AI receptionist. Confirm once the clinic is happy with it.'
-                    : 'Confirm once the time is agreed with the patient.'}
+                  {guardian.missing
+                    ? 'A minor’s booking is confirmed once their guardian has agreed. Record it below.'
+                    : appointment.source === 'VOICE_AGENT'
+                      ? 'Booked by the AI receptionist. Confirm once the clinic is happy with it.'
+                      : 'Confirm once the time is agreed with the patient.'}
                 </span>
               </div>
-              {/* Ink, not the accent: "Mark as visited" is this panel's primary action. */}
+              {/*
+               * Ink, not the accent: "Mark as visited" is this panel's primary action. Held for a
+               * minor without a guardian's consent, which the server refuses too (2026-12-15).
+               */}
               <Button
                 kind="ink"
                 fullWidth
                 loading={changing.isLoading}
-                disabled={busy}
+                disabled={busy || guardian.missing}
                 onClick={() => {
                   void act(
                     () =>
@@ -366,6 +373,16 @@ export const AppointmentDetail = ({
                 Confirm appointment
               </Button>
             </div>
+          )}
+
+          {guardian.shown && (
+            <GuardianPanel
+              // Remounted when the saved guardian changes, so the form starts from what is stored.
+              key={`${guardian.name ?? ''}|${guardian.relationship ?? ''}|${guardian.consentAt ?? ''}`}
+              appointment={appointment}
+              guardian={guardian}
+              timeZone={timeZone}
+            />
           )}
 
           {(completed || appointment.prescription !== null || appointment.followUp !== null) && (

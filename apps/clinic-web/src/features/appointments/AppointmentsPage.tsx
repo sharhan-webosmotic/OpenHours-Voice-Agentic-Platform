@@ -38,7 +38,7 @@ import { PaymentChip } from './Charges';
 import { useBooking } from './BookingProvider';
 import { RescheduleForm } from './RescheduleForm';
 import { useAppointmentQuery, useAppointmentsQuery } from './api';
-import { statusBadge, statusLabel } from './status';
+import { guardianOutstanding, statusBadge, statusLabel } from './status';
 import { DayView, MonthView, WeekView, weekStart } from './views';
 
 /**
@@ -718,9 +718,15 @@ export const AppointmentsPage = () => {
                         </span>
                       </Cell>
                       <Cell className="max-md:order-2 max-md:justify-self-end">
-                        <Badge kind={statusBadge(appointment.status, appointment.source)}>
-                          {statusLabel(appointment.status, appointment.source)}
-                        </Badge>
+                        <span className="flex flex-col items-start gap-1 max-md:items-end">
+                          <Badge kind={statusBadge(appointment.status, appointment.source)}>
+                            {statusLabel(appointment.status, appointment.source)}
+                          </Badge>
+                          {/* A minor's booking still waiting on their guardian (2026-12-15). */}
+                          {guardianOutstanding(appointment) && (
+                            <Badge kind="warning">Guardian needed</Badge>
+                          )}
+                        </span>
                       </Cell>
                       {/*
                        * THE BILL IN ITS OWN COLUMN (2026-12-01): the total, bold, and how it was
