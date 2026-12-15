@@ -140,6 +140,12 @@ const SidebarToggle = ({
 }) => {
   const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   const Glyph = collapsed ? ChevronRight : ChevronLeft;
+  /*
+   * THE DRAWER'S ICONS IN THE TABLET RANGE (2026-12-15). There the sidebar opens over the page
+   * as the drawer does, so it shows the drawer's menu and close icons, not the chevrons that
+   * mean "push the page aside" from 1280px up.
+   */
+  const TabletGlyph = collapsed ? Menu : X;
 
   return (
     <button
@@ -151,8 +157,14 @@ const SidebarToggle = ({
       onClick={onToggle}
       className={cn('group grid size-10 shrink-0 place-items-center rounded-full', className)}
     >
-      <span className="grid size-7 place-items-center rounded-full border border-border-strong bg-surface text-muted shadow-control transition-colors group-hover:text-default">
-        <Glyph size={14} strokeWidth={2.25} aria-hidden="true" />
+      <span className="grid size-7 place-items-center rounded-full border border-border-strong bg-surface text-muted shadow-control transition-colors group-hover:text-default lg:max-xl:size-9">
+        <Glyph size={14} strokeWidth={2.25} aria-hidden="true" className="lg:max-xl:hidden" />
+        <TabletGlyph
+          size={collapsed ? 18 : 16}
+          strokeWidth={collapsed ? 2 : 2.25}
+          aria-hidden="true"
+          className="hidden lg:max-xl:block"
+        />
       </span>
     </button>
   );
