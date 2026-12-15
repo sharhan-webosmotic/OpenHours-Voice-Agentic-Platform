@@ -39,7 +39,7 @@ export const Table = ({
     <table
       className={cn(
         'w-full border-collapse text-sm',
-        stacked && 'max-md:block md:max-lg:[&_td]:px-3 md:max-lg:[&_th]:px-3',
+        stacked && 'max-md:block md:max-2xl:[&_td]:px-3 md:max-2xl:[&_th]:px-3',
       )}
     >
       <caption className="sr-only">{caption}</caption>

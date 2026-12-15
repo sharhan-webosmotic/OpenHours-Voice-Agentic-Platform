@@ -597,7 +597,12 @@ export const AppointmentsPage = () => {
             <>
               <Table
                 caption={SORT_CAPTIONS[sort]}
-                head={['When', 'Patient', 'Doctor & service', 'Status', 'Amount', '']}
+                /*
+                 * ONE "VISIT" COLUMN FOR THE BILL AND THE OUTCOME (2026-12-15). A row has the
+                 * outcome buttons while the visit is open and the bill once it is closed, never
+                 * both, so two columns spent a laptop's width on a gap in every row.
+                 */
+                head={['When', 'Patient', 'Doctor & service', 'Status', 'Visit']}
                 stacked
               >
                 {list.data.items.map((appointment) => {
@@ -685,8 +690,11 @@ export const AppointmentsPage = () => {
                       </Cell>
                       <Cell className="max-md:order-1">
                         <span className="flex items-center gap-3">
-                          <Avatar name={appointment.patient.fullName} />
-                          <span className="flex min-w-0 flex-col">
+                          {/* Off on a laptop's table, where its width is a column's worth of text. */}
+                          <span className="contents md:max-2xl:hidden">
+                            <Avatar name={appointment.patient.fullName} />
+                          </span>
+                          <span className="flex min-w-0 flex-col md:max-2xl:max-w-[9rem]">
                             <button
                               type="button"
                               aria-label={`Open the appointment for ${appointment.patient.fullName ?? 'this patient'}`}
@@ -695,7 +703,7 @@ export const AppointmentsPage = () => {
                                 setPlayRecording(false);
                                 setSelected(appointment);
                               }}
-                              className="truncate rounded-sm text-left font-semibold text-default hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+                              className="line-clamp-2 break-words rounded-sm text-left font-semibold text-default hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
                             >
                               {appointment.patient.fullName ?? 'Name hidden'}
                             </button>
@@ -708,8 +716,12 @@ export const AppointmentsPage = () => {
                         </span>
                       </Cell>
                       <Cell className="max-md:order-5 max-md:col-span-2">
-                        <span className="flex min-w-0 flex-col gap-0.5">
-                          <span className="truncate font-medium text-default text-sm">
+                        {/*
+                         * Wrapped to two lines within a width, never cut: "Follow up (<1.5 Years)"
+                         * and "(>1.5 Years)" differ only at the end of the name.
+                         */}
+                        <span className="flex min-w-0 flex-col gap-0.5 md:max-w-[11rem] 2xl:max-w-[16rem]">
+                          <span className="line-clamp-2 break-words font-medium text-default text-sm">
                             {appointment.service?.name ?? 'No service'}
                           </span>
                           <span className="truncate text-muted text-xs">
@@ -729,37 +741,40 @@ export const AppointmentsPage = () => {
                         </span>
                       </Cell>
                       {/*
-                       * THE BILL IN ITS OWN COLUMN (2026-12-01): the total, bold, and how it was
-                       * paid as a small chip with its icon. A dash for a visit not billed yet,
-                       * nothing for one still open. Null billing for a role that may not read it.
+                       * THE BILL, bold, with how it was paid as a small chip (2026-12-01). "Not
+                       * billed" for a visit closed without one. Null billing for a role that may
+                       * not read it. While the visit is open, its outcome buttons instead.
                        */}
-                      <Cell className="max-md:order-4 max-md:justify-self-end">
-                        {appointment.billing !== null ? (
-                          <span className="inline-flex items-center gap-2">
-                            <strong className="font-bold text-[0.9375rem] text-default tabular-nums">
-                              {formatMoney(appointment.billing.totalMinor)}
-                            </strong>
-                            {appointment.billing.paymentMode !== null && (
-                              <PaymentChip mode={appointment.billing.paymentMode} />
-                            )}
-                          </span>
-                        ) : appointment.status === 'COMPLETED' ? (
-                          <span className="text-subtle text-sm">Not billed</span>
-                        ) : null}
-                      </Cell>
-                      <Cell className="text-right max-md:order-6 max-md:col-span-2 max-md:text-left">
-                        {canWrite &&
-                          (appointment.status === 'SCHEDULED' ||
-                            appointment.status === 'CONFIRMED') && (
-                            <RowOutcome
-                              appointment={appointment}
-                              timeZone={timeZone}
-                              onVisited={() => {
-                                setOutcomeFor(appointment);
-                              }}
-                            />
+                      {appointment.billing !== null || appointment.status === 'COMPLETED' ? (
+                        <Cell className="max-md:order-4 max-md:justify-self-end">
+                          {appointment.billing !== null ? (
+                            <span className="inline-flex items-center gap-2">
+                              <strong className="font-bold text-[0.9375rem] text-default tabular-nums">
+                                {formatMoney(appointment.billing.totalMinor)}
+                              </strong>
+                              {appointment.billing.paymentMode !== null && (
+                                <PaymentChip mode={appointment.billing.paymentMode} />
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-subtle text-sm">Not billed</span>
                           )}
-                      </Cell>
+                        </Cell>
+                      ) : (
+                        <Cell className="max-md:order-6 max-md:col-span-2">
+                          {canWrite &&
+                            (appointment.status === 'SCHEDULED' ||
+                              appointment.status === 'CONFIRMED') && (
+                              <RowOutcome
+                                appointment={appointment}
+                                timeZone={timeZone}
+                                onVisited={() => {
+                                  setOutcomeFor(appointment);
+                                }}
+                              />
+                            )}
+                        </Cell>
+                      )}
                     </Row>
                   );
                 })}

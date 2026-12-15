@@ -121,8 +121,11 @@ export const RowOutcome = ({
      * BUTTONS, NOT CHIPS (2026-11-30): white, squared, bordered and shadowed, with colour only
      * on the icon, joined as one control, so they never read as the coloured status pill beside
      * them. Each takes its colour on hover.
+     *
+     * On a laptop's table (2026-12-15) Confirm takes a row of its own above the other two, so
+     * three buttons do not push the table wider than the screen.
      */
-    <span className="inline-flex overflow-hidden rounded-lg border max-md:flex max-md:w-full border-border-chrome bg-surface shadow-control">
+    <span className="inline-flex overflow-hidden rounded-lg border max-md:flex max-md:w-full md:max-2xl:inline-grid md:max-2xl:grid-cols-[auto_auto] border-border-chrome bg-surface shadow-control">
       {/*
        * CONFIRM, while a booking still waits for it (2026-11-30): an AI receptionist's booking,
        * or a desk booking made before D-027 confirmed those as they are made. One click, as it
@@ -137,7 +140,7 @@ export const RowOutcome = ({
             event.stopPropagation();
             void confirm();
           }}
-          className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap max-md:h-10 max-md:flex-1 max-md:justify-center max-md:px-2 border-border-chrome border-r px-3 font-semibold text-default text-xs transition-colors hover:bg-accent-surface hover:text-accent disabled:opacity-50"
+          className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap max-md:h-10 max-md:flex-1 max-md:justify-center max-md:px-2 md:max-2xl:col-span-2 md:max-2xl:justify-center md:max-2xl:border-r-0 md:max-2xl:border-b border-border-chrome border-r px-3 font-semibold text-default text-xs transition-colors hover:bg-accent-surface hover:text-accent disabled:opacity-50"
         >
           <CalendarCheck size={14} aria-hidden="true" className="text-accent" />
           {failedConfirm ? 'Not saved, retry' : 'Confirm'}
