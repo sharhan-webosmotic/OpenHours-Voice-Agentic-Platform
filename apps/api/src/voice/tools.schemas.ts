@@ -285,6 +285,11 @@ export const bookBodySchema = z.object({
    */
   bloodReport: yesNo,
   otherReports: optional(z.string().trim().max(500)),
+  /**
+   * The caller's answer to "is the patient under 18?" (2026-12-15), kept on the appointment. A
+   * yes holds its confirmation until staff record the guardian's consent on a call back.
+   */
+  minor: yesNo,
   /** Kept only on a NEW record. No tool edits an existing patient. */
   area: place,
   city: place,

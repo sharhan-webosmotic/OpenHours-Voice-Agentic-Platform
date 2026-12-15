@@ -4,6 +4,7 @@ import {
   clinicDayOf,
   confirmedMoveWindow,
   holdsSlot,
+  needsGuardian,
   permissionScope,
   startOfClinicDay,
   weekdayOf,
@@ -113,6 +114,19 @@ export type AppointmentView = {
   readonly bloodReport: boolean | null;
   readonly otherReports: string | null;
   readonly angiography: boolean | null;
+  /** PHI: the caller's answer to "is the patient under 18?" (2026-12-15). Null is not asked. */
+  readonly minorStated: boolean | null;
+  /**
+   * A minor's guardian (2026-12-15). `needed` is whether the patient is a minor: by their date
+   * of birth on the clinic's own day, or by the caller's answer when there is none. An agent
+   * booking for a minor is confirmed only once `consentAt` is set. Null when masked.
+   */
+  readonly guardian: {
+    readonly needed: boolean;
+    readonly name: string | null;
+    readonly relationship: string | null;
+    readonly consentAt: string | null;
+  } | null;
   /** The prescription the visit was closed with (D-024). Null until then, and when masked. */
   readonly prescription: {
     readonly id: string;
@@ -173,7 +187,14 @@ const billingOf = (row: repository.AppointmentListRow): AppointmentBilling | nul
 const billingVisibleTo = (principal: Principal): boolean =>
   permissionScope(principal.role, 'visit_charges', 'read') !== false;
 
-const toView = (row: repository.AppointmentListRow): AppointmentView => ({
+/** The patient's date of birth as a clinic day, which it is stored as. */
+const birthDay = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
+
+/** Whether this appointment's patient needs a guardian's consent, on the clinic's `today`. */
+const guardianNeeded = (row: repository.AppointmentListRow, today: string): boolean =>
+  needsGuardian(birthDay(row.patient.dateOfBirth), row.minorStated, today);
+
+const toView = (row: repository.AppointmentListRow, today: string): AppointmentView => ({
   id: row.id,
   startAt: row.startAt.toISOString(),
   endAt: row.endAt.toISOString(),
@@ -182,6 +203,13 @@ const toView = (row: repository.AppointmentListRow): AppointmentView => ({
   patient: { id: row.patient.id, fullName: row.patient.fullName, phone: row.patient.phone },
   doctor: { id: row.doctor.id, fullName: row.doctor.fullName },
   service: row.service,
+  minorStated: row.minorStated,
+  guardian: {
+    needed: guardianNeeded(row, today),
+    name: row.patient.guardianName,
+    relationship: row.patient.guardianRelationship,
+    consentAt: row.patient.guardianConsentAt?.toISOString() ?? null,
+  },
   cancelledAt: row.cancelledAt?.toISOString() ?? null,
   cancellationReason: row.cancellationReason,
   rescheduledFromId: row.rescheduledFromId,
@@ -231,6 +259,9 @@ const maskView = (view: AppointmentView): AppointmentView => ({
   bloodReport: null,
   otherReports: null,
   angiography: null,
+  // Whether the patient is a minor, and who their guardian is (2026-12-15).
+  minorStated: null,
+  guardian: null,
   // Clinical records: a platform role has no grant to prescriptions or follow-ups at all.
   prescription: null,
   followUp: null,
@@ -381,6 +412,7 @@ const listWithin = async (
 
   const page = rows.slice(0, query.limit);
   const masked = shouldMask(scope, false);
+  const today = clinicDayOf(new Date(), await repository.organisationTimeZone(db, organisationId));
 
   await recordRead(db, 'appointment', undefined, {
     count: page.length,
@@ -394,7 +426,7 @@ const listWithin = async (
       principal,
       organisationId,
       page.map((row) => {
-        const view = masked ? maskView(toView(row)) : toView(row);
+        const view = masked ? maskView(toView(row, today)) : toView(row, today);
         return billingVisibleTo(principal) ? view : { ...view, billing: null };
       }),
     ),
@@ -422,7 +454,8 @@ const getWithin = async (
 
   await recordRead(db, 'appointment', appointmentId);
 
-  const full = toView(row);
+  const today = clinicDayOf(new Date(), await repository.organisationTimeZone(db, organisationId));
+  const full = toView(row, today);
   const view = billingVisibleTo(principal) ? full : { ...full, billing: null };
   const [withCall] = await withBookingCalls(db, principal, organisationId, [
     shouldMask(scope, false) ? maskView(view) : view,
@@ -628,6 +661,11 @@ export const bookWithin = async (
     readonly source: AppointmentSource;
     readonly idempotencyKey?: string | undefined;
     readonly now?: Date | undefined;
+    /**
+     * The caller's answer to "is the patient under 18?" (2026-12-15). Only the voice agent asks
+     * it: the desk enters a date of birth, so it is an option here and not in the API body.
+     */
+    readonly minorStated?: boolean | undefined;
   },
 ): Promise<BookingResult> => {
   requirePermission('appointments', 'write', principal);
@@ -704,6 +742,7 @@ export const bookWithin = async (
     bloodReport: input.bloodReport ?? null,
     otherReports: input.otherReports ?? null,
     angiography: input.angiography ?? null,
+    minorStated: options.minorStated ?? null,
     priceMinor,
   });
 
@@ -720,7 +759,8 @@ export const bookWithin = async (
       hasBookingAnswers:
         (input.bloodReport ?? null) !== null ||
         (input.otherReports ?? null) !== null ||
-        (input.angiography ?? null) !== null,
+        (input.angiography ?? null) !== null ||
+        (options.minorStated ?? null) !== null,
     },
   });
 
@@ -1005,6 +1045,22 @@ export const changeStatusWithin = async (
     );
   }
 
+  /**
+   * A MINOR'S BOOKING WAITS FOR THEIR GUARDIAN (2026-12-15). The agent books it awaiting
+   * confirmation, staff call the guardian back, and confirming it is what records that this
+   * happened. Only this step is held: the desk's own bookings and a visit's follow-up are
+   * confirmed as they are made, so closing a visit can never fail on it.
+   */
+  if (to === 'CONFIRMED' && existing.patient.guardianConsentAt === null) {
+    const timeZone = await repository.organisationTimeZone(db, organisationId);
+    if (guardianNeeded(existing, clinicDayOf(now, timeZone))) {
+      throw new ConflictError(
+        `appointment ${appointmentId} is a minor's with no guardian consent`,
+        'This patient is under 18. Record their parent or guardian and the guardian’s consent before confirming.',
+      );
+    }
+  }
+
   const changed = await repository.changeStatus(
     db,
     organisationId,
@@ -1132,7 +1188,10 @@ const agendaWithin = async (
     to: to.toISOString(),
     timeZone,
     counts,
-    appointments: rows.map((row) => (masked ? maskView(toView(row)) : toView(row))),
+    appointments: rows.map((row) => {
+      const today = clinicDayOf(new Date(), timeZone);
+      return masked ? maskView(toView(row, today)) : toView(row, today);
+    }),
   };
 };
 

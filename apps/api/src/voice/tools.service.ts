@@ -1692,7 +1692,11 @@ export const book = async (
           ...(body.angiography === undefined ? {} : { angiography: body.angiography }),
           ...(body.otherReports === undefined ? {} : { otherReports: body.otherReports }),
         },
-        { source: SOURCE, idempotencyKey: key },
+        {
+          source: SOURCE,
+          idempotencyKey: key,
+          ...(body.minor === undefined ? {} : { minorStated: body.minor }),
+        },
       );
 
       return { ok: true as const, on: spokenDay(day), booking };

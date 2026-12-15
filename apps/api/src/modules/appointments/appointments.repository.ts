@@ -34,6 +34,8 @@ export type AppointmentRow = {
   readonly bloodReport: boolean | null;
   readonly otherReports: string | null;
   readonly angiography: boolean | null;
+  /** PHI: the caller's answer to "is the patient under 18?" (2026-12-15). Null is not asked. */
+  readonly minorStated: boolean | null;
   /** The listed price when booked, which the visit charges for the booked service (D-031). */
   readonly priceMinor: number | null;
   /** The start it had when confirmed, which bounds a confirmed move (D-036). Null until then. */
@@ -59,6 +61,7 @@ const APPOINTMENT_SELECT = {
   bloodReport: true,
   otherReports: true,
   angiography: true,
+  minorStated: true,
   priceMinor: true,
   confirmedStartAt: true,
   paymentMode: true,
@@ -68,7 +71,18 @@ const APPOINTMENT_SELECT = {
 /** The joined columns a list row shows, which is three names and no more. */
 const LIST_SELECT = {
   ...APPOINTMENT_SELECT,
-  patient: { select: { id: true, fullName: true, phone: true } },
+  patient: {
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      // Whether the patient is a minor, and whether their guardian consented (2026-12-15).
+      dateOfBirth: true,
+      guardianName: true,
+      guardianRelationship: true,
+      guardianConsentAt: true,
+    },
+  },
   doctor: { select: { id: true, fullName: true } },
   service: { select: { id: true, name: true, durationMinutes: true } },
   /** The visit's issued prescription and its open follow-up, at most one of each (D-024). */
@@ -94,7 +108,15 @@ const LIST_SELECT = {
 } as const;
 
 export type AppointmentListRow = AppointmentRow & {
-  readonly patient: { readonly id: string; readonly fullName: string; readonly phone: string };
+  readonly patient: {
+    readonly id: string;
+    readonly fullName: string;
+    readonly phone: string;
+    readonly dateOfBirth: Date | null;
+    readonly guardianName: string | null;
+    readonly guardianRelationship: string | null;
+    readonly guardianConsentAt: Date | null;
+  };
   readonly doctor: { readonly id: string; readonly fullName: string };
   readonly service: {
     readonly id: string;
@@ -298,6 +320,7 @@ export type CreateInput = {
   readonly bloodReport?: boolean | null;
   readonly otherReports?: string | null;
   readonly angiography?: boolean | null;
+  readonly minorStated?: boolean | null;
   /** Required, so no path can book without deciding what price the booking was made at. */
   readonly priceMinor: number | null;
   /** Set when the row is created confirmed, or carried from the row a reschedule replaces. */
@@ -328,6 +351,7 @@ export const create = async (
       ...(input.bloodReport === undefined ? {} : { bloodReport: input.bloodReport }),
       ...(input.otherReports === undefined ? {} : { otherReports: input.otherReports }),
       ...(input.angiography === undefined ? {} : { angiography: input.angiography }),
+      ...(input.minorStated === undefined ? {} : { minorStated: input.minorStated }),
       priceMinor: input.priceMinor,
       ...(input.confirmedStartAt === undefined ? {} : { confirmedStartAt: input.confirmedStartAt }),
     },

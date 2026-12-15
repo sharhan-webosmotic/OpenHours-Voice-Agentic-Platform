@@ -98,6 +98,17 @@ export const appointmentSchema = z.object({
   bloodReport: z.boolean().nullable(),
   otherReports: z.string().nullable(),
   angiography: z.boolean().nullable(),
+  /** PHI: the caller's "is the patient under 18?" answer (2026-12-15). Null is not asked. */
+  minorStated: z.boolean().nullable(),
+  /** A minor's guardian (2026-12-15). Confirming waits for `consentAt` when `needed`. */
+  guardian: z
+    .object({
+      needed: z.boolean(),
+      name: z.string().nullable(),
+      relationship: z.string().nullable(),
+      consentAt: z.string().nullable(),
+    })
+    .nullable(),
   prescription: z
     .object({ id: z.uuid(), issuedAt: z.string().nullable(), contentType: z.string().nullable() })
     .nullable(),
