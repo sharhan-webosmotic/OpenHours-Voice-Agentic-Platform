@@ -1,13 +1,20 @@
 import { useState, type ReactNode } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Mars, Venus } from 'lucide-react';
-import { patientSchema, type PatientInput, type PatientSex } from '@clinicai/shared';
+import {
+  isClinicDay,
+  isMinorOn,
+  patientSchema,
+  type PatientInput,
+  type PatientSex,
+} from '@clinicai/shared';
 import type { PatientDetail } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { DateField } from '../../components/ui/DatePicker';
 import { Field } from '../../components/ui/Field';
 import { TextAreaField } from '../../components/ui/Input';
+import { Toggle } from '../../components/ui/Toggle';
 import { Overlay } from '../../components/ui/Overlay';
 import { cn } from '../../components/ui/cn';
 import { clinicToday } from '../../lib/clinicTime';
@@ -107,8 +114,22 @@ export const PatientForm = ({
       notes: patient?.notes ?? '',
       area: patient?.area ?? '',
       city: patient?.city ?? '',
+      guardianName: patient?.guardianName ?? '',
+      guardianRelationship: patient?.guardianRelationship ?? '',
+      guardianConsent:
+        patient?.guardianConsentAt !== null && patient?.guardianConsentAt !== undefined,
     },
   });
+
+  /**
+   * A minor's parent or guardian (2026-12-15): asked for once the date of birth is under 18 on
+   * the clinic's today, and kept in view for a patient who already has one recorded. The server
+   * makes the same check and refuses a minor saved without them.
+   */
+  const dateOfBirth = useWatch({ control, name: 'dateOfBirth' });
+  const minor =
+    typeof dateOfBirth === 'string' && isClinicDay(dateOfBirth) && isMinorOn(dateOfBirth, today);
+  const showsGuardian = minor || (patient?.guardianName ?? null) !== null;
 
   const finish = (patientId: string): void => {
     toast.success(patient === undefined ? 'Patient added' : 'Patient updated');
@@ -346,6 +367,63 @@ export const PatientForm = ({
             </div>
           </FormSection>
         </fieldset>
+
+        {showsGuardian && (
+          <fieldset disabled={savedPatientId !== undefined} className="m-0 min-w-0 border-0 p-0">
+            <FormSection title="Parent or guardian">
+              {minor && (
+                <Alert kind="warning">
+                  This patient is under 18. Record the parent or guardian who agreed to their care.
+                </Alert>
+              )}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field
+                  label="Guardian’s name"
+                  error={errors.guardianName?.message}
+                  {...register('guardianName')}
+                  autoComplete="off"
+                />
+                <Field
+                  label="Relationship to the patient"
+                  hint="For example Mother, Father or Uncle."
+                  error={errors.guardianRelationship?.message}
+                  {...register('guardianRelationship')}
+                  autoComplete="off"
+                />
+              </div>
+              <Controller
+                control={control}
+                name="guardianConsent"
+                render={({ field }) => (
+                  <div className="flex flex-col gap-1">
+                    <label className="flex items-start gap-3 text-default text-sm">
+                      <Toggle
+                        checked={field.value === true}
+                        onChange={(event) => {
+                          field.onChange(event.target.checked);
+                        }}
+                        onBlur={field.onBlur}
+                        className="mt-0.5"
+                      />
+                      <span className="flex flex-col gap-0.5">
+                        Guardian has given consent
+                        <span className="text-muted text-xs">
+                          Turn on only after speaking with them. Your name and the time are saved
+                          with it.
+                        </span>
+                      </span>
+                    </label>
+                    {errors.guardianConsent?.message !== undefined && (
+                      <span role="alert" className="text-danger text-xs">
+                        Consent {errors.guardianConsent.message}
+                      </span>
+                    )}
+                  </div>
+                )}
+              />
+            </FormSection>
+          </fieldset>
+        )}
 
         <FormSection title="Anything else">
           <TextAreaField

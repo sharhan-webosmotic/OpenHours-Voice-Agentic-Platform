@@ -11,7 +11,7 @@ import { cn } from '../../components/ui/cn';
 import type { PatientSex } from '@clinicai/shared';
 import { useCan } from '../../lib/useCan';
 import { errorMessage, isNotFound } from '../../lib/problem';
-import { ageOn, clinicToday, formatDateOfBirth } from '../../lib/clinicTime';
+import { ageOn, clinicToday, formatDateOfBirth, formatDateTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useClinic } from '../clinic/api';
 import { useBooking } from '../appointments/BookingProvider';
@@ -132,6 +132,33 @@ export const PatientProfilePage = () => {
           : [patient.area, patient.city].filter((part) => part !== null).join(', ') ||
             'Not recorded',
     },
+    /*
+     * A minor's parent or guardian (2026-12-15), for a minor or anyone with one recorded. A
+     * missing consent is said in words, as a minor's booking cannot be confirmed without it.
+     */
+    ...(patient.minor === true || patient.guardianName !== null
+      ? [
+          {
+            label: 'Parent or guardian',
+            value:
+              patient.guardianName === null
+                ? 'Not recorded: consent missing'
+                : `${patient.guardianName}${
+                    patient.guardianRelationship === null
+                      ? ''
+                      : ` (${patient.guardianRelationship})`
+                  }${
+                    patient.guardianConsentAt === null
+                      ? ', consent missing'
+                      : `, consent recorded ${formatDateTime(patient.guardianConsentAt, timeZone)}${
+                          patient.guardianConsentRecordedBy === null
+                            ? ''
+                            : ` by ${patient.guardianConsentRecordedBy}`
+                        }`
+                  }`,
+          },
+        ]
+      : []),
   ];
 
   return (
