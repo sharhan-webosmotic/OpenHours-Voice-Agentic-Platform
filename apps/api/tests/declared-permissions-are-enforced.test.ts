@@ -497,6 +497,15 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
     },
   ],
   [
+    'GET /api/v1/change-history',
+    async (token) => {
+      const response = await request(app)
+        .get('/api/v1/change-history')
+        .set('Authorization', `Bearer ${token}`);
+      return response.status;
+    },
+  ],
+  [
     'GET /api/v1/calls/:callId',
     async (token) => {
       /**
@@ -892,6 +901,8 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/calls': 'call_history:read',
   'GET /api/v1/calls/:callId': 'call_history:read',
   'GET /api/v1/calls/:callId/recording-url': 'recordings:read',
+  // D-042: the Activity log, the clinic owner's alone.
+  'GET /api/v1/change-history': 'change_history:read',
   // The cell that admits a user to the dashboard's Mobile App page (2026-12-08).
   'GET /api/v1/devices/android-apk-url': 'clinic_settings:read',
   // D-034: the clinic's CallFlow phones. Reaching a phone at all is `devices:read`, which the

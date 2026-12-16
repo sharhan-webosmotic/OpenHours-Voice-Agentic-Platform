@@ -213,6 +213,15 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
     STAFF: '-',
     VOICE_AGENT: '-',
   },
+  change_history: {
+    SUPER_ADMIN: '-',
+    INTERNAL_ADMIN: '-',
+    CLINIC_OWNER: 'R',
+    CLINIC_MANAGER: '-',
+    DOCTOR: '-',
+    STAFF: '-',
+    VOICE_AGENT: '-',
+  },
 };
 
 const parseCell = (cell: string): Grant => {

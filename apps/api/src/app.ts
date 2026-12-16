@@ -38,6 +38,7 @@ import { patientsRouter } from './modules/patients/patients.routes.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
 import { appointmentsRouter } from './modules/appointments/appointments.routes.js';
 import { callsRouter } from './modules/calls/calls.routes.js';
+import { changeHistoryRouter } from './modules/change-history/change-history.routes.js';
 import { prescriptionsRouter, visitsRouter } from './modules/visits/visits.routes.js';
 import { analyticsRouter } from './modules/analytics/analytics.routes.js';
 import { bodyErrorKind } from './common/body-errors.js';
@@ -117,6 +118,7 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   ['/api/v1/prescriptions', prescriptionsRouter],
   ['/api/v1/patient-reports', patientReportFilesRouter],
   ['/api/v1/calls', callsRouter],
+  ['/api/v1/change-history', changeHistoryRouter],
   ['/api/v1/analytics', analyticsRouter],
   ['/api/v1/reports', reportsRouter],
   /**
