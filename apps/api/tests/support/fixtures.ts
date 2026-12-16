@@ -132,6 +132,33 @@ export const createOrganisationGraph = async (
     },
   });
 
+  const clinicAiHoursId = uuidV7();
+  await tx.clinicAiHours.create({
+    data: {
+      id: clinicAiHoursId,
+      organisationId,
+      daysMask: 31,
+      startMinute: 20 * 60,
+      endMinute: 9 * 60,
+      allPhones: false,
+    },
+  });
+
+  const clinicAiHoursPhoneId = uuidV7();
+  await tx.clinicAiHoursPhone.create({
+    data: { id: clinicAiHoursPhoneId, organisationId, clinicAiHoursId, deviceId },
+  });
+
+  const clinicAiHoursSimExclusionId = uuidV7();
+  await tx.clinicAiHoursSimExclusion.create({
+    data: {
+      id: clinicAiHoursSimExclusionId,
+      organisationId,
+      clinicAiHoursId,
+      deviceSimId,
+    },
+  });
+
   const pairingCodeId = uuidV7();
   await tx.pairingCode.create({
     data: {
@@ -514,6 +541,9 @@ export const createOrganisationGraph = async (
       devices: deviceId,
       device_sims: deviceSimId,
       ai_hours: aiHoursId,
+      clinic_ai_hours: clinicAiHoursId,
+      clinic_ai_hours_phones: clinicAiHoursPhoneId,
+      clinic_ai_hours_sim_exclusions: clinicAiHoursSimExclusionId,
       pairing_codes: pairingCodeId,
       notifications: notificationId,
       audit_logs: auditLogId,

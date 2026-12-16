@@ -63,7 +63,7 @@ beforeAll(async () => {
   const passwordHash = await hashPassword(PASSWORD);
 
   await asPlatform(ownerClient(), async (tx) => {
-    clinic = await createOrganisationGraph(tx, 'History');
+    clinic = await createOrganisationGraph(tx, 'DataHistory');
 
     ownerId = uuidV7();
     ownerEmail = `history.owner.${Date.now()}.${ownerId.slice(-6)}@test.invalid`;

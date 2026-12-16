@@ -1,11 +1,10 @@
 import { AI_HOURS_ALL_DAYS, AI_HOURS_DAY_BITS, WEEKDAYS, type Weekday } from '@clinicai/shared';
-import type { AiHoursView, DeviceSim, DeviceSummary } from '@clinicai/api-client';
 import { formatTwelveHour } from '../../components/ui/TimePicker';
 
 /**
- * The words the Clinic phones tab uses for AI hours (D-034), kept apart from the components
- * so they are tested on their own. The days are a bitmask, Monday first, exactly as the phone
- * stores them, so both sides describe the same row the same way.
+ * The words the dashboard uses for AI hours (D-042), kept apart from the components so they
+ * are tested on their own. The days are a bitmask, Monday first, exactly as the phone stores
+ * them, so both sides describe the same hours the same way.
  */
 
 export const SHORT_DAY: Record<Weekday, string> = {
@@ -87,44 +86,4 @@ export const describeWindow = (startMinute: number, endMinute: number): string =
   }
   const end = twelveHour(endMinute);
   return `${twelveHour(startMinute)} to ${runsPastMidnight(startMinute, endMinute) ? `${end} next day` : end}`;
-};
-
-/** What the phone is called on screen: the label, then what it is. */
-export const phoneModel = (phone: Pick<DeviceSummary, 'manufacturer' | 'model'>): string | null => {
-  const parts = [phone.manufacturer, phone.model].filter(
-    (part): part is string => part !== null && part !== '',
-  );
-  return parts.length === 0 ? null : parts.join(' ');
-};
-
-/**
- * Where a row was saved. A row saved on a phone belongs to that phone, so the phone is this
- * one, and naming its model is the "which device set this" the clinic asked to see.
- */
-export const describeOrigin = (
-  origin: AiHoursView['createdFrom'],
-  phone: Pick<DeviceSummary, 'label' | 'manufacturer' | 'model'>,
-): string =>
-  origin.source === 'DEVICE'
-    ? `on ${phoneModel(phone) ?? phone.label}`
-    : `from the dashboard${origin.userName === null ? '' : ` by ${origin.userName}`}`;
-
-/** "SIM 1", then whatever the phone knows: the SIM's name, the network and the number. */
-export const describeSim = (sim: DeviceSim): string => {
-  const details = [sim.simName, sim.carrierName, sim.phoneNumber].filter(
-    (part, index, all): part is string =>
-      part !== null && part !== '' && all.indexOf(part) === index,
-  );
-  return details.length === 0
-    ? `SIM ${String(sim.slot)}`
-    : `SIM ${String(sim.slot)} · ${details.join(' · ')}`;
-};
-
-export const FORWARDING: Record<
-  DeviceSim['forwardingStatus'],
-  { readonly label: string; readonly kind: 'success' | 'warning' | 'danger' }
-> = {
-  VERIFIED: { label: 'Forwarding tested', kind: 'success' },
-  SET_NOT_TESTED: { label: 'Forwarding not tested', kind: 'warning' },
-  NOT_SET: { label: 'Forwarding not set up', kind: 'danger' },
 };

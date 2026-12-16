@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Download, LogOut, Smartphone } from 'lucide-react';
-import type { AiHoursView, DeviceDetail, DeviceSummary } from '@clinicai/api-client';
+import { Clock, Download, LogOut, Smartphone } from 'lucide-react';
+import type { DeviceDetail, DeviceSim, DeviceSummary } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -14,30 +14,25 @@ import { useToast } from '../../components/ui/Toast';
 import { formatDateTime } from '../../lib/clinicTime';
 import { errorMessage } from '../../lib/problem';
 import { useCan } from '../../lib/useCan';
-import { AiHoursDialog } from './AiHoursDialog';
+import { byWeekOrder } from '../ai-hours/AiHoursRow';
+import { CALL_ROUTING_WORDS } from '../ai-hours/CallRoutingCard';
+import { useAiHoursQuery } from '../ai-hours/api';
+import { SimAiHours } from './SimAiHours';
 import { PhonePicker } from './PhonePicker';
 import { SimCard, phoneTitle } from './SimCard';
-import { describeDays, describeWindow, phoneModel } from './aiHours';
-import {
-  useDeleteAiHoursMutation,
-  useDeviceQuery,
-  useDevicesQuery,
-  useSignOutDeviceMutation,
-} from './api';
+import { phoneModel } from './phoneDetails';
+import { useDeviceQuery, useDevicesQuery, useSignOutDeviceMutation } from './api';
 
 /**
  * The clinic's CallFlow phones (D-034), the second tab of the Mobile App page.
  *
  * Every phone the owner has signed in to the app is listed, with no limit. Choosing one shows
- * its SIMs side by side and, on each SIM, the AI hours: the times that SIM's calls go to the AI
- * receptionist. Those hours are the same rows the phone shows, added, edited and deleted from
- * either side. How the phone routes calls (always AI, ring at reception, or follow the hours)
- * is chosen on the phone and is not shown or changed here.
+ * who it is and its SIMs side by side, each with the AI hours it follows (D-042). Hours are
+ * added, edited and deleted only on the AI hours tab. Here a window can only be removed from
+ * one SIM, and put back, which leaves it on that tab and on the phone's other SIMs. How the
+ * phone routes calls is set on the AI hours tab too (D-043), and noted here when it means the
+ * hours are not used.
  */
-
-type Editing =
-  | { readonly kind: 'add'; readonly simId: string }
-  | { readonly kind: 'edit'; readonly aiHours: AiHoursView };
 
 const Retry = ({
   message,
@@ -102,56 +97,11 @@ const SignOutButton = ({ phone }: { readonly phone: DeviceDetail }) => {
         >
           <p className="m-0 text-default text-sm">
             The phone stops sending calls to the AI receptionist and rings for every call until the
-            clinic owner signs in on it again. Its AI hours are kept and work again after that.
+            clinic owner signs in on it again. It follows the clinic's AI hours again after that.
           </p>
         </Overlay>
       )}
     </>
-  );
-};
-
-const DeleteAiHours = ({
-  deviceId,
-  aiHours,
-  onClose,
-}: {
-  readonly deviceId: string;
-  readonly aiHours: AiHoursView;
-  readonly onClose: () => void;
-}) => {
-  const [remove, removing] = useDeleteAiHoursMutation();
-  const toast = useToast();
-
-  const confirm = async () => {
-    try {
-      await remove({ deviceId, aiHoursId: aiHours.id, version: aiHours.version }).unwrap();
-      toast.success('AI hours deleted');
-    } catch (error) {
-      toast.error(errorMessage(error, 'The AI hours could not be deleted.'));
-    }
-    onClose();
-  };
-
-  return (
-    <Overlay
-      title="Delete these AI hours?"
-      onClose={onClose}
-      footer={
-        <>
-          <Button kind="secondary" disabled={removing.isLoading} onClick={onClose}>
-            Keep
-          </Button>
-          <Button kind="danger" loading={removing.isLoading} onClick={() => void confirm()}>
-            Delete
-          </Button>
-        </>
-      }
-    >
-      <p className="m-0 text-default text-sm">
-        {describeDays(aiHours.daysMask)}, {describeWindow(aiHours.startMinute, aiHours.endMinute)}{' '}
-        is removed from the phone as well. Calls in those hours stop going to the AI receptionist.
-      </p>
-    </Overlay>
   );
 };
 
@@ -193,8 +143,8 @@ const PhoneHeader = ({
     </div>
     {!phone.signedIn && (
       <Alert kind="info">
-        This phone is signed out, so it rings for every call. Its AI hours work again once the
-        clinic owner signs in on it.
+        This phone is signed out, so it rings for every call. It follows the clinic's AI hours again
+        once the clinic owner signs in on it.
       </Alert>
     )}
     <dl className="m-0 grid grid-cols-1 gap-4 border-border border-t pt-4 sm:grid-cols-3">
@@ -228,13 +178,51 @@ const PhoneHeader = ({
   </Card>
 );
 
-const PhoneDetail = ({ deviceId }: { readonly deviceId: string }) => {
+/**
+ * Above the SIMs: how the phone routes calls when that makes its AI hours unused, and the way
+ * to the AI hours tab, the one place hours are added, edited or deleted.
+ */
+const HoursBar = ({
+  phone,
+  hasHours,
+  onOpenHours,
+}: {
+  readonly phone: DeviceDetail;
+  readonly hasHours: boolean;
+  readonly onOpenHours: (() => void) | undefined;
+}) => (
+  <div className="flex flex-col gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <Clock size={16} aria-hidden="true" className="shrink-0 text-accent" />
+        <h4 className="m-0 font-semibold text-default text-sm">SIMs and their AI hours</h4>
+      </div>
+      {onOpenHours !== undefined && (
+        <Button kind="secondary" size="sm" onClick={onOpenHours}>
+          {hasHours ? 'Change AI hours' : 'Set AI hours'}
+        </Button>
+      )}
+    </div>
+    {phone.callRouting !== 'AI_HOURS' && (
+      <Alert kind="info">
+        This phone is set to {CALL_ROUTING_WORDS[phone.callRouting].label}, so it does not use its
+        AI hours until it is set to Follow AI hours on the AI hours tab.
+      </Alert>
+    )}
+  </div>
+);
+
+const PhoneDetail = ({
+  deviceId,
+  onOpenHours,
+}: {
+  readonly deviceId: string;
+  readonly onOpenHours: (() => void) | undefined;
+}) => {
   const { data: phone, isLoading, isError, error, refetch } = useDeviceQuery(deviceId);
+  const hours = useAiHoursQuery();
   const canSignOut = useCan('devices', 'write');
-  const canEdit = useCan('forwarding_schedules', 'write');
-  const canDelete = useCan('forwarding_schedules', 'delete');
-  const [editing, setEditing] = useState<Editing>();
-  const [deleting, setDeleting] = useState<AiHoursView>();
+  const canEditHours = useCan('forwarding_schedules', 'write');
 
   if (isError) {
     return (
@@ -248,16 +236,31 @@ const PhoneDetail = ({ deviceId }: { readonly deviceId: string }) => {
     return <ListSkeleton label="Loading the phone" rows={3} />;
   }
 
-  // A SIM that has left the phone stays listed while it still has hours, so they are not lost
-  // from view, and is otherwise only clutter.
-  const sims = phone.sims.filter(
-    (sim) => !sim.removed || phone.aiHours.some((row) => row.simId === sim.id),
+  // A SIM that has left the phone follows nothing until it is put back, so it is not shown.
+  const sims = phone.sims.filter((sim) => !sim.removed);
+  // The windows that reach this phone: those for every phone and those naming it.
+  const rows = byWeekOrder(
+    (hours.data?.items ?? []).filter(
+      (row) => row.allPhones || row.phones.some((chosen) => chosen.id === phone.id),
+    ),
   );
-  const usableSims = phone.sims.filter((sim) => !sim.removed);
+
+  const simHours = (sim: DeviceSim) => {
+    if (hours.isError) {
+      return <p className="m-0 text-muted text-sm">The AI hours could not be loaded.</p>;
+    }
+    if (hours.data === undefined) {
+      return <ListSkeleton label="Loading the AI hours" rows={1} />;
+    }
+    return (
+      <SimAiHours sim={sim} rows={rows} timeZone={hours.data.timezone} canEdit={canEditHours} />
+    );
+  };
 
   return (
     <div className="flex flex-col gap-5">
       <PhoneHeader phone={phone} canSignOut={canSignOut} />
+      <HoursBar phone={phone} hasHours={rows.length > 0} onOpenHours={onOpenHours} />
 
       {sims.length === 0 ? (
         <EmptyState
@@ -266,45 +269,26 @@ const PhoneDetail = ({ deviceId }: { readonly deviceId: string }) => {
         />
       ) : (
         <div
-          className={cn('grid grid-cols-1 items-start gap-5', sims.length > 1 && '2xl:grid-cols-2')}
+          className={cn('grid grid-cols-1 items-start gap-5', sims.length > 1 && 'xl:grid-cols-2')}
         >
           {sims.map((sim) => (
-            <SimCard
-              key={sim.id}
-              phone={phone}
-              sim={sim}
-              canEdit={canEdit}
-              canDelete={canDelete}
-              onAdd={() => setEditing({ kind: 'add', simId: sim.id })}
-              onEdit={(aiHours) => setEditing({ kind: 'edit', aiHours })}
-              onDelete={setDeleting}
-            />
+            <SimCard key={sim.id} sim={sim}>
+              {simHours(sim)}
+            </SimCard>
           ))}
         </div>
-      )}
-
-      {editing !== undefined && (
-        <AiHoursDialog
-          deviceId={phone.id}
-          timeZone={phone.timezone}
-          sims={usableSims}
-          simId={editing.kind === 'add' ? editing.simId : editing.aiHours.simId}
-          aiHours={editing.kind === 'edit' ? editing.aiHours : undefined}
-          onClose={() => setEditing(undefined)}
-        />
-      )}
-      {deleting !== undefined && (
-        <DeleteAiHours
-          deviceId={phone.id}
-          aiHours={deleting}
-          onClose={() => setDeleting(undefined)}
-        />
       )}
     </div>
   );
 };
 
-const PhonesBody = ({ onInstall }: { readonly onInstall: (() => void) | undefined }) => {
+const PhonesBody = ({
+  onInstall,
+  onOpenHours,
+}: {
+  readonly onInstall: (() => void) | undefined;
+  readonly onOpenHours: (() => void) | undefined;
+}) => {
   const { data, isLoading, isError, error, refetch } = useDevicesQuery({});
   const [params, setParams] = useSearchParams();
 
@@ -344,7 +328,9 @@ const PhonesBody = ({ onInstall }: { readonly onInstall: (() => void) | undefine
     data.items.find((phone) => phone.signedIn)?.id ??
     data.items[0]?.id;
   const detail =
-    selectedId === undefined ? null : <PhoneDetail key={selectedId} deviceId={selectedId} />;
+    selectedId === undefined ? null : (
+      <PhoneDetail key={selectedId} deviceId={selectedId} onOpenHours={onOpenHours} />
+    );
 
   // One phone needs no list: its own header already says which it is.
   if (data.items.length === 1) {
@@ -375,13 +361,20 @@ const PhonesBody = ({ onInstall }: { readonly onInstall: (() => void) | undefine
 };
 
 /**
- * The Clinic phones tab of the Mobile App page: every signed-in phone and its AI hours per
- * SIM. `onInstall` moves to the install tab, offered when no phone has signed in yet.
+ * The Clinic phones tab of the Mobile App page: every signed-in phone, its SIMs and the AI
+ * hours it follows. `onInstall` moves to the install tab, offered when no phone has signed in
+ * yet, and `onOpenHours` to the AI hours tab, where the hours are changed.
  */
-export const ClinicPhones = ({ onInstall }: { readonly onInstall?: () => void }) => (
+export const ClinicPhones = ({
+  onInstall,
+  onOpenHours,
+}: {
+  readonly onInstall?: () => void;
+  readonly onOpenHours?: () => void;
+}) => (
   // Named, not headed: the tab above already says "Clinic phones", and a second heading
   // saying it again only pushed the hours further down the screen.
   <section aria-label="Clinic phones" className="flex flex-col gap-4">
-    <PhonesBody onInstall={onInstall} />
+    <PhonesBody onInstall={onInstall} onOpenHours={onOpenHours} />
   </section>
 );

@@ -14,7 +14,12 @@ import type {
   VisitRule,
   Weekday,
 } from '@clinicai/shared';
-import { PhoneKind, Provider, SimForwardingStatus } from '../../generated/prisma/enums.js';
+import {
+  CallRouting,
+  PhoneKind,
+  Provider,
+  SimForwardingStatus,
+} from '../../generated/prisma/enums.js';
 import type { TenantDb } from '../../db/tenant-client.js';
 import { uuidV7 } from '../../common/uuid.js';
 
@@ -253,27 +258,84 @@ export type AnsweringAiHours = {
   readonly endMinute: number;
 };
 
+/** Every day, midnight to midnight: a start equal to the end runs the whole day. */
+const ALL_WEEK: AnsweringAiHours = { daysMask: 127, startMinute: 0, endMinute: 0 };
+
+/** Bounds on the two reads below: far more phones and windows than any clinic has. */
+const ANSWERING_PHONES_LIMIT = 500;
+const ANSWERING_WINDOWS_LIMIT = 200;
+
 /**
- * The AI hours that can actually send calls to the AI receptionist.
+ * The AI hours that can actually send calls to the AI receptionist, from the clinic's AI
+ * hours and how each phone routes calls (D-042, D-043).
  *
- * Only switched-on windows on a SIM whose call forwarding has been tested, in a phone that
- * is still signed in: the phone only forwards on such a SIM (D-034), so any other window
- * would show the receptionist as live while every call still rings at the clinic. Bounded
- * by the phones and SIMs a clinic has.
+ * Only a phone still signed in, with a SIM still in it whose call forwarding has been tested,
+ * counts: the phone only forwards on such a SIM (D-034), so any other would show the
+ * receptionist as live while every call still rings at the clinic. Then by its routing:
+ * Ring at reception adds nothing, Always AI adds the whole week, and Follow AI hours adds each
+ * switched-on window that reaches the phone and was not removed from all of its tested SIMs.
+ * Duplicates are dropped: the dashboard only asks whether any window covers the time.
  */
 export const findAnsweringAiHours = async (
   db: TenantDb,
   organisationId: string,
-): Promise<AnsweringAiHours[]> =>
-  db.aiHours.findMany({
+): Promise<AnsweringAiHours[]> => {
+  const tested = { removedAt: null, forwardingStatus: SimForwardingStatus.VERIFIED };
+  const phones = await db.device.findMany({
     where: {
       organisationId,
-      enabled: true,
-      device: { revokedAt: null },
-      deviceSim: { removedAt: null, forwardingStatus: SimForwardingStatus.VERIFIED },
+      revokedAt: null,
+      callRouting: { not: CallRouting.RECEPTION },
+      sims: { some: tested },
     },
-    select: { daysMask: true, startMinute: true, endMinute: true },
+    select: { id: true, callRouting: true, sims: { where: tested, select: { id: true } } },
+    take: ANSWERING_PHONES_LIMIT,
   });
+
+  if (phones.length === 0) {
+    return [];
+  }
+
+  const windows = await db.clinicAiHours.findMany({
+    where: { organisationId, enabled: true },
+    select: {
+      daysMask: true,
+      startMinute: true,
+      endMinute: true,
+      allPhones: true,
+      phones: { select: { deviceId: true } },
+      removedSims: { select: { deviceSimId: true } },
+    },
+    take: ANSWERING_WINDOWS_LIMIT,
+  });
+
+  const answering = new Map<string, AnsweringAiHours>();
+  const add = (window: AnsweringAiHours): void => {
+    answering.set(
+      `${String(window.daysMask)}:${String(window.startMinute)}:${String(window.endMinute)}`,
+      { daysMask: window.daysMask, startMinute: window.startMinute, endMinute: window.endMinute },
+    );
+  };
+
+  for (const phone of phones) {
+    if (phone.callRouting === CallRouting.ALWAYS_AI) {
+      add(ALL_WEEK);
+      continue;
+    }
+    for (const window of windows) {
+      const reaches =
+        window.allPhones || window.phones.some((chosen) => chosen.deviceId === phone.id);
+      const onATestedSim = phone.sims.some(
+        (sim) => !window.removedSims.some((removed) => removed.deviceSimId === sim.id),
+      );
+      if (reaches && onATestedSim) {
+        add(window);
+      }
+    }
+  }
+
+  return [...answering.values()];
+};
 
 /**
  * Loads a whole clinic in ONE round trip.

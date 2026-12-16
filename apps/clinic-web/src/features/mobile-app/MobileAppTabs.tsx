@@ -1,10 +1,11 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { Download, Smartphone } from 'lucide-react';
+import { Clock, Download, Smartphone } from 'lucide-react';
 import { cn } from '../../components/ui/cn';
 
 export const TABS = [
   { id: 'install', label: 'Install the app', Icon: Download },
   { id: 'phones', label: 'Clinic phones', Icon: Smartphone },
+  { id: 'hours', label: 'AI hours', Icon: Clock },
 ] as const;
 
 export type TabId = (typeof TABS)[number]['id'];
@@ -32,7 +33,7 @@ const targetIndex = (key: string, current: number): number | undefined => {
 };
 
 /**
- * The Mobile App page's two tabs as a short pill switch, its width the tabs' own rather than
+ * The Mobile App page's tabs as a short pill switch, its width the tabs' own rather than
  * the page's, with the open tab filled in the accent so it cannot be missed. Keyed as the
  * settings tabs are: arrow keys move between tabs, Home and End jump.
  */

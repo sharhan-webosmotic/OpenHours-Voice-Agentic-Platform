@@ -41,6 +41,14 @@ export const AI_HOURS_SOURCES = ['DASHBOARD', 'DEVICE'] as const;
 
 export type AiHoursSource = (typeof AI_HOURS_SOURCES)[number];
 
+/**
+ * How a CallFlow phone routes calls (D-043), set by the owner on the dashboard and followed
+ * by the phone: ring at reception, follow the AI hours, or always the AI receptionist.
+ */
+export const CALL_ROUTINGS = ['RECEPTION', 'AI_HOURS', 'ALWAYS_AI'] as const;
+
+export type CallRouting = (typeof CALL_ROUTINGS)[number];
+
 const minuteOfDaySchema = z
   .number()
   .int()

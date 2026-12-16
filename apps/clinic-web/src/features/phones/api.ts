@@ -1,22 +1,20 @@
 import {
   DASHBOARD_PATHS,
   toQueryString,
-  type AiHoursView,
-  type CreateAiHoursInput,
   type DeviceDetail,
   type DeviceListPage,
-  type UpdateAiHoursInput,
+  type DeviceSummary,
 } from '@clinicai/api-client';
+import type { CallRouting } from '@clinicai/shared';
 import { toProblemDetails } from '../../lib/problem';
 import { api } from '../../lib/api';
 
 /**
- * The clinic's CallFlow phones and the AI hours on each SIM (D-034), injected into the one
- * RTK Query service (D-015).
+ * The clinic's CallFlow phones (D-034), injected into the one RTK Query service (D-015). The
+ * AI hours they follow are the clinic's, in `features/ai-hours/api.ts` (D-042).
  *
- * The phone and this dashboard edit the same rows. Every edit sends the version it was made
- * against, and the server refuses one made against an older version with a 409. A 404 or a
- * 409 therefore also re-reads the phone, so the next attempt starts from what is really there.
+ * A failed sign-out that means the screen is out of date (a 404 or a 409) also re-reads the
+ * phone, so the next attempt starts from what is really there.
  */
 
 /** Whether a failed write means the screen is showing something that has since changed. */
@@ -56,41 +54,15 @@ export const phonesApi = api.injectEndpoints({
       invalidatesTags: afterWrite(),
     }),
 
-    createAiHours: build.mutation<
-      AiHoursView,
-      { readonly deviceId: string; readonly input: CreateAiHoursInput }
+    /** How the phone routes calls (D-043). The phone reads it and follows it. */
+    setCallRouting: build.mutation<
+      DeviceSummary,
+      { readonly deviceId: string; readonly callRouting: CallRouting }
     >({
-      query: ({ deviceId, input }) => ({
-        path: DASHBOARD_PATHS.deviceAiHours(deviceId),
-        method: 'POST',
-        body: input,
-      }),
-      invalidatesTags: afterWrite(),
-    }),
-
-    updateAiHours: build.mutation<
-      AiHoursView,
-      {
-        readonly deviceId: string;
-        readonly aiHoursId: string;
-        readonly input: UpdateAiHoursInput;
-      }
-    >({
-      query: ({ deviceId, aiHoursId, input }) => ({
-        path: DASHBOARD_PATHS.deviceAiHoursItem(deviceId, aiHoursId),
-        method: 'PATCH',
-        body: input,
-      }),
-      invalidatesTags: afterWrite(),
-    }),
-
-    deleteAiHours: build.mutation<
-      void,
-      { readonly deviceId: string; readonly aiHoursId: string; readonly version: number }
-    >({
-      query: ({ deviceId, aiHoursId, version }) => ({
-        path: `${DASHBOARD_PATHS.deviceAiHoursItem(deviceId, aiHoursId)}${toQueryString({ version })}`,
-        method: 'DELETE',
+      query: ({ deviceId, callRouting }) => ({
+        path: DASHBOARD_PATHS.deviceCallRouting(deviceId),
+        method: 'PUT',
+        body: { callRouting },
       }),
       invalidatesTags: afterWrite(),
     }),
@@ -101,7 +73,5 @@ export const {
   useDevicesQuery,
   useDeviceQuery,
   useSignOutDeviceMutation,
-  useCreateAiHoursMutation,
-  useUpdateAiHoursMutation,
-  useDeleteAiHoursMutation,
+  useSetCallRoutingMutation,
 } = phonesApi;

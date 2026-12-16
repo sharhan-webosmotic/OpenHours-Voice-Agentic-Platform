@@ -553,31 +553,64 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       ).status,
   ],
   [
-    'POST /api/v1/devices/:deviceId/ai-hours',
+    'PUT /api/v1/devices/:deviceId/call-routing',
     async (token) =>
       (
         await request(app)
-          .post(`/api/v1/devices/${org.ids.devices ?? ''}/ai-hours`)
+          .put(`/api/v1/devices/${org.ids.devices ?? ''}/call-routing`)
           .set('Authorization', `Bearer ${token}`)
-          .send({ simId: uuidV7(), daysMask: 1, startMinute: 600, endMinute: 660 })
+          .send({ callRouting: 'AI_HOURS' })
       ).status,
   ],
   [
-    'PATCH /api/v1/devices/:deviceId/ai-hours/:aiHoursId',
+    'GET /api/v1/ai-hours',
+    async (token) =>
+      (await request(app).get('/api/v1/ai-hours').set('Authorization', `Bearer ${token}`)).status,
+  ],
+  [
+    'POST /api/v1/ai-hours',
     async (token) =>
       (
         await request(app)
-          .patch(`/api/v1/devices/${org.ids.devices ?? ''}/ai-hours/${uuidV7()}`)
+          .post('/api/v1/ai-hours')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ daysMask: 1, startMinute: 600, endMinute: 660, enabled: false })
+      ).status,
+  ],
+  [
+    'PATCH /api/v1/ai-hours/:aiHoursId',
+    async (token) =>
+      (
+        await request(app)
+          .patch(`/api/v1/ai-hours/${uuidV7()}`)
           .set('Authorization', `Bearer ${token}`)
           .send({ version: 1, enabled: false })
       ).status,
   ],
   [
-    'DELETE /api/v1/devices/:deviceId/ai-hours/:aiHoursId',
+    'DELETE /api/v1/ai-hours/:aiHoursId',
     async (token) =>
       (
         await request(app)
-          .delete(`/api/v1/devices/${org.ids.devices ?? ''}/ai-hours/${uuidV7()}?version=1`)
+          .delete(`/api/v1/ai-hours/${uuidV7()}?version=1`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
+    'PUT /api/v1/ai-hours/:aiHoursId/removed-sims/:simId',
+    async (token) =>
+      (
+        await request(app)
+          .put(`/api/v1/ai-hours/${uuidV7()}/removed-sims/${uuidV7()}`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
+    'DELETE /api/v1/ai-hours/:aiHoursId/removed-sims/:simId',
+    async (token) =>
+      (
+        await request(app)
+          .delete(`/api/v1/ai-hours/${uuidV7()}/removed-sims/${uuidV7()}`)
           .set('Authorization', `Bearer ${token}`)
       ).status,
   ],
@@ -894,14 +927,19 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/calls/:callId/recording-url': 'recordings:read',
   // The cell that admits a user to the dashboard's Mobile App page (2026-12-08).
   'GET /api/v1/devices/android-apk-url': 'clinic_settings:read',
-  // D-034: the clinic's CallFlow phones. Reaching a phone at all is `devices:read`, which the
-  // AI hours routes declare. The service then checks the `forwarding_schedules` action too.
+  // D-034: the clinic's CallFlow phones.
   'GET /api/v1/devices': 'devices:read',
   'GET /api/v1/devices/:deviceId': 'devices:read',
   'POST /api/v1/devices/:deviceId/sign-out': 'devices:write',
-  'POST /api/v1/devices/:deviceId/ai-hours': 'devices:read',
-  'PATCH /api/v1/devices/:deviceId/ai-hours/:aiHoursId': 'devices:read',
-  'DELETE /api/v1/devices/:deviceId/ai-hours/:aiHoursId': 'devices:read',
+  'PUT /api/v1/devices/:deviceId/call-routing': 'devices:write',
+  // D-042: the clinic's AI hours. They declare `devices:read`, the owner's cell for the phones
+  // they drive. The service then checks the `forwarding_schedules` action too.
+  'GET /api/v1/ai-hours': 'devices:read',
+  'POST /api/v1/ai-hours': 'devices:read',
+  'PATCH /api/v1/ai-hours/:aiHoursId': 'devices:read',
+  'DELETE /api/v1/ai-hours/:aiHoursId': 'devices:read',
+  'PUT /api/v1/ai-hours/:aiHoursId/removed-sims/:simId': 'devices:read',
+  'DELETE /api/v1/ai-hours/:aiHoursId/removed-sims/:simId': 'devices:read',
   'GET /api/v1/patients': 'patients:read',
   'POST /api/v1/patients': 'patients:write',
   'GET /api/v1/patients/:patientId': 'patients:read',

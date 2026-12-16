@@ -55,17 +55,13 @@ export const lockDeviceInstall = async (
 };
 
 /**
- * Holds one SIM's AI hours for the rest of the transaction (D-034).
+ * Holds the clinic's AI hours for the rest of the transaction (D-042).
  *
- * Two windows that overlap must never both be saved on one SIM, and the check reads the SIM's
- * other windows before writing. The phone and the dashboard saving together would each read
- * before the other wrote. Holding this makes the second wait and read what the first wrote.
- * Same rules and the same reason for raw SQL as `lockDoctorTimeline`.
+ * Two enabled windows that overlap must never both be saved, and the check reads the other
+ * windows before writing. Two owners saving together would each read before the other wrote.
+ * Holding this makes the second wait and read what the first wrote. Same rules and the same
+ * reason for raw SQL as `lockDoctorTimeline`.
  */
-export const lockSimAiHours = async (
-  db: TenantDb,
-  organisationId: string,
-  deviceSimId: string,
-): Promise<void> => {
-  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`ai_hours:${organisationId}:${deviceSimId}`}, 0))`;
+export const lockClinicAiHours = async (db: TenantDb, organisationId: string): Promise<void> => {
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`clinic_ai_hours:${organisationId}`}, 0))`;
 };
