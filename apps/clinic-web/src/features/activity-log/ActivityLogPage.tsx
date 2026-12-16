@@ -87,9 +87,9 @@ export const ActivityLogPage = () => {
   };
 
   return (
-    // Capped, so a change reads as a sentence and a short table rather than a line across
-    // a wide monitor. The shell's heading names the page, so there is no second one here.
-    <div className="max-w-5xl">
+    // Full width like every other page. The shell's heading names it, so there is no second
+    // heading here, and each entry's table keeps its own readable width.
+    <div>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
         <p className="m-0 max-w-prose self-center text-muted text-sm">
           Everything added, changed or removed in your clinic. New activity appears on its own.

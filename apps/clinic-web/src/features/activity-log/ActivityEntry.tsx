@@ -52,7 +52,7 @@ const Changes = ({
 
   return (
     <div className="mt-3 flex flex-col gap-1.5">
-      <div className="overflow-x-auto rounded-xl border border-border-chrome/60">
+      <div className="max-w-4xl overflow-x-auto rounded-xl border border-border-chrome/60">
         <table className="w-full border-collapse text-xs">
           <thead className="bg-surface-muted/70">
             <tr>
