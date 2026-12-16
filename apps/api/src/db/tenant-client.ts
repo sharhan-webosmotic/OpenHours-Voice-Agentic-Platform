@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { config, type Config } from '../config.js';
@@ -79,26 +80,41 @@ export const actorSetting = (): string => {
     return '';
   }
 
+  /**
+   * Only well-formed values reach the trigger, which casts them to uuid and inet. A value
+   * that failed the cast would fail the write it describes, and the history must never be
+   * the reason a save is refused.
+   */
+  const userId = wellFormedUuid(context.userId);
+  const deviceId = wellFormedUuid(context.deviceId);
   const kind =
-    context.deviceId !== undefined
+    deviceId !== undefined
       ? 'DEVICE'
       : context.role === 'VOICE_AGENT'
         ? 'VOICE_AGENT'
-        : context.userId !== undefined
+        : userId !== undefined
           ? 'USER'
           : 'SYSTEM';
 
   // Undefined fields are left out by JSON.stringify, and read as NULL by the trigger.
   return JSON.stringify({
     kind,
-    userId: context.userId,
+    userId,
     role: context.role,
-    deviceId: context.deviceId,
-    requestId: context.requestId,
-    ip: context.ipAddress,
+    deviceId,
+    requestId: wellFormedUuid(context.requestId),
+    ip:
+      context.ipAddress !== undefined && isIP(context.ipAddress) !== 0
+        ? context.ipAddress
+        : undefined,
     userAgent: context.userAgent,
   });
 };
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const wellFormedUuid = (value: string | undefined): string | undefined =>
+  value !== undefined && UUID_PATTERN.test(value) ? value : undefined;
 
 export type TenantContext = {
   readonly organisationId: string;
