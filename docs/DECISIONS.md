@@ -1286,3 +1286,37 @@ data must be erased, are not decided. Both are in `docs/BACKLOG.md` (H1).
 **Why:** the audit log answers who did what, but not what the data was before. A patient's
 details are edited in place, so without this an overwritten phone number, a changed bill or a
 moved appointment could not be put back or explained.
+
+## D-042 The clinic owner reads their own clinic's change history on the Activity log page
+
+Decided 2026-12-16 with the product owner: the clinic owner needs to see who added or changed
+what in their clinic, when, and from which computer, without asking us to open the database.
+
+**What:** an Activity log page in the clinic dashboard, below Mobile App, reading
+`GET /api/v1/change-history`. Each entry shows when, the section and record (a patient's,
+doctor's, service's or team member's name, or the patient an appointment is for), what was
+added or each field before and after, who made it (name and email, or the AI receptionist, a
+clinic phone, ClinicAI support or the system), and the IP address and browser it came from.
+The same email signed in on two computers is told apart by the IP address and browser.
+Filters: a date range, a section, and one person (by clicking their name). Paged by cursor.
+
+- **The clinic owner alone.** A new matrix resource, `change_history`, readable by
+  `CLINIC_OWNER` and nobody else. The history holds the values before and after, so it is
+  patient data, and every read is audited with a count only.
+- **One narrow way in.** `history.clinic_changes` (`prisma/sql/011_change_history_clinic_read.sql`)
+  is a SECURITY DEFINER function that returns rows only for the clinic named by `app.org_id`,
+  the tenant scope's own setting. It takes no organisation argument, so nothing a request sends
+  can widen it. `app_user` gets USAGE on the schema and EXECUTE on this function, and still no
+  privilege on the table, so it can neither read another clinic's history nor change any of it.
+- **Read only.** Nothing on the page or in the API edits or deletes the history.
+- **Added and edited only.** Deletions are kept in the history but left off the page, at the
+  owner's request. The API passes the kinds to show (`INSERT`, `UPDATE`), so showing deletions
+  later is a one-line change in `change-history.service.ts`.
+- **Not shown:** ids, `organisation_id`, `created_at` and `updated_at`. A reference such as
+  `doctor_id` is shown by the name the clinic has for it. A hashed secret reads "Hidden".
+
+**What it does not change:** D-041 stands. Platform roles still have no read path, and the
+super admin screen, retention and erasure remain in `docs/BACKLOG.md` (H1).
+
+**Why:** the owner is the one who has to answer "who changed this?" in their clinic, and the
+history was readable only from psql by us.

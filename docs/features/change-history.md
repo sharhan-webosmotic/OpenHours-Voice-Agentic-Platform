@@ -4,8 +4,10 @@ Every insert, update and delete on the application's tables is kept in `history.
 with the values before and after and who made the change (D-041). This page is for whoever has
 to answer "who changed this, when, and what was it before?".
 
-It is read from the database, as the owner. The API's own login (`app_user`) cannot read it,
-and there is no screen for it yet (`docs/BACKLOG.md`, H1).
+The clinic owner reads their own clinic's records added and edited on the dashboard's
+**Activity log** page (D-042). Everything else, deletions included and across clinics, is read
+from the database as the owner. The API's own login (`app_user`) cannot read the table: it
+reaches the history only through `history.clinic_changes`, for the clinic it is scoped to.
 
 ## Opening the database
 
