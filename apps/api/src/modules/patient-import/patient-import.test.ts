@@ -350,7 +350,7 @@ describe('the template', () => {
       'Full name *',
       'Phone *',
       'Date of birth (DD/MM/YYYY)',
-      'Sex (Female/Male or F/M)',
+      'Gender (Female/Male or F/M)',
       'Email',
       'Contact number',
       'Notes',

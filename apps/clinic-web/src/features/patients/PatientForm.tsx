@@ -269,8 +269,8 @@ export const PatientForm = ({
               name="sex"
               render={({ field }) => (
                 <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
-                  <legend className="mb-1.5 p-0 font-semibold text-default text-xs">Sex</legend>
-                  <div role="radiogroup" aria-label="Sex" className="flex flex-wrap gap-2">
+                  <legend className="mb-1.5 p-0 font-semibold text-default text-xs">Gender</legend>
+                  <div role="radiogroup" aria-label="Gender" className="flex flex-wrap gap-2">
                     {SEX_OPTIONS.map((option) => {
                       const checked = (field.value ?? null) === option.value;
                       const Glyph =
