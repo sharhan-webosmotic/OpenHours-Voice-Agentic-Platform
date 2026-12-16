@@ -40,6 +40,7 @@ import { RescheduleForm } from './RescheduleForm';
 import { useAppointmentQuery, useAppointmentsQuery } from './api';
 import { guardianOutstanding, statusBadge, statusLabel } from './status';
 import { DayView, MonthView, WeekView, weekStart } from './views';
+import { useLive } from '../../lib/live';
 
 /**
  * Appointments, as the clinic's reference draws it: one toolbar and four views of the same
@@ -272,6 +273,7 @@ export const AppointmentsPage = () => {
    */
   const period = day === '' ? undefined : { from: day, to: addDays(day, 1) };
 
+  const live = useLive();
   const list = useAppointmentsQuery(
     {
       ...(debounced === '' ? {} : { q: debounced }),
@@ -302,7 +304,7 @@ export const AppointmentsPage = () => {
       cursor,
       limit: PAGE_SIZE,
     },
-    { skip: clinicLoading || view !== 'list' },
+    { skip: clinicLoading || view !== 'list', ...live },
   );
   const pageHasRecording = list.data?.items.some(hasRecording) ?? false;
 

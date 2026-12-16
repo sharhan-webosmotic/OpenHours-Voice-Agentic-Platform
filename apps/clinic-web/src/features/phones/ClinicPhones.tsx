@@ -22,6 +22,7 @@ import { PhonePicker } from './PhonePicker';
 import { SimCard, phoneTitle } from './SimCard';
 import { phoneModel } from './phoneDetails';
 import { useDeviceQuery, useDevicesQuery, useSignOutDeviceMutation } from './api';
+import { useLive } from '../../lib/live';
 
 /**
  * The clinic's CallFlow phones (D-034), the second tab of the Mobile App page.
@@ -219,8 +220,9 @@ const PhoneDetail = ({
   readonly deviceId: string;
   readonly onOpenHours: (() => void) | undefined;
 }) => {
-  const { data: phone, isLoading, isError, error, refetch } = useDeviceQuery(deviceId);
-  const hours = useAiHoursQuery();
+  const live = useLive();
+  const { data: phone, isLoading, isError, error, refetch } = useDeviceQuery(deviceId, live);
+  const hours = useAiHoursQuery(undefined, live);
   const canSignOut = useCan('devices', 'write');
   const canEditHours = useCan('forwarding_schedules', 'write');
 
@@ -289,7 +291,7 @@ const PhonesBody = ({
   readonly onInstall: (() => void) | undefined;
   readonly onOpenHours: (() => void) | undefined;
 }) => {
-  const { data, isLoading, isError, error, refetch } = useDevicesQuery({});
+  const { data, isLoading, isError, error, refetch } = useDevicesQuery({}, useLive());
   const [params, setParams] = useSearchParams();
 
   if (isError) {

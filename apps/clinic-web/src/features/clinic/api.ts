@@ -225,7 +225,7 @@ export const useClinic = ({ pollingInterval }: { readonly pollingInterval?: numb
     skip: organisationId === undefined,
     // Only screens showing something another device can change ask for it, such as the
     // AI receptionist's state, which the phone app changes when it saves AI hours.
-    ...(pollingInterval === undefined ? {} : { pollingInterval, skipPollingIfUnfocused: true }),
+    ...(pollingInterval === undefined ? {} : { pollingInterval }),
   });
 
   /**
