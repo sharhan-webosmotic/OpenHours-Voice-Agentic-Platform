@@ -1309,9 +1309,22 @@ Filters: a date range, a section, and one person (by clicking their name). Paged
   can widen it. `app_user` gets USAGE on the schema and EXECUTE on this function, and still no
   privilege on the table, so it can neither read another clinic's history nor change any of it.
 - **Read only.** Nothing on the page or in the API edits or deletes the history.
-- **Added and edited only.** Deletions are kept in the history but left off the page, at the
-  owner's request. The API passes the kinds to show (`INSERT`, `UPDATE`), so showing deletions
-  later is a one-line change in `change-history.service.ts`.
+- **Everything written: added, changed and removed** (amended 2026-12-16 at the owner's
+  request, after the first version left deletions out).
+- **One save, one entry.** A doctor's hours, the clinic's hours, a doctor's services, a
+  visit's charges, the clinic's questions and its phone numbers are saved by deleting the old
+  rows and writing new ones. Shown row by row, one edit read as a pile of rows added. The API
+  groups the rows one transaction wrote (`prisma/sql/012_change_history_by_save.sql` returns
+  `transaction_id`) and compares the old set with the new
+  (`apps/api/src/modules/change-history/change-sets.ts`): hours by weekday
+  (`Monday: 9:00 am to 1:00 pm, then 9:00 am to 2:00 pm`), other sets as items added and
+  removed. A save that wrote back the same set leaves no entry. Paging is by save, so a save
+  is never split across two pages unless it is bigger than one.
+- **It updates on its own.** The newest page re-reads every 30 seconds while the tab is in
+  view, and every screen re-reads when the tab regains focus.
+- **The IP address.** `::1` means the browser and the API are on one computer, which happens
+  only in local testing, and reads "This computer (local)". On the server the real address
+  shows only when the API trusts the proxy (`TRUST_PROXY`).
 - **Not shown:** ids, `organisation_id`, `created_at` and `updated_at`. A reference such as
   `doctor_id` is shown by the name the clinic has for it. A hashed secret reads "Hidden".
 

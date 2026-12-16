@@ -732,6 +732,11 @@ export type ChangeEntry = {
   /** The patient, doctor, service or user the record is, where one is known. */
   readonly recordLabel: string | null;
   readonly operation: ChangeOperation;
+  /**
+   * A replaced set compared old against new (a doctor's hours, a visit's charges): its values
+   * are already worded, and its fields are weekdays or `added` and `removed`.
+   */
+  readonly grouped: boolean;
   readonly changes: readonly FieldChange[];
   readonly actor: {
     readonly kind: ChangeActorKind;

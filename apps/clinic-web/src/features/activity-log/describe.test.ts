@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeEntry } from '@clinicai/api-client';
-import { actorLabel, deviceOf, fieldLabel, formatValue, sectionLabel } from './describe';
+import { actorLabel, deviceOf, fieldLabel, formatValue, ipLabel, sectionLabel } from './describe';
 
 const TZ = 'Asia/Kolkata';
 
@@ -27,6 +27,8 @@ describe('wording the Activity log', () => {
     expect(fieldLabel('doctor_id')).toBe('Doctor');
     expect(fieldLabel('fee_minor')).toBe('Fee');
     expect(fieldLabel('completed_at')).toBe('Completed');
+    expect(fieldLabel('start_at_minute')).toBe('Starts');
+    expect(fieldLabel('weekday')).toBe('Day');
   });
 
   it('words each kind of value', () => {
@@ -70,5 +72,12 @@ describe('wording the Activity log', () => {
       ),
     ).toBe('Edge on Windows');
     expect(deviceOf(null)).toBeNull();
+  });
+
+  it('words a local address, and keeps a real one', () => {
+    expect(ipLabel('::1')).toBe('This computer (local)');
+    expect(ipLabel('::ffff:127.0.0.1')).toBe('This computer (local)');
+    expect(ipLabel('::ffff:192.0.2.10')).toBe('192.0.2.10');
+    expect(ipLabel(null)).toBeNull();
   });
 });

@@ -84,6 +84,11 @@ const FIELDS: Readonly<Record<string, string>> = {
   days_mask: 'Days',
   start_minute: 'From',
   end_minute: 'Until',
+  weekday: 'Day',
+  start_at_minute: 'Starts',
+  end_at_minute: 'Ends',
+  opens_at_minute: 'Opens',
+  closes_at_minute: 'Closes',
 };
 
 /**
@@ -169,9 +174,28 @@ export const formatValue = (field: string, value: unknown, timeZone: string): st
   return shorten(JSON.stringify(value));
 };
 
-/** "Added", "Updated", "Removed". */
-export const operationLabel = (operation: ChangeEntry['operation']): string =>
-  operation === 'INSERT' ? 'Added' : operation === 'UPDATE' ? 'Updated' : 'Removed';
+/** "added", "updated", "removed", as the middle of "Asha updated patient". */
+export const operationVerb = (operation: ChangeEntry['operation']): string =>
+  operation === 'INSERT' ? 'added' : operation === 'UPDATE' ? 'updated' : 'removed';
+
+/** One value of a compared set, which the API has already worded. */
+export const setValue = (value: unknown): string =>
+  typeof value === 'string' && value !== '' ? value : 'None';
+
+const LOOPBACK = new Set(['::1', '127.0.0.1']);
+
+/**
+ * The address a change came from. `::1` is the same computer as the API, which happens only
+ * when testing locally. Behind the server's proxy the real address shows only when the API
+ * trusts the proxy (`TRUST_PROXY`), otherwise every change reads as the proxy's own.
+ */
+export const ipLabel = (ip: string | null): string | null => {
+  if (ip === null) {
+    return null;
+  }
+  const plain = ip.replace(/^::ffff:/, '');
+  return LOOPBACK.has(plain) ? 'This computer (local)' : plain;
+};
 
 /**
  * Who made the change, as the owner would name them. A user the clinic does not have is

@@ -15,12 +15,10 @@ import { useChangeHistoryQuery } from './api';
 import { SECTION_OPTIONS } from './describe';
 
 /**
- * The Activity log (D-042): every record added or edited in the clinic, newest first, with
- * who did it, their email, the IP address and browser it came from, and each value before and
- * after. The clinic owner's alone, and read only: nothing here changes the history.
- *
- * Deletions are kept in the history but not shown here, at the owner's request (2026-12-16).
- * The API leaves them out, so this page never sees one.
+ * The Activity log (D-042): every record added, changed or removed in the clinic, newest
+ * first, with who did it, their email, the IP address and browser it came from, and each value
+ * before and after. One save is one entry: a doctor's hours saved again read as the days that
+ * moved. The clinic owner's alone, and read only: nothing here changes the history.
  */
 
 const PAGE_SIZE = 30;
@@ -69,7 +67,12 @@ export const ActivityLogPage = () => {
       ...(cursors.at(-1) === undefined ? {} : { cursor: cursors.at(-1) }),
       limit: PAGE_SIZE,
     },
-    { skip: clinicLoading },
+    {
+      skip: clinicLoading,
+      // New activity appears without a reload while the newest page is open. An older page
+      // holds still, so it does not move under the reader.
+      ...(cursors.length === 1 ? { pollingInterval: 30_000, skipPollingIfUnfocused: true } : {}),
+    },
   );
 
   const filtered = from !== '' || to !== '' || section !== '' || person !== undefined;
@@ -84,14 +87,13 @@ export const ActivityLogPage = () => {
   };
 
   return (
-    <>
+    // Capped, so a change reads as a sentence and a short table rather than a line across
+    // a wide monitor. The shell's heading names the page, so there is no second one here.
+    <div className="max-w-5xl">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="m-0 font-bold text-default text-lg tracking-[-0.3px]">Activity log</h2>
-          <p className="m-0 max-w-prose text-muted text-xs">
-            Records added or changed in your clinic, with who did it, when and from which computer.
-          </p>
-        </div>
+        <p className="m-0 max-w-prose self-center text-muted text-sm">
+          Everything added, changed or removed in your clinic. New activity appears on its own.
+        </p>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <DateInput
@@ -226,6 +228,6 @@ export const ActivityLogPage = () => {
           />
         </div>
       )}
-    </>
+    </div>
   );
 };

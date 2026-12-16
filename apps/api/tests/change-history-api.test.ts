@@ -7,6 +7,7 @@ import { jsonBody } from '../src/test-support/http.js';
 import type { ChangeListResponse } from '../src/modules/change-history/change-history.schemas.js';
 import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
+import { WEEKDAYS } from '@clinicai/shared';
 
 /**
  * The Activity log's API (D-042): the clinic owner reads their own clinic's change history
@@ -129,7 +130,7 @@ describe('the Activity log API', () => {
     expect(fields).not.toContain('created_at');
   }, 60_000);
 
-  it('leaves deletions off the page', async () => {
+  it('shows a record removed, with what it held', async () => {
     const faqId = uuidV7();
     await asPlatform(ownerClient(), async (tx) => {
       await tx.clinicFaq.create({
@@ -141,13 +142,60 @@ describe('the Activity log API', () => {
           sortOrder: 1,
         },
       });
-      await tx.clinicFaq.delete({ where: { id: faqId } });
     });
+    await asPlatform(ownerClient(), (tx) => tx.clinicFaq.delete({ where: { id: faqId } }));
 
     const { items } = await activity(await signIn(ownerEmail), '?section=clinic_faqs');
-    const forFaq = items.filter((item) => item.recordId === faqId);
+    const removed = items.find((item) => item.operation === 'DELETE');
 
-    expect(forFaq.map((item) => item.operation)).toEqual(['INSERT']);
+    // Two separate saves, each a set of one: the question added, then removed.
+    expect(removed?.grouped).toBe(true);
+    expect(removed?.changes).toEqual([
+      { field: 'removed', before: 'Is there parking?', after: null },
+    ]);
+  }, 60_000);
+
+  it("reads a doctor's hours saved again as the days that moved, in one entry", async () => {
+    const token = await signIn(ownerEmail);
+    const doctorId = clinic.ids.doctors ?? '';
+    const path = `/api/v1/organisations/${clinic.organisationId}/doctors/${doctorId}/hours`;
+    const week = (mondayEnd: number) => ({
+      days: WEEKDAYS.map((weekday) => ({
+        weekday,
+        segments:
+          weekday === 'SUNDAY'
+            ? []
+            : [
+                {
+                  opensAtMinute: 9 * 60,
+                  closesAtMinute: weekday === 'MONDAY' ? mondayEnd : 13 * 60,
+                },
+              ],
+      })),
+    });
+
+    const first = await request(app)
+      .put(path)
+      .set('Authorization', `Bearer ${token}`)
+      .send(week(13 * 60));
+    expect(first.status).toBeLessThan(300);
+    const second = await request(app)
+      .put(path)
+      .set('Authorization', `Bearer ${token}`)
+      .send(week(14 * 60));
+    expect(second.status).toBeLessThan(300);
+
+    const { items } = await activity(token, '?section=doctor_working_hours');
+    const latest = items[0];
+
+    expect(latest).toMatchObject({
+      operation: 'UPDATE',
+      grouped: true,
+      recordId: doctorId,
+      changes: [{ field: 'monday', before: '9:00 am to 1:00 pm', after: '9:00 am to 2:00 pm' }],
+      actor: { userId: ownerId },
+    });
+    expect(latest?.recordLabel).not.toBeNull();
   }, 60_000);
 
   it('shows only its own clinic', async () => {

@@ -5,6 +5,7 @@ import type { TenantDb } from '../../db/tenant-client.js';
 import { recordRead } from '../audit/audit.service.js';
 import { organisationTimeZone } from '../appointments/appointments.repository.js';
 import * as repository from './change-history.repository.js';
+import { compareSet, ownerOf, setKeyOf, setOperation } from './change-sets.js';
 import type {
   ChangeEntry,
   ChangeListResponse,
@@ -17,10 +18,13 @@ import type {
  */
 
 /**
- * Records added and records edited. Deletions are kept in the history but left off the
- * Activity log, at the clinic owner's request (2026-12-16).
+ * Rows read per request. A save is read whole when it fits, so one page holds up to this many
+ * rows, grouped into saves, and at most `limit` saves.
  */
-const SHOWN_OPERATIONS = ['INSERT', 'UPDATE'] as const;
+const ROWS_PER_READ = 500;
+
+/** Records added, changed and removed: everything the app writes (2026-12-16). */
+const READ_OPERATIONS = ['INSERT', 'UPDATE', 'DELETE'] as const;
 
 /** Columns that say nothing to a person reading the log: keys and bookkeeping. */
 const NOT_SHOWN = new Set(['id', 'organisation_id', 'created_at', 'updated_at', 'version']);
@@ -85,6 +89,8 @@ const namesFor = async (db: TenantDb, rows: readonly repository.ChangeRow[]) => 
     if (kind !== undefined && row.row_id !== null) wanted[kind].add(row.row_id);
 
     for (const values of [row.old_values, row.new_values]) {
+      const appointmentId = stringValue(values?.['appointment_id']);
+      if (appointmentId !== null) wanted.appointment.add(appointmentId);
       for (const reference of NAMED_REFERENCES) {
         const id = stringValue(values?.[reference]);
         if (id !== null)
@@ -128,8 +134,21 @@ const named = (field: string, value: unknown, names: Names): unknown => {
   return names[kind].get(id) ?? id;
 };
 
-const entryOf = (row: repository.ChangeRow, names: Names): ChangeEntry => {
+const actorOf = (row: repository.ChangeRow, names: Names): ChangeEntry['actor'] => {
   const user = row.actor_user_id === null ? undefined : names.users.get(row.actor_user_id);
+  return {
+    kind: row.actor_kind,
+    userId: row.actor_user_id,
+    name: user?.fullName ?? null,
+    email: user?.email ?? null,
+    role: row.actor_role,
+    deviceLabel:
+      row.actor_device_id === null ? null : (names.devices.get(row.actor_device_id) ?? null),
+  };
+};
+
+/** One row as one entry: a record added, or its fields before and after. */
+const rowEntry = (row: repository.ChangeRow, names: Names): ChangeEntry => {
   const recordKind = RECORD_NAMES[row.table_name];
 
   return {
@@ -142,23 +161,73 @@ const entryOf = (row: repository.ChangeRow, names: Names): ChangeEntry => {
         ? null
         : (names[recordKind].get(row.row_id) ?? null),
     operation: row.operation,
+    grouped: false,
     changes: changesOf(row).map((change) => ({
       field: change.field,
       before: named(change.field, change.before, names),
       after: named(change.field, change.after, names),
     })),
-    actor: {
-      kind: row.actor_kind,
-      userId: row.actor_user_id,
-      name: user?.fullName ?? null,
-      email: user?.email ?? null,
-      role: row.actor_role,
-      deviceLabel:
-        row.actor_device_id === null ? null : (names.devices.get(row.actor_device_id) ?? null),
-    },
+    actor: actorOf(row, names),
     ipAddress: row.ip_address,
     userAgent: row.user_agent,
   };
+};
+
+/** A replaced set as one entry, or nothing when the save wrote back what was there. */
+const setEntry = (rows: readonly repository.ChangeRow[], names: Names): ChangeEntry | null => {
+  const latest = rows[0];
+  const changes = compareSet(rows, (kind, id) => names[kind].get(id) ?? null);
+  if (latest === undefined || changes.length === 0) {
+    return null;
+  }
+  const owner = ownerOf(rows);
+
+  return {
+    id: latest.id.toString(),
+    changedAt: latest.changed_at.toISOString(),
+    section: latest.table_name,
+    recordId: owner?.id ?? null,
+    recordLabel: owner === null ? null : (names[owner.kind].get(owner.id) ?? null),
+    operation: setOperation(rows),
+    grouped: true,
+    changes,
+    actor: actorOf(latest, names),
+    ipAddress: latest.ip_address,
+    userAgent: latest.user_agent,
+  };
+};
+
+/** Rows grouped by the save (transaction) that wrote them, newest save first. */
+const bySave = (rows: readonly repository.ChangeRow[]): repository.ChangeRow[][] => {
+  const saves = new Map<bigint, repository.ChangeRow[]>();
+  for (const row of rows) {
+    saves.set(row.transaction_id, [...(saves.get(row.transaction_id) ?? []), row]);
+  }
+  return [...saves.values()];
+};
+
+/** One save's entries: each replaced set compared, each other row on its own. */
+const entriesOf = (save: readonly repository.ChangeRow[], names: Names): ChangeEntry[] => {
+  const sets = new Map<string, repository.ChangeRow[]>();
+  const entries: ChangeEntry[] = [];
+
+  for (const row of save) {
+    const key = setKeyOf(row);
+    if (key !== null) {
+      sets.set(key, [...(sets.get(key) ?? []), row]);
+    } else {
+      const entry = rowEntry(row, names);
+      // An update that touched only bookkeeping columns says nothing to the owner.
+      if (entry.changes.length > 0) entries.push(entry);
+    }
+  }
+
+  for (const rows of sets.values()) {
+    const entry = setEntry(rows, names);
+    if (entry !== null) entries.push(entry);
+  }
+
+  return entries.toSorted((a, b) => (BigInt(b.id) > BigInt(a.id) ? 1 : -1));
 };
 
 export const list = async (
@@ -176,20 +245,30 @@ export const list = async (
 
     const rows = await repository.listChanges(db, {
       beforeId: query.cursor === undefined ? null : BigInt(query.cursor),
-      take: query.limit + 1,
+      take: ROWS_PER_READ + 1,
       section: query.section ?? null,
       actorUserId: query.actorUserId ?? null,
       from: query.from === undefined ? null : startOfClinicDay(query.from, zone),
       to: query.to === undefined ? null : endOfClinicDay(query.to, zone),
-      operations: SHOWN_OPERATIONS,
+      operations: READ_OPERATIONS,
     });
 
-    const page = rows.slice(0, query.limit);
-    const names = await namesFor(db, page);
+    const moreRows = rows.length > ROWS_PER_READ;
+    const saves = bySave(rows.slice(0, ROWS_PER_READ));
+    // The oldest save read may go on past the rows read, so it waits for the next page,
+    // unless it is the only one (a save bigger than a page is then shown in parts).
+    const whole = moreRows && saves.length > 1 ? saves.slice(0, -1) : saves;
+    const page = whole.slice(0, query.limit);
+    const hasNext = moreRows || whole.length > page.length;
+    const lastRow = page.at(-1)?.reduce((oldest, row) => (row.id < oldest.id ? row : oldest));
+
+    const pageRows = page.flat();
+    const names = await namesFor(db, pageRows);
+    const items = page.flatMap((save) => entriesOf(save, names));
 
     // Counts and whether a filter ran, never what it named: the log describes patient data.
     await recordRead(db, 'change_history', undefined, {
-      count: page.length,
+      count: items.length,
       filtered:
         query.section !== undefined ||
         query.actorUserId !== undefined ||
@@ -198,8 +277,8 @@ export const list = async (
     });
 
     return {
-      items: page.map((row) => entryOf(row, names)),
-      nextCursor: rows.length > query.limit ? (page.at(-1)?.id.toString() ?? null) : null,
+      items,
+      nextCursor: hasNext && lastRow !== undefined ? lastRow.id.toString() : null,
     };
   });
 };

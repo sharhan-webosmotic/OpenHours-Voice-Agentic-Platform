@@ -26,6 +26,7 @@ export const listChangesQuerySchema = z.object({
     .string()
     .regex(/^\d{1,18}$/)
     .optional(),
+  /** Saves per page. One save can hold several entries. */
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
@@ -47,6 +48,12 @@ const changeEntrySchema = z.object({
   /** A name for the record where one is known: the patient, doctor, service or user. */
   recordLabel: z.string().nullable(),
   operation: z.enum(CHANGE_OPERATIONS),
+  /**
+   * True when the entry is a replaced set compared old against new (a doctor's hours, a
+   * visit's charges). Its values are already worded, and its fields are weekdays or
+   * `added` and `removed`.
+   */
+  grouped: z.boolean(),
   changes: z.array(changeSchema),
   actor: z.object({
     kind: z.enum(ACTOR_KINDS),

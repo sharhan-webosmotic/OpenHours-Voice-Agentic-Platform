@@ -28,6 +28,7 @@ const entry = (overrides: Partial<ChangeEntry>): ChangeEntry => ({
   recordId: 'patient-1',
   recordLabel: 'Test Patient One',
   operation: 'UPDATE',
+  grouped: false,
   changes: [{ field: 'phone', before: '+919812300771', after: '+919812300772' }],
   actor: {
     kind: 'USER',
@@ -63,14 +64,18 @@ describe('the Activity log', () => {
     expect(item).not.toBeNull();
     const row = within(item as HTMLElement);
 
-    expect(row.getByText('Updated')).toBeInTheDocument();
+    expect(row.getByText('updated')).toBeInTheDocument();
     expect(row.getByRole('button', { name: 'Test Receptionist' })).toBeInTheDocument();
     expect(row.getByText('reception@test.invalid')).toBeInTheDocument();
-    expect(row.getByText('IP 192.0.2.10')).toBeInTheDocument();
+    expect(row.getByText('192.0.2.10')).toBeInTheDocument();
     expect(row.getByText('Chrome on Windows')).toBeInTheDocument();
-    expect(row.getByText('Phone')).toBeInTheDocument();
-    expect(row.getByText('+91 98123 00771')).toBeInTheDocument();
-    expect(row.getByText('+91 98123 00772')).toBeInTheDocument();
+
+    const line = row.getByRole('row', { name: /Phone/ });
+    expect(within(line).getByRole('rowheader', { name: 'Phone' })).toBeInTheDocument();
+    expect(within(line).getByText('+91 98123 00771')).toBeInTheDocument();
+    expect(within(line).getByText('+91 98123 00772')).toBeInTheDocument();
+    expect(row.getByRole('columnheader', { name: 'Before' })).toBeInTheDocument();
+    expect(row.getByRole('columnheader', { name: 'After' })).toBeInTheDocument();
     expect(row.getByText(/12:00\s?pm/i)).toBeInTheDocument();
   });
 
@@ -85,11 +90,46 @@ describe('the Activity log', () => {
     });
     renderWith(<ActivityLogPage />, signedIn(page([added])));
 
-    expect(await screen.findByText('Added')).toBeInTheDocument();
+    expect(await screen.findByText('added')).toBeInTheDocument();
     expect(screen.queryByText('Other phone')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
     expect(screen.getByText('Other phone')).toBeInTheDocument();
+  });
+
+  it('shows a saved set as the days that moved, before and after', async () => {
+    const hours = entry({
+      section: 'doctor_working_hours',
+      recordLabel: 'Dr Test Doctor',
+      grouped: true,
+      changes: [{ field: 'monday', before: '9:00 am to 1:00 pm', after: '10:00 am to 2:00 pm' }],
+    });
+    renderWith(<ActivityLogPage />, signedIn(page([hours])));
+
+    const line = await screen.findByRole('row', { name: /Monday/ });
+    expect(within(line).getByText('9:00 am to 1:00 pm')).toBeInTheDocument();
+    expect(within(line).getByText('10:00 am to 2:00 pm')).toBeInTheDocument();
+    expect(screen.getByText('Dr Test Doctor', { exact: false })).toBeInTheDocument();
+  });
+
+  it('shows a record removed with the values it had', async () => {
+    const removed = entry({
+      operation: 'DELETE',
+      section: 'clinic_faqs',
+      recordLabel: null,
+      changes: [{ field: 'question', before: 'Is there parking?', after: null }],
+    });
+    renderWith(<ActivityLogPage />, signedIn(page([removed])));
+
+    expect(await screen.findByText('removed')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Value when removed' })).toBeInTheDocument();
+    expect(screen.getByText('Is there parking?')).toBeInTheDocument();
+  });
+
+  it('says a local test came from this computer rather than showing ::1', async () => {
+    renderWith(<ActivityLogPage />, signedIn(page([entry({ ipAddress: '::1' })])));
+
+    expect(await screen.findByText('This computer (local)')).toBeInTheDocument();
   });
 
   it('names changes made by the AI receptionist and by ClinicAI support', async () => {
@@ -132,7 +172,7 @@ describe('the Activity log', () => {
   it('filters by section', async () => {
     const stub = signedIn(page([entry({})]));
     renderWith(<ActivityLogPage />, stub);
-    await screen.findByText('Updated');
+    await screen.findByText('updated');
 
     await chooseOption(screen.getByLabelText('Section'), 'Appointments');
 
@@ -142,7 +182,7 @@ describe('the Activity log', () => {
   it('pages on with the cursor the API gave', async () => {
     const stub = signedIn(page([entry({})], '10'));
     renderWith(<ActivityLogPage />, stub);
-    await screen.findByText('Updated');
+    await screen.findByText('updated');
 
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
