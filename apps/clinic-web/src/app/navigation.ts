@@ -121,6 +121,14 @@ export const CLINIC_NAV = [
     action: 'read',
     icon: 'Smartphone',
   },
+  {
+    path: '/activity-log',
+    label: 'Activity log',
+    // D-044: who changed what in the clinic, before and after. The owner's alone.
+    resource: 'change_history',
+    action: 'read',
+    icon: 'History',
+  },
   /**
    * `as const satisfies` rather than a `readonly NavItem[]` annotation, so the paths keep
    * their literal types. That is what lets the route table be typed to cover every item:

@@ -11,6 +11,7 @@ import {
   Building2,
   CalendarDays,
   ClipboardList,
+  History,
   LayoutDashboard,
   Menu,
   PhoneCall,
@@ -82,6 +83,7 @@ const ICONS: Record<string, LucideIcon> = {
   Building2,
   CalendarDays,
   ClipboardList,
+  History,
   LayoutDashboard,
   PhoneCall,
   Settings,
@@ -288,12 +290,15 @@ export const AppShell = ({
         )}
 
         {/*
-         * The column stretches with the page (so its white and its edge run the full height
-         * of a long page) and the panel inside it sticks to the window.
+         * THE COLUMN IS PINNED TO THE WINDOW (2026-12-16), not stretched with the page. Stretched,
+         * it was only as tall as the grid row, and the dashboard's cards can overflow their
+         * fixed-height grid on a short window: the page then scrolled and took the sidebar with
+         * it. Pinned at the window's height, the menu stays put whatever the page does.
          */}
         <div
           className={cn(
             'border-r border-border-chrome bg-surface max-lg:overflow-hidden',
+            'lg:sticky lg:top-0 lg:h-dvh lg:self-start',
             'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:w-[272px] max-lg:max-w-[85vw] max-lg:shadow-modal',
             drawerOpen
               ? 'max-lg:visible max-lg:translate-x-0 max-lg:[transition:transform_200ms,visibility_0s]'
@@ -452,6 +457,7 @@ const SETUP_PATHS: ReadonlySet<string> = new Set([
   '/staff',
   '/settings',
   '/mobile-app',
+  '/activity-log',
   '/reminders',
 ]);
 
@@ -713,6 +719,7 @@ const SUBTITLES: Readonly<Record<string, string>> = {
   '/staff': 'The doctors and the team',
   '/settings': 'Hours, doctors and how the clinic runs',
   '/mobile-app': 'Get the Android app, and set when the AI answers each clinic phone',
+  '/activity-log': 'Who added or changed what, and when',
   '/reminders': 'Messages sent before a visit',
   '/reports': 'Patients, appointments and calls for any period, as a PDF',
 };

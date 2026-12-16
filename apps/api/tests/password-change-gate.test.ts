@@ -490,8 +490,19 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
     },
     {
       method: 'get',
+      registered: '/api/v1/reports/:type/xlsx',
+      path: () => '/api/v1/reports/patients/xlsx?from=2026-11-01&to=2026-11-30',
+    },
+    {
+      method: 'get',
       registered: '/api/v1/analytics/overview',
       path: () => '/api/v1/analytics/overview',
+    },
+    // D-044: the clinic's Activity log.
+    {
+      method: 'get',
+      registered: '/api/v1/change-history',
+      path: () => '/api/v1/change-history',
     },
     // The call history is as gated as everything else: a user holding a temporary password
     // reads nothing, including the call that came in while they were being set up.

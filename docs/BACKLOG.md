@@ -575,9 +575,10 @@ were left for later:
 - **Erasure.** When a patient's data must be erased, their old values in the history must go
   too, or the erasure is incomplete. The erasure path does not exist yet, for the patient tables
   or for this one.
-- **A screen.** It is read from psql for now. The super admin screen in the admin console needs
-  a read path the API can use without opening the schema to `app_user`, for example a SECURITY
-  DEFINER function that checks platform scope. Every read of it must itself be audited.
+- **A screen for the super admin.** The clinic owner has one since D-044 (the Activity log,
+  through `history.clinic_changes`, which answers only under a tenant scope). The admin console
+  still has none: it needs its own function that checks platform scope, and every read of it
+  must itself be audited.
 
 **What must be true before it is done:** a retention period agreed in writing and enforced by a
 job, erasure covering the history, and the screen reading it with each read audited.

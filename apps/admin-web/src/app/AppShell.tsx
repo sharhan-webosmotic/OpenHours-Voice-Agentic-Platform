@@ -105,7 +105,8 @@ export const AppShell = ({
 
   return (
     <div className="flex min-h-screen bg-background">
-      <aside className="flex w-60 shrink-0 flex-col gap-6 border-r border-border bg-surface px-4 py-5">
+      {/* Pinned to the window, so a long page scrolls under the menu rather than taking it along. */}
+      <aside className="sticky top-0 flex h-dvh w-60 shrink-0 flex-col gap-6 self-start overflow-y-auto border-r border-border bg-surface px-4 py-5">
         <Logo subtitle={subtitle} />
 
         {/* `aria-label` because there are two navigation landmarks on some pages. */}

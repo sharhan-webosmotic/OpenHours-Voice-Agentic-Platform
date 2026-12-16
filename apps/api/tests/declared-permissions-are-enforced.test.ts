@@ -488,10 +488,28 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
     },
   ],
   [
+    'GET /api/v1/reports/:type/xlsx',
+    async (token) => {
+      const response = await request(app)
+        .get('/api/v1/reports/patients/xlsx?from=2026-11-01&to=2026-11-30')
+        .set('Authorization', `Bearer ${token}`);
+      return response.status;
+    },
+  ],
+  [
     'GET /api/v1/calls',
     async (token) => {
       const response = await request(app)
         .get(`/api/v1/calls?organisationId=${org.organisationId}`)
+        .set('Authorization', `Bearer ${token}`);
+      return response.status;
+    },
+  ],
+  [
+    'GET /api/v1/change-history',
+    async (token) => {
+      const response = await request(app)
+        .get('/api/v1/change-history')
         .set('Authorization', `Bearer ${token}`);
       return response.status;
     },
@@ -901,6 +919,7 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'POST /api/v1/patients/import': 'patients:write',
   'GET /api/v1/patients/import-template': 'patients:write',
   'GET /api/v1/reports/:type/pdf': 'reports:read',
+  'GET /api/v1/reports/:type/xlsx': 'reports:read',
   'GET /api/v1/appointments': 'appointments:read',
   'POST /api/v1/appointments': 'appointments:write',
   'GET /api/v1/appointments/:appointmentId': 'appointments:read',
@@ -925,6 +944,8 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/calls': 'call_history:read',
   'GET /api/v1/calls/:callId': 'call_history:read',
   'GET /api/v1/calls/:callId/recording-url': 'recordings:read',
+  // D-044: the Activity log, the clinic owner's alone.
+  'GET /api/v1/change-history': 'change_history:read',
   // The cell that admits a user to the dashboard's Mobile App page (2026-12-08).
   'GET /api/v1/devices/android-apk-url': 'clinic_settings:read',
   // D-034: the clinic's CallFlow phones.

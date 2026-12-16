@@ -50,6 +50,13 @@ const routes = (extra: StubRoutes = {}): StubRoutes => ({
       contentBase64: 'JVBERi0xLjc=',
     },
   },
+  'GET /api/v1/reports/appointments/xlsx': {
+    body: {
+      delivery: 'inline',
+      fileName: 'appointments-report.xlsx',
+      contentBase64: 'UEsDBA==',
+    },
+  },
   ...extra,
 });
 
@@ -255,6 +262,7 @@ describe('the reports page', () => {
       screen.getByRole('article', { name: 'Appointments report preview' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download Excel' })).toBeDisabled();
     expect(screen.getByText(/Choose a valid period/)).toBeInTheDocument();
   });
 
@@ -300,6 +308,66 @@ describe('the reports page', () => {
           request.path === '/api/v1/reports/appointments/pdf?from=2026-11-01&to=2026-11-30',
       ),
     ).toBe(true);
+  });
+
+  it('downloads the previewed report as an Excel file', async () => {
+    const createObjectURL = vi.fn((blob: Blob) => (blob.type === '' ? '' : 'blob:excel'));
+    vi.stubGlobal(
+      'URL',
+      Object.assign(Object.create(URL) as typeof URL, {
+        createObjectURL,
+        revokeObjectURL: vi.fn(),
+      }),
+    );
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    const stub = signedIn();
+    renderWith(<ReportsPage />, stub, ['/reports?type=appointments&from=2026-11-01&to=2026-11-30']);
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(screen.getByRole('button', { name: 'Download Excel' }));
+
+    await waitFor(() => {
+      expect(click).toHaveBeenCalled();
+    });
+    expect(createObjectURL).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    );
+    expect(await toasts().findByText('Report downloaded')).toHaveTextContent(/^Done:/);
+    // Exactly the period on screen, and the PDF is not asked for.
+    expect(
+      stub.calls.requests
+        .filter((request) => request.path.includes('/xlsx') || request.path.includes('/pdf'))
+        .map((request) => request.path),
+    ).toEqual(['/api/v1/reports/appointments/xlsx?from=2026-11-01&to=2026-11-30']);
+  });
+
+  it('shows why an Excel file could not be made in an error toast', async () => {
+    renderWith(
+      <ReportsPage />,
+      signedIn({
+        'GET /api/v1/reports/appointments/xlsx': {
+          status: 422,
+          body: {
+            type: 'about:blank',
+            title: 'Unprocessable',
+            status: 422,
+            detail: 'That period is too long for one Excel file.',
+          },
+        },
+      }),
+      ['/reports?type=appointments&from=2026-11-01&to=2026-11-30'],
+    );
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    await userEvent.click(screen.getByRole('button', { name: 'Download Excel' }));
+
+    expect(
+      await toasts().findByText('That period is too long for one Excel file.'),
+    ).toHaveTextContent(/^Error:/);
   });
 
   it('shows why a PDF could not be made in an error toast (2026-12-03)', async () => {

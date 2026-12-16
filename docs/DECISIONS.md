@@ -929,6 +929,17 @@ or for a patient with nothing else, is still a first visit, because they have no
 The default, `inline`, returns the file in the response, so reports work on a machine with no
 object storage. Switching is configuration only.
 
+**Excel export (added 2026-12-16, at the clinic's request):** the same report also downloads as
+an `.xlsx` workbook from `GET /api/v1/reports/:type/xlsx`, drawn from the same document, under
+the same permission and the same `report.exported` audit action, whose metadata now also says
+which `format` left (`pdf` or `xlsx`). The preview and the PDF put related values in one cell (a
+time under its date, a phone under its name). The workbook gives every value a column of its own
+with its own heading, and the appointments report's doctor headings become a Doctor column,
+because a spreadsheet is sorted and filtered by column. The PDF and the preview are unchanged.
+Counts and amounts are written as numbers so they can be added up. Text is written as text,
+never as a formula. Delivery follows `REPORT_PDF_DELIVERY` exactly as the PDF does, with the key
+ending in `.xlsx`. It uses `exceljs`, already a dependency for D-030.
+
 **Why:** the clinic asked for exportable reports; storage is not settled for every environment,
 and a feature that only works once it is would not work today.
 
@@ -1361,3 +1372,50 @@ is safe because each choice is the whole setting.
 
 **Why:** the clinic wants to decide from one place how each phone answers, as it does for the AI
 hours, rather than setting it on each phone by hand.
+
+## D-044 The clinic owner reads their own clinic's change history on the Activity log page
+
+Decided 2026-12-16 with the product owner: the clinic owner needs to see who added or changed
+what in their clinic, when, and from which computer, without asking us to open the database.
+
+**What:** an Activity log page in the clinic dashboard, below Mobile App, reading
+`GET /api/v1/change-history`. Each entry shows when, the section and record (a patient's,
+doctor's, service's or team member's name, or the patient an appointment is for), what was
+added or each field before and after, who made it (name and email, or the AI receptionist, a
+clinic phone, ClinicAI support or the system), and the IP address and browser it came from.
+The same email signed in on two computers is told apart by the IP address and browser.
+Filters: a date range, a section, and one person (by clicking their name). Paged by cursor.
+
+- **The clinic owner alone.** A new matrix resource, `change_history`, readable by
+  `CLINIC_OWNER` and nobody else. The history holds the values before and after, so it is
+  patient data, and every read is audited with a count only.
+- **One narrow way in.** `history.clinic_changes` (`prisma/sql/013_change_history_clinic_read.sql`)
+  is a SECURITY DEFINER function that returns rows only for the clinic named by `app.org_id`,
+  the tenant scope's own setting. It takes no organisation argument, so nothing a request sends
+  can widen it. `app_user` gets USAGE on the schema and EXECUTE on this function, and still no
+  privilege on the table, so it can neither read another clinic's history nor change any of it.
+- **Read only.** Nothing on the page or in the API edits or deletes the history.
+- **Everything written: added, changed and removed** (amended 2026-12-16 at the owner's
+  request, after the first version left deletions out).
+- **One save, one entry.** A doctor's hours, the clinic's hours, a doctor's services, a
+  visit's charges, the clinic's questions and its phone numbers are saved by deleting the old
+  rows and writing new ones. Shown row by row, one edit read as a pile of rows added. The API
+  groups the rows one transaction wrote (the same SQL file returns
+  `transaction_id`) and compares the old set with the new
+  (`apps/api/src/modules/change-history/change-sets.ts`): hours by weekday
+  (`Monday: 9:00 am to 1:00 pm, then 9:00 am to 2:00 pm`), other sets as items added and
+  removed. A save that wrote back the same set leaves no entry. Paging is by save, so a save
+  is never split across two pages unless it is bigger than one.
+- **It updates on its own.** The newest page re-reads every 30 seconds while the tab is in
+  view, and every screen re-reads when the tab regains focus.
+- **The IP address.** `::1` means the browser and the API are on one computer, which happens
+  only in local testing, and reads "This computer (local)". On the server the real address
+  shows only when the API trusts the proxy (`TRUST_PROXY`).
+- **Not shown:** ids, `organisation_id`, `created_at` and `updated_at`. A reference such as
+  `doctor_id` is shown by the name the clinic has for it. A hashed secret reads "Hidden".
+
+**What it does not change:** D-041 stands. Platform roles still have no read path, and the
+super admin screen, retention and erasure remain in `docs/BACKLOG.md` (H1).
+
+**Why:** the owner is the one who has to answer "who changed this?" in their clinic, and the
+history was readable only from psql by us.

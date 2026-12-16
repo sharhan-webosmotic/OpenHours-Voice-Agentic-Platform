@@ -115,6 +115,9 @@ const ReportsPage = page(async () => ({
 const AndroidAppPage = page(async () => ({
   default: (await import('../features/mobile-app/AndroidAppPage')).AndroidAppPage,
 }));
+const ActivityLogPage = page(async () => ({
+  default: (await import('../features/activity-log/ActivityLogPage')).ActivityLogPage,
+}));
 
 /**
  * The element for each navigation path.
@@ -135,6 +138,7 @@ const ELEMENTS: Record<(typeof CLINIC_NAV)[number]['path'], ReactElement> = {
   '/reports': <ReportsPage />,
   '/settings': <SettingsPage />,
   '/mobile-app': <AndroidAppPage />,
+  '/activity-log': <ActivityLogPage />,
 };
 
 /**

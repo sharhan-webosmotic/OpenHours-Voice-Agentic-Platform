@@ -54,9 +54,10 @@ export const DASHBOARD_PATHS = {
   /** Importing patients from Excel (D-030): the file, and the template to fill in. */
   patientImport: '/api/v1/patients/import',
   patientImportTemplate: '/api/v1/patients/import-template',
-  /** Reports (D-029): the preview as data, and the same report as a PDF. */
+  /** Reports (D-029): the preview as data, and the same report as a PDF or an Excel file. */
   report: (type: string) => `/api/v1/reports/${type}`,
   reportPdf: (type: string) => `/api/v1/reports/${type}/pdf`,
+  reportExcel: (type: string) => `/api/v1/reports/${type}/xlsx`,
   calls: '/api/v1/calls',
   call: (callId: string) => `/api/v1/calls/${callId}`,
   callRecordingUrl: (callId: string) => `/api/v1/calls/${callId}/recording-url`,
@@ -75,6 +76,8 @@ export const DASHBOARD_PATHS = {
   /** PUT removes the hours from one SIM, DELETE puts them back. The hours stay listed. */
   aiHoursRemovedSim: (aiHoursId: string, simId: string) =>
     `/api/v1/ai-hours/${aiHoursId}/removed-sims/${simId}`,
+  /** The clinic's Activity log: records added and edited, the owner's alone (D-044). */
+  changeHistory: '/api/v1/change-history',
 } as const;
 
 // ─── Patients ───────────────────────────────────────────────────────────────────
@@ -372,8 +375,11 @@ export type ReportDocument = {
   readonly truncated: boolean;
 };
 
-/** A presigned link when the API stores reports, or the file itself when it does not. */
-export type ReportPdf =
+/**
+ * An exported report, the PDF or the Excel file: a presigned link when the API stores reports,
+ * or the file itself when it does not.
+ */
+export type ReportFile =
   | {
       readonly delivery: 'url';
       readonly fileName: string;
@@ -717,6 +723,64 @@ export type CallListQuery = {
   readonly q?: string | undefined;
   /** Only the calls the AI receptionist flagged (D-037). */
   readonly needsAttention?: boolean | undefined;
+  readonly cursor?: string | undefined;
+  readonly limit?: number | undefined;
+};
+
+// ─── Activity log ───────────────────────────────────────────────────────────────
+
+/** Transcribed from `apps/api/src/modules/change-history/change-history.schemas.ts`. */
+export type ChangeActorKind = 'USER' | 'DEVICE' | 'VOICE_AGENT' | 'SYSTEM';
+
+export type ChangeOperation = 'INSERT' | 'UPDATE' | 'DELETE';
+
+export type FieldChange = {
+  /** The column as stored, such as `full_name`. The dashboard words it. */
+  readonly field: string;
+  /** As stored: a string, number, boolean, list, object or null. */
+  readonly before: unknown;
+  readonly after: unknown;
+};
+
+export type ChangeEntry = {
+  readonly id: string;
+  readonly changedAt: string;
+  /** The table, such as `patients`. */
+  readonly section: string;
+  readonly recordId: string | null;
+  /** The patient, doctor, service or user the record is, where one is known. */
+  readonly recordLabel: string | null;
+  readonly operation: ChangeOperation;
+  /**
+   * A replaced set compared old against new (a doctor's hours, a visit's charges): its values
+   * are already worded, and its fields are weekdays or `added` and `removed`.
+   */
+  readonly grouped: boolean;
+  readonly changes: readonly FieldChange[];
+  readonly actor: {
+    readonly kind: ChangeActorKind;
+    readonly userId: string | null;
+    /** Null for someone outside the clinic, such as ClinicAI support. */
+    readonly name: string | null;
+    readonly email: string | null;
+    readonly role: string | null;
+    readonly deviceLabel: string | null;
+  };
+  readonly ipAddress: string | null;
+  readonly userAgent: string | null;
+};
+
+export type ChangeListPage = {
+  readonly items: readonly ChangeEntry[];
+  readonly nextCursor: string | null;
+};
+
+export type ChangeListQuery = {
+  readonly section?: string | undefined;
+  readonly actorUserId?: string | undefined;
+  /** Clinic-local days, inclusive. */
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 };

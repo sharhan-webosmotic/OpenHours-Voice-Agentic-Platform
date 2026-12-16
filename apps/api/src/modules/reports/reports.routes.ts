@@ -12,8 +12,9 @@ import * as schemas from './reports.schemas.js';
 import * as service from './reports.service.js';
 
 /**
- * Reports (D-029): `/api/v1/reports/:type` for the preview and `/api/v1/reports/:type/pdf`
- * for the export, each over `?from=&to=` clinic-local days. The clinic owner only.
+ * Reports (D-029): `/api/v1/reports/:type` for the preview, and `/api/v1/reports/:type/pdf`
+ * and `/api/v1/reports/:type/xlsx` for the exports, each over `?from=&to=` clinic-local days.
+ * The clinic owner only.
  */
 
 const AUTHENTICATED: readonly RequestHandler[] = [
@@ -40,7 +41,19 @@ registerRoute({
   summary: 'The same report as a PDF: a presigned URL, or the file when no storage is set up',
   params: schemas.reportParamsSchema,
   query: reportRangeSchema,
-  response: schemas.reportPdfResponseSchema,
+  response: schemas.reportFileResponseSchema,
+  permission: 'reports:read',
+  phiSensitive: true,
+  auditAction: 'report.exported',
+});
+
+registerRoute({
+  method: 'get',
+  path: '/api/v1/reports/:type/xlsx',
+  summary: 'The same report as an Excel workbook, one value per column',
+  params: schemas.reportParamsSchema,
+  query: reportRangeSchema,
+  response: schemas.reportFileResponseSchema,
   permission: 'reports:read',
   phiSensitive: true,
   auditAction: 'report.exported',
@@ -56,6 +69,16 @@ export const reportsRouter = (): Router => {
     async (req: Request, res: Response) => {
       const { params, query } = validatedData<schemas.ReportParams, ReportRange>(req);
       res.status(200).json(await service.exportReportPdf(currentPrincipal(), params.type, query));
+    },
+  );
+
+  router.get(
+    '/:type/xlsx',
+    ...AUTHENTICATED,
+    validate({ params: schemas.reportParamsSchema, query: reportRangeSchema }),
+    async (req: Request, res: Response) => {
+      const { params, query } = validatedData<schemas.ReportParams, ReportRange>(req);
+      res.status(200).json(await service.exportReportXlsx(currentPrincipal(), params.type, query));
     },
   );
 

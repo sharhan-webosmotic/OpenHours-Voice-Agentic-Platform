@@ -112,7 +112,8 @@ export const FreeSlotsCard = ({
   };
 
   return (
-    <Panel className="flex h-full min-h-0 flex-col p-5 fit-short:px-4 fit-short:py-3.5">
+    // Scrolls rather than spilling when its pickers wrap in a narrow card (2026-12-16).
+    <Panel className="flex h-full min-h-0 flex-col overflow-y-auto p-5 fit-short:px-4 fit-short:py-3.5">
       <CardHeader
         title="Free slots today"
         description={

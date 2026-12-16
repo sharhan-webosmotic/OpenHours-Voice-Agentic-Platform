@@ -217,12 +217,15 @@ export const {
  * authenticated shell, so the id is normally there, and asking the API about `undefined`
  * would be a guaranteed 404 and a misleading error on screen during the first paint.
  */
-export const useClinic = () => {
+export const useClinic = ({ pollingInterval }: { readonly pollingInterval?: number } = {}) => {
   const { user } = useAuth();
   const organisationId = user?.organisationId ?? undefined;
 
   const query = clinicEndpoints.useClinicQuery(organisationId ?? '', {
     skip: organisationId === undefined,
+    // Only screens showing something another device can change ask for it, such as the
+    // AI receptionist's state, which the phone app changes when it saves AI hours.
+    ...(pollingInterval === undefined ? {} : { pollingInterval, skipPollingIfUnfocused: true }),
   });
 
   /**

@@ -189,6 +189,17 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
     },
   ],
   [
+    'GET /api/v1/change-history',
+    async () => {
+      // Only the clinic owner may read the Activity log (D-044).
+      const token = await loginAs(ownerEmail);
+      const response = await request(app)
+        .get('/api/v1/change-history')
+        .set('Authorization', `Bearer ${token}`);
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
     'GET /api/v1/calls/:callId',
     async () => {
       const token = await loginAs(ownerEmail);
@@ -446,6 +457,16 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
       const token = await loginAs(ownerEmail);
       const response = await request(app)
         .get('/api/v1/reports/calls/pdf?from=2026-11-01&to=2026-11-30')
+        .set('Authorization', `Bearer ${token}`);
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
+    'GET /api/v1/reports/:type/xlsx',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await request(app)
+        .get('/api/v1/reports/calls/xlsx?from=2026-11-01&to=2026-11-30')
         .set('Authorization', `Bearer ${token}`);
       return { status: response.status, actorUserId: ownerUserId };
     },

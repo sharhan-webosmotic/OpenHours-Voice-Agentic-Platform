@@ -89,6 +89,7 @@ export const RESOURCES = [
   'integration_errors',
   'reports',
   'devices',
+  'change_history',
 ] as const;
 
 export type Resource = (typeof RESOURCES)[number];
@@ -359,6 +360,20 @@ export const PERMISSIONS: Matrix = {
     SUPER_ADMIN: none,
     INTERNAL_ADMIN: none,
     CLINIC_OWNER: rw(),
+    CLINIC_MANAGER: none,
+    DOCTOR: none,
+    STAFF: none,
+    VOICE_AGENT: none,
+  },
+  /**
+   * The clinic's change history, with every value before and after (D-041, D-044). The owner
+   * only: it holds patient values and who changed what from where. Platform roles get it later
+   * through a read path of their own (docs/BACKLOG.md, H1), not through this row.
+   */
+  change_history: {
+    SUPER_ADMIN: none,
+    INTERNAL_ADMIN: none,
+    CLINIC_OWNER: r(),
     CLINIC_MANAGER: none,
     DOCTOR: none,
     STAFF: none,

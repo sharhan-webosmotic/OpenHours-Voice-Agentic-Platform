@@ -59,7 +59,8 @@ export const reportDocumentSchema = z.object({
   truncated: z.boolean(),
 });
 
-export const reportPdfResponseSchema = z.discriminatedUnion('delivery', [
+/** An exported report file, the PDF or the Excel workbook, delivered the same way. */
+export const reportFileResponseSchema = z.discriminatedUnion('delivery', [
   z.object({
     delivery: z.literal('url'),
     fileName: z.string(),
@@ -69,7 +70,7 @@ export const reportPdfResponseSchema = z.discriminatedUnion('delivery', [
   z.object({
     delivery: z.literal('inline'),
     fileName: z.string(),
-    /** The PDF itself, base64. Only when no object storage is configured (D-029). */
+    /** The file itself, base64. Only when no object storage is configured (D-029). */
     contentBase64: z.string(),
   }),
 ]);
@@ -78,4 +79,4 @@ export type ReportParams = z.infer<typeof reportParamsSchema>;
 export type ReportDocument = z.infer<typeof reportDocumentSchema>;
 export type ReportColumn = z.infer<typeof columnSchema>;
 export type ReportGroup = z.infer<typeof groupSchema>;
-export type ReportPdfResponse = z.infer<typeof reportPdfResponseSchema>;
+export type ReportFileResponse = z.infer<typeof reportFileResponseSchema>;

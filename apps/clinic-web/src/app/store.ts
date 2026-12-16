@@ -1,4 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit';
+import { setupListeners } from '@reduxjs/toolkit/query';
 import type { ApiClient } from '@clinicai/api-client';
 import { apiClient } from '../lib/apiClient';
 import { api } from '../lib/api';
@@ -35,6 +36,13 @@ export const createAppStore = (client: ApiClient = apiClient) =>
   });
 
 export const store = createAppStore();
+
+/**
+ * Wires the browser's focus and online events to RTK Query, without which `refetchOnFocus` and
+ * `refetchOnReconnect` in `lib/api.ts` silently do nothing. The application's store only: a
+ * test's store has no window to watch.
+ */
+setupListeners(store.dispatch);
 
 export type AppStore = ReturnType<typeof createAppStore>;
 export type RootState = ReturnType<AppStore['getState']>;

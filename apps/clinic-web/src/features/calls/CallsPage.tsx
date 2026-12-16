@@ -23,6 +23,7 @@ import { isClinicDay } from '@clinicai/shared';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCan } from '../../lib/useCan';
+import { useNow } from '../../lib/useNow';
 import { shownAgent, type ShownAgent } from '../../lib/voiceAgentState';
 import { useClinic } from '../clinic/api';
 import { useCallQuery, useCallsQuery } from './api';
@@ -190,7 +191,9 @@ const CallerTag = ({ known }: { readonly known: boolean | null }) => {
 };
 
 export const CallsPage = () => {
-  const { data: clinic, isLoading: clinicLoading } = useClinic();
+  // Re-read, so the agent's Live or Offline line follows AI hours a phone changes (2026-12-16).
+  const { data: clinic, isLoading: clinicLoading } = useClinic({ pollingInterval: 30_000 });
+  const now = useNow();
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
 
   /**
@@ -289,7 +292,7 @@ export const CallsPage = () => {
               agent={shownAgent(
                 clinic.voiceAgent,
                 clinic.aiHours,
-                new Date(),
+                now,
                 clinic.organisation.timezone,
               )}
             />
