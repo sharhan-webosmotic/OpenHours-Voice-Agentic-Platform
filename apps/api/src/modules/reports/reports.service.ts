@@ -19,20 +19,21 @@ import { organisationTimeZone } from '../appointments/appointments.repository.js
 import { buildAppointments, buildCalls, buildPatients, type Built } from './reports.documents.js';
 import { formatClinicDay, formatDayTime } from './reports.format.js';
 import { appointmentLink, renderReportPdf } from './reports.pdf.js';
+import { renderReportXlsx } from './reports.xlsx.js';
 import * as repository from './reports.repository.js';
-import type { ReportDocument, ReportPdfResponse } from './reports.schemas.js';
+import type { ReportDocument, ReportFileResponse } from './reports.schemas.js';
 
 /**
  * Reports (D-029): patients, appointments or calls over a range of clinic-local days, for the
- * clinic owner only, as a preview and as a PDF.
+ * clinic owner only, as a preview, a PDF and an Excel workbook.
  *
- * ONE DOCUMENT FOR BOTH. The preview and the PDF are drawn from the same `ReportDocument`,
- * formatted here in the clinic's time zone, so the file never says something the screen did
- * not.
+ * ONE DOCUMENT FOR ALL THREE. The preview, the PDF and the workbook are drawn from the same
+ * `ReportDocument`, formatted here in the clinic's time zone, so a file never says something
+ * the screen did not.
  *
  * EVERY REPORT IS AUDITED, the preview and the export separately: which report, which period
  * and how many rows, never a value from one. Exporting is the act that takes patient data off
- * the platform, so it has its own action.
+ * the platform, so it has its own action, and records which format left.
  */
 
 /** The rows, written out, for one report type. */
@@ -77,6 +78,7 @@ const generate = async (
   range: ReportRange,
   action: 'report.generated' | 'report.exported',
   now: Date,
+  format?: ExportFormat,
 ): Promise<{ readonly document: ReportDocument; readonly organisationId: string }> => {
   requirePermission('reports', 'read', principal);
   const organisationId = organisationInScope(principal, undefined);
@@ -102,7 +104,13 @@ const generate = async (
         action,
         entityType: 'report',
         // The report's kind and period, and how many rows: never a value from one.
-        metadata: { reportType: type, from: range.from, to: range.to, rowCount: built.rows.length },
+        metadata: {
+          reportType: type,
+          from: range.from,
+          to: range.to,
+          rowCount: built.rows.length,
+          ...(format === undefined ? {} : { format }),
+        },
       });
 
       return {
@@ -140,45 +148,58 @@ export const previewReport = async (
 ): Promise<ReportDocument> =>
   (await generate(principal, type, range, 'report.generated', now)).document;
 
+type ExportFormat = 'pdf' | 'xlsx';
+
+const CONTENT_TYPES: Readonly<Record<ExportFormat, string>> = {
+  pdf: 'application/pdf',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
+/** Each PDF appointment row links to that appointment in the dashboard, by its id alone. */
+const rowLink = (id: string): string => appointmentLink(config.CLINIC_WEB_URL, id);
+
 /**
- * The report as a PDF.
+ * Exports the report in one format.
  *
  * With `REPORT_PDF_DELIVERY=storage` the file goes to the recordings bucket and a short-lived
  * presigned URL comes back, which is how D-007 wants large files served. Without storage it is
  * returned in the response, so reports work on a machine with no object storage at all. The
- * key is ids only and the file is private either way.
+ * key is ids only and the file is private either way. The setting is named for the PDF, the
+ * first export, and governs the workbook the same way.
  */
-export const exportReportPdf = async (
+const exportReport = async (
   principal: Principal,
   type: ReportType,
   range: ReportRange,
-  now: Date = new Date(),
-  storage: StorageClient = createObjectStorage(),
-): Promise<ReportPdfResponse> => {
+  format: ExportFormat,
+  now: Date,
+  storage: StorageClient,
+): Promise<ReportFileResponse> => {
   const { document, organisationId } = await generate(
     principal,
     type,
     range,
     'report.exported',
     now,
+    format,
   );
 
   // Rendered after the transaction, never inside it: drawing a long report must not hold a
   // database connection.
-  // Each appointment row links to that appointment in the dashboard, by its id alone.
-  const pdf = await renderReportPdf(document, (id) => appointmentLink(config.CLINIC_WEB_URL, id));
-  const fileName = `${type}-report-${range.from}-to-${range.to}.pdf`;
+  const file =
+    format === 'pdf' ? await renderReportPdf(document, rowLink) : await renderReportXlsx(document);
+  const fileName = `${type}-report-${range.from}-to-${range.to}.${format}`;
 
   if (config.REPORT_PDF_DELIVERY === 'inline') {
-    return { delivery: 'inline', fileName, contentBase64: pdf.toString('base64') };
+    return { delivery: 'inline', fileName, contentBase64: file.toString('base64') };
   }
 
-  const key = `reports/${organisationId}/${uuidV7()}.pdf`;
+  const key = `reports/${organisationId}/${uuidV7()}.${format}`;
   await storage.put({
     bucket: config.RECORDINGS_BUCKET,
     key,
-    body: new Uint8Array(pdf),
-    contentType: 'application/pdf',
+    body: new Uint8Array(file),
+    contentType: CONTENT_TYPES[format],
   });
   const url = await storage.presignGet({
     bucket: config.RECORDINGS_BUCKET,
@@ -188,3 +209,21 @@ export const exportReportPdf = async (
 
   return { delivery: 'url', fileName, url, expiresInSeconds: config.PRESIGNED_URL_TTL_SECONDS };
 };
+
+/** The report as a PDF, laid out as the preview shows it. */
+export const exportReportPdf = async (
+  principal: Principal,
+  type: ReportType,
+  range: ReportRange,
+  now: Date = new Date(),
+  storage: StorageClient = createObjectStorage(),
+): Promise<ReportFileResponse> => exportReport(principal, type, range, 'pdf', now, storage);
+
+/** The report as an Excel workbook, one value per column. */
+export const exportReportXlsx = async (
+  principal: Principal,
+  type: ReportType,
+  range: ReportRange,
+  now: Date = new Date(),
+  storage: StorageClient = createObjectStorage(),
+): Promise<ReportFileResponse> => exportReport(principal, type, range, 'xlsx', now, storage);

@@ -929,6 +929,17 @@ or for a patient with nothing else, is still a first visit, because they have no
 The default, `inline`, returns the file in the response, so reports work on a machine with no
 object storage. Switching is configuration only.
 
+**Excel export (added 2026-12-16, at the clinic's request):** the same report also downloads as
+an `.xlsx` workbook from `GET /api/v1/reports/:type/xlsx`, drawn from the same document, under
+the same permission and the same `report.exported` audit action, whose metadata now also says
+which `format` left (`pdf` or `xlsx`). The preview and the PDF put related values in one cell (a
+time under its date, a phone under its name). The workbook gives every value a column of its own
+with its own heading, and the appointments report's doctor headings become a Doctor column,
+because a spreadsheet is sorted and filtered by column. The PDF and the preview are unchanged.
+Counts and amounts are written as numbers so they can be added up. Text is written as text,
+never as a formula. Delivery follows `REPORT_PDF_DELIVERY` exactly as the PDF does, with the key
+ending in `.xlsx`. It uses `exceljs`, already a dependency for D-030.
+
 **Why:** the clinic asked for exportable reports; storage is not settled for every environment,
 and a feature that only works once it is would not work today.
 

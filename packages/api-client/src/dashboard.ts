@@ -54,9 +54,10 @@ export const DASHBOARD_PATHS = {
   /** Importing patients from Excel (D-030): the file, and the template to fill in. */
   patientImport: '/api/v1/patients/import',
   patientImportTemplate: '/api/v1/patients/import-template',
-  /** Reports (D-029): the preview as data, and the same report as a PDF. */
+  /** Reports (D-029): the preview as data, and the same report as a PDF or an Excel file. */
   report: (type: string) => `/api/v1/reports/${type}`,
   reportPdf: (type: string) => `/api/v1/reports/${type}/pdf`,
+  reportExcel: (type: string) => `/api/v1/reports/${type}/xlsx`,
   calls: '/api/v1/calls',
   call: (callId: string) => `/api/v1/calls/${callId}`,
   callRecordingUrl: (callId: string) => `/api/v1/calls/${callId}/recording-url`,
@@ -369,8 +370,11 @@ export type ReportDocument = {
   readonly truncated: boolean;
 };
 
-/** A presigned link when the API stores reports, or the file itself when it does not. */
-export type ReportPdf =
+/**
+ * An exported report, the PDF or the Excel file: a presigned link when the API stores reports,
+ * or the file itself when it does not.
+ */
+export type ReportFile =
   | {
       readonly delivery: 'url';
       readonly fileName: string;

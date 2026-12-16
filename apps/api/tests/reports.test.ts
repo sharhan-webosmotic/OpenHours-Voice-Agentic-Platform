@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/common/passwords.js';
@@ -247,8 +248,41 @@ describe('the reports', () => {
         select: { metadata: true },
       }),
     );
-    expect(audited?.metadata).toMatchObject({ reportType: 'appointments' });
+    expect(audited?.metadata).toMatchObject({ reportType: 'appointments', format: 'pdf' });
     expect(JSON.stringify(audited?.metadata)).not.toContain('Synthetic History Patient');
+  }, 120_000);
+
+  it('returns the Excel workbook, one value per column, and audits the export', async () => {
+    const response = await request(app)
+      .get(`/api/v1/reports/patients/xlsx?from=${day(-30)}&to=${day(1)}`)
+      .set('Authorization', `Bearer ${await tokenFor('owner')}`);
+
+    expect(response.status).toBe(200);
+    const body = jsonBody<{ delivery: string; fileName: string; contentBase64: string }>(response);
+    expect(body.delivery).toBe('inline');
+    expect(body.fileName).toBe(`patients-report-${day(-30)}-to-${day(1)}.xlsx`);
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(new Uint8Array(Buffer.from(body.contentBase64, 'base64')).buffer);
+    const sheet = workbook.getWorksheet('Report');
+    const values: unknown[] = [];
+    sheet?.eachRow((row) => {
+      values.push(row.getCell(1).value, row.getCell(2).value);
+    });
+    // The name and the phone the preview shares one cell between are two columns here.
+    expect(values).toContain(HISTORY_PATIENT);
+    expect(values).toContain('+91 98111 00001');
+    expect(values).not.toContain(OTHER_CLINIC_PATIENT);
+
+    const audited = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findFirst({
+        where: { organisationId: clinic.organisationId, action: 'report.exported' },
+        orderBy: { createdAt: 'desc' },
+        select: { metadata: true },
+      }),
+    );
+    expect(audited?.metadata).toMatchObject({ reportType: 'patients', format: 'xlsx' });
+    expect(JSON.stringify(audited?.metadata)).not.toContain(HISTORY_PATIENT);
   }, 120_000);
 });
 

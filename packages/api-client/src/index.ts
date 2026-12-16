@@ -114,6 +114,6 @@ export {
   type ReportGroup,
   type ReportDocument,
   type ReportKind,
-  type ReportPdf,
+  type ReportFile,
   type ReportQuery,
 } from './dashboard.js';

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { CalendarRange, Download } from 'lucide-react';
+import { CalendarRange, Download, FileSpreadsheet } from 'lucide-react';
 import type { ReportKind } from '@clinicai/api-client';
 import { REPORT_TYPES, addDays, reportRangeSchema } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
@@ -13,12 +13,12 @@ import { clinicToday } from '../../lib/clinicTime';
 import { errorMessage } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
 import { useClinic } from '../clinic/api';
-import { useReportPdfMutation, useReportQuery } from './api';
-import { saveReportPdf } from './download';
+import { useReportExcelMutation, useReportPdfMutation, useReportQuery } from './api';
+import { EXCEL_TYPE, PDF_TYPE, saveReportFile } from './download';
 import { ReportPreview } from './ReportPreview';
 
 /**
- * Reports (D-029): pick a report and a period, preview it, download it as a PDF.
+ * Reports (D-029): pick a report and a period, preview it, download it as a PDF or Excel.
  *
  * THE PREVIEWED REPORT LIVES IN THE ADDRESS (`?type=&from=&to=`), as every screen's filters
  * do, so a reload or a shared link shows the same report. Days and a report type only, never
@@ -31,8 +31,10 @@ import { ReportPreview } from './ReportPreview';
  * is not valid (an end before its start, a cleared date) says so and asks for nothing, and the
  * report last shown stays, with its download held until the period is valid again.
  *
- * THE PDF IS THE PREVIEWED REPORT. "Download PDF" asks for exactly the type and period on
- * screen, so the file cannot be a different report from the one the person checked.
+ * THE FILE IS THE PREVIEWED REPORT. "Download PDF" and "Download Excel" ask for exactly the
+ * type and period on screen, so a file cannot be a different report from the one the person
+ * checked. The PDF is laid out as the preview is. The Excel file gives every value a column of
+ * its own, so it can be sorted and filtered.
  */
 
 const LABELS: Readonly<Record<ReportKind, string>> = {
@@ -88,6 +90,7 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
 
   const report = useReportQuery(shown);
   const [fetchPdf, pdf] = useReportPdfMutation();
+  const [fetchExcel, excel] = useReportExcelMutation();
   const toast = useToast();
 
   /** Shows the given report, or says what is wrong with its period. */
@@ -103,16 +106,27 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
     setParams({ type: next.type, from: next.from, to: next.to }, { replace: true });
   };
 
-  const download = async (): Promise<void> => {
+  const draftDiffers = shown.type !== type || shown.from !== from || shown.to !== to;
+
+  const downloadPdf = async (): Promise<void> => {
     try {
-      saveReportPdf(await fetchPdf(shown).unwrap());
+      saveReportFile(await fetchPdf(shown).unwrap(), PDF_TYPE);
       toast.success('Report downloaded');
     } catch (error) {
       toast.error(errorMessage(error, 'The PDF could not be made. Try again.'));
     }
   };
 
-  const draftDiffers = shown.type !== type || shown.from !== from || shown.to !== to;
+  const downloadExcel = async (): Promise<void> => {
+    try {
+      saveReportFile(await fetchExcel(shown).unwrap(), EXCEL_TYPE);
+      toast.success('Report downloaded');
+    } catch (error) {
+      toast.error(errorMessage(error, 'The Excel file could not be made. Try again.'));
+    }
+  };
+
+  const cannotDownload = report.currentData === undefined || report.isError || draftDiffers;
 
   return (
     <div className="flex flex-col gap-5">
@@ -208,12 +222,21 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
         <div className="flex flex-wrap items-center gap-3 xl:col-start-2 xl:row-start-1 xl:self-center xl:justify-end">
           <Button
             kind="secondary"
-            disabled={report.currentData === undefined || report.isError || draftDiffers}
+            disabled={cannotDownload}
             loading={pdf.isLoading}
-            onClick={() => void download()}
+            onClick={() => void downloadPdf()}
           >
             <Download size={16} aria-hidden="true" />
             Download PDF
+          </Button>
+          <Button
+            kind="secondary"
+            disabled={cannotDownload}
+            loading={excel.isLoading}
+            onClick={() => void downloadExcel()}
+          >
+            <FileSpreadsheet size={16} aria-hidden="true" />
+            Download Excel
           </Button>
           <span
             className="text-muted text-xs xl:order-first xl:max-w-72 xl:text-right"
@@ -222,7 +245,7 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
             {draftDiffers
               ? 'Choose a valid period to update the report before downloading.'
               : report.currentData === undefined
-                ? 'Download PDF is available once the report loads.'
+                ? 'Downloads are available once the report loads.'
                 : null}
           </span>
         </div>

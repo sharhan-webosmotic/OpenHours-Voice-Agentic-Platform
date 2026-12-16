@@ -462,6 +462,16 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
     },
   ],
   [
+    'GET /api/v1/reports/:type/xlsx',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await request(app)
+        .get('/api/v1/reports/calls/xlsx?from=2026-11-01&to=2026-11-30')
+        .set('Authorization', `Bearer ${token}`);
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
     'POST /api/v1/patients/:patientId/reports',
     async () => {
       const token = await loginAs(ownerEmail);
