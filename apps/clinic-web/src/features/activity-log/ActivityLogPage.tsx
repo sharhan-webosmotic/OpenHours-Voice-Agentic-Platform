@@ -88,49 +88,15 @@ export const ActivityLogPage = () => {
 
   return (
     // Full width like every other page. The shell's heading names it, so there is no second
-    // heading here, and each entry's table keeps its own readable width.
+    // heading here: one toolbar row, then the days.
     <div>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
-        <p className="m-0 max-w-prose self-center text-muted text-sm">
-          Everything added, changed or removed in your clinic. New activity appears on its own.
-        </p>
-
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <DateInput
-            label="From"
-            value={from}
-            today={today}
-            onChange={(value) => {
-              setFrom(value);
-              restart();
-            }}
-          />
-          <DateInput
-            label="To"
-            value={to}
-            today={today}
-            min={from === '' ? undefined : from}
-            onChange={(value) => {
-              setTo(value);
-              restart();
-            }}
-          />
-          <div className="flex flex-col gap-1.5 self-end">
-            <PillSelect
-              label="Section"
-              value={section}
-              options={SECTION_OPTIONS}
-              onChange={(value) => {
-                setSection(value);
-                restart();
-              }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {filtered && (
-        <div className="mb-4 flex flex-wrap items-center gap-2.5">
+          {/* Says the list keeps itself current, which is why there is no refresh button. */}
+          <span className="inline-flex h-8 items-center gap-2 rounded-full bg-success-surface px-3 font-semibold text-success text-xs">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+            Updates live
+          </span>
           {person !== undefined && (
             <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-surface pr-1.5 pl-3 font-semibold text-accent text-xs">
               Changes by {person.name}
@@ -147,11 +113,48 @@ export const ActivityLogPage = () => {
               </button>
             </span>
           )}
-          <Button kind="ghost" onClick={clearFilters}>
-            Clear filters
-          </Button>
+          {filtered && (
+            <Button kind="ghost" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
         </div>
-      )}
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <DateInput
+            label="From"
+            hideLabel
+            placeholder="From date"
+            value={from}
+            today={today}
+            onChange={(value) => {
+              setFrom(value);
+              restart();
+            }}
+          />
+          <DateInput
+            label="To"
+            hideLabel
+            placeholder="To date"
+            value={to}
+            today={today}
+            min={from === '' ? undefined : from}
+            onChange={(value) => {
+              setTo(value);
+              restart();
+            }}
+          />
+          <PillSelect
+            label="Section"
+            value={section}
+            options={SECTION_OPTIONS}
+            onChange={(value) => {
+              setSection(value);
+              restart();
+            }}
+          />
+        </div>
+      </div>
 
       {(isLoading || clinicLoading) && <ListSkeleton label="Loading the activity log" />}
 

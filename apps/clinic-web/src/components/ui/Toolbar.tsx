@@ -120,6 +120,7 @@ export const DateInput = ({
   min,
   clearable = true,
   hideLabel = false,
+  placeholder = 'Any date',
 }: {
   readonly label: string;
   readonly value: string;
@@ -129,6 +130,8 @@ export const DateInput = ({
   readonly min?: string | undefined;
   readonly clearable?: boolean | undefined;
   readonly hideLabel?: boolean | undefined;
+  /** What an empty picker says. "From date" and "To date" tell a range's two ends apart. */
+  readonly placeholder?: string | undefined;
 }) => {
   const id = useId();
   const labelId = `${id}-label`;
@@ -154,7 +157,7 @@ export const DateInput = ({
         today={today}
         min={min}
         clearable={clearable}
-        placeholder="Any date"
+        placeholder={placeholder}
         onChange={onChange}
         className="h-10 min-w-[160px] rounded-full border border-border-chrome bg-surface px-4 text-sm text-default shadow-control"
       />

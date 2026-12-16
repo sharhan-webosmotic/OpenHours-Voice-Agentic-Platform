@@ -70,31 +70,32 @@ describe('the Activity log', () => {
     expect(row.getByText('192.0.2.10')).toBeInTheDocument();
     expect(row.getByText('Chrome on Windows')).toBeInTheDocument();
 
-    const line = row.getByRole('row', { name: /Phone/ });
-    expect(within(line).getByRole('rowheader', { name: 'Phone' })).toBeInTheDocument();
-    expect(within(line).getByText('+91 98123 00771')).toBeInTheDocument();
-    expect(within(line).getByText('+91 98123 00772')).toBeInTheDocument();
-    expect(row.getByRole('columnheader', { name: 'Before' })).toBeInTheDocument();
-    expect(row.getByRole('columnheader', { name: 'After' })).toBeInTheDocument();
+    const chip = within(row.getByText('Phone').closest('li') as HTMLElement);
+    expect(chip.getByText('+91 98123 00771')).toHaveClass('line-through');
+    expect(chip.getByLabelText('changed to')).toBeInTheDocument();
+    expect(chip.getByText('+91 98123 00772')).toBeInTheDocument();
     expect(row.getByText(/12:00\s?pm/i)).toBeInTheDocument();
   });
 
   it('lists what an added record was created with, and folds a long one', async () => {
     const added = entry({
       operation: 'INSERT',
-      changes: ['full_name', 'phone', 'sex', 'email', 'notes', 'contact_phone'].map((field) => ({
-        field,
-        before: null,
-        after: 'x',
-      })),
+      changes: ['full_name', 'phone', 'sex', 'email', 'notes', 'contact_phone', 'area', 'city'].map(
+        (field) => ({
+          field,
+          before: null,
+          after: 'x',
+        }),
+      ),
     });
     renderWith(<ActivityLogPage />, signedIn(page([added])));
 
     expect(await screen.findByText('added')).toBeInTheDocument();
-    expect(screen.queryByText('Other phone')).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
     expect(screen.getByText('Other phone')).toBeInTheDocument();
+    expect(screen.queryByText('City')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '+2 more' }));
+    expect(screen.getByText('City')).toBeInTheDocument();
   });
 
   it('shows a saved set as the days that moved, before and after', async () => {
@@ -106,9 +107,9 @@ describe('the Activity log', () => {
     });
     renderWith(<ActivityLogPage />, signedIn(page([hours])));
 
-    const line = await screen.findByRole('row', { name: /Monday/ });
-    expect(within(line).getByText('9:00 am to 1:00 pm')).toBeInTheDocument();
-    expect(within(line).getByText('10:00 am to 2:00 pm')).toBeInTheDocument();
+    const chip = within((await screen.findByText('Monday')).closest('li') as HTMLElement);
+    expect(chip.getByText('9:00 am to 1:00 pm')).toHaveClass('line-through');
+    expect(chip.getByText('10:00 am to 2:00 pm')).toBeInTheDocument();
     expect(screen.getByText('Dr Test Doctor', { exact: false })).toBeInTheDocument();
   });
 
@@ -122,8 +123,10 @@ describe('the Activity log', () => {
     renderWith(<ActivityLogPage />, signedIn(page([removed])));
 
     expect(await screen.findByText('removed')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Value when removed' })).toBeInTheDocument();
-    expect(screen.getByText('Is there parking?')).toBeInTheDocument();
+    // The value it had, struck through, and read as "was ..." by a screen reader.
+    const value = screen.getByText('Is there parking?');
+    expect(value).toHaveClass('line-through');
+    expect(value).toHaveTextContent('was Is there parking?');
   });
 
   it('says a local test came from this computer rather than showing ::1', async () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Globe, Monitor, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Globe, Monitor, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ChangeEntry } from '@clinicai/api-client';
 import { cn } from '../../components/ui/cn';
 import { formatTime } from '../../lib/clinicTime';
@@ -14,8 +14,8 @@ import {
   setValue,
 } from './describe';
 
-/** A record added or removed lists its details. Past this many, the rest wait for a click. */
-const FIRST_FIELDS = 5;
+/** Past this many changes in one entry, the rest wait for a click. */
+const FIRST_CHANGES = 6;
 
 const OPERATIONS = {
   INSERT: { Icon: Plus, tint: 'bg-success-surface text-success' },
@@ -23,14 +23,62 @@ const OPERATIONS = {
   DELETE: { Icon: Trash2, tint: 'bg-danger-surface text-danger' },
 } as const;
 
-const HEAD =
-  'px-3 py-2 text-left font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.5px]';
-const CELL = 'px-3 py-2 align-top break-words';
+const CHIP =
+  'inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-lg border border-border-chrome/70 bg-surface-muted/50 px-2.5 py-1 text-xs';
 
 /**
- * What changed, as a small table. An edit reads What / Before / After. A record added or
- * removed reads Detail / Value, since one side would be empty on every line.
+ * One field as a small chip (2026-12-16, replacing a table per entry that left most of each
+ * row empty). An edit reads `Phone  +91 98123 00771 → +91 98123 00772`, an added record
+ * `Phone  +91 98123 00771`, and a removed one shows the value it had, struck through.
  */
+const ChangeChip = ({
+  entry,
+  change,
+  timeZone,
+}: {
+  readonly entry: ChangeEntry;
+  readonly change: ChangeEntry['changes'][number];
+  readonly timeZone: string;
+}) => {
+  const word = (value: unknown): string =>
+    entry.grouped ? setValue(value) : formatValue(change.field, value, timeZone);
+  const compared = entry.operation === 'UPDATE' || (entry.grouped && change.before !== null);
+  const label = <span className="font-semibold text-muted">{fieldLabel(change.field)}</span>;
+
+  if (compared && change.after !== null) {
+    return (
+      <li className={CHIP}>
+        {label}
+        <span className="break-words text-muted line-through decoration-border-strong">
+          {word(change.before)}
+        </span>
+        <ArrowRight
+          size={11}
+          aria-label="changed to"
+          className="shrink-0 self-center text-subtle"
+        />
+        <span className="break-words font-semibold text-default">{word(change.after)}</span>
+      </li>
+    );
+  }
+
+  const removed = change.after === null;
+  return (
+    <li className={CHIP}>
+      {label}
+      <span
+        className={cn(
+          'break-words',
+          removed ? 'text-muted line-through decoration-border-strong' : 'text-default',
+        )}
+      >
+        {removed && <span className="sr-only">was </span>}
+        {word(removed ? change.before : change.after)}
+      </span>
+    </li>
+  );
+};
+
 const Changes = ({
   entry,
   timeZone,
@@ -39,86 +87,38 @@ const Changes = ({
   readonly timeZone: string;
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const compared = entry.operation === 'UPDATE' || entry.grouped;
-  const shown = expanded || compared ? entry.changes : entry.changes.slice(0, FIRST_FIELDS);
+  const shown = expanded ? entry.changes : entry.changes.slice(0, FIRST_CHANGES);
   const hidden = entry.changes.length - shown.length;
-
-  const word = (field: string, value: unknown): string =>
-    entry.grouped ? setValue(value) : formatValue(field, value, timeZone);
 
   if (entry.changes.length === 0) {
     return null;
   }
 
   return (
-    <div className="mt-3 flex flex-col gap-1.5">
-      <div className="max-w-4xl overflow-x-auto rounded-xl border border-border-chrome/60">
-        <table className="w-full border-collapse text-xs">
-          <thead className="bg-surface-muted/70">
-            <tr>
-              <th scope="col" className={cn(HEAD, 'w-[28%]')}>
-                {compared ? 'What changed' : 'Detail'}
-              </th>
-              {compared ? (
-                <>
-                  <th scope="col" className={HEAD}>
-                    Before
-                  </th>
-                  <th scope="col" className={HEAD}>
-                    After
-                  </th>
-                </>
-              ) : (
-                <th scope="col" className={HEAD}>
-                  {entry.operation === 'DELETE' ? 'Value when removed' : 'Value'}
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-chrome/50">
-            {shown.map((change) => (
-              <tr key={change.field}>
-                <th scope="row" className={cn(CELL, 'text-left font-semibold text-muted')}>
-                  {fieldLabel(change.field)}
-                </th>
-                {compared ? (
-                  <>
-                    <td className={cn(CELL, 'text-muted')}>{word(change.field, change.before)}</td>
-                    <td className={cn(CELL, 'font-semibold text-default')}>
-                      {word(change.field, change.after)}
-                    </td>
-                  </>
-                ) : (
-                  <td className={cn(CELL, 'text-default')}>
-                    {word(
-                      change.field,
-                      entry.operation === 'DELETE' ? change.before : change.after,
-                    )}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!compared && entry.changes.length > FIRST_FIELDS && (
-        <button
-          type="button"
-          onClick={() => {
-            setExpanded((value) => !value);
-          }}
-          className="self-start rounded-md px-1 font-semibold text-accent text-xs hover:underline"
-        >
-          {expanded ? 'Show less' : `Show ${String(hidden)} more`}
-        </button>
+    <ul aria-label="What changed" className="m-0 mt-2 flex list-none flex-wrap gap-1.5 p-0">
+      {shown.map((change) => (
+        <ChangeChip key={change.field} entry={entry} change={change} timeZone={timeZone} />
+      ))}
+      {entry.changes.length > FIRST_CHANGES && (
+        <li>
+          <button
+            type="button"
+            onClick={() => {
+              setExpanded((value) => !value);
+            }}
+            className="h-full rounded-lg px-2 py-1 font-semibold text-accent text-xs hover:bg-accent-surface"
+          >
+            {expanded ? 'Show less' : `+${String(hidden)} more`}
+          </button>
+        </li>
       )}
-    </div>
+    </ul>
   );
 };
 
 /**
- * One change, as a sentence: "Asha Rao updated doctor hours · Dr Kulkarni", then where it came
- * from, then the values. The person's name is a button that narrows the log to them.
+ * One change, as a sentence: "Asha Rao updated doctor hours · Dr Kulkarni", then the fields as
+ * chips, then where it came from. The person's name narrows the log to them.
  */
 export const ActivityEntry = ({
   entry,
@@ -136,16 +136,16 @@ export const ActivityEntry = ({
   const { userId } = entry.actor;
 
   return (
-    <li className="flex gap-3.5 px-5 py-4 max-sm:px-4">
+    <li className="flex gap-3 px-5 py-3.5 hover:bg-surface-muted/40 max-sm:px-4">
       <span
         aria-hidden="true"
-        className={cn('mt-0.5 grid size-8 shrink-0 place-items-center rounded-full', tint)}
+        className={cn('mt-0.5 grid size-7 shrink-0 place-items-center rounded-full', tint)}
       >
-        <Icon size={14} strokeWidth={2.25} />
+        <Icon size={13} strokeWidth={2.25} />
       </span>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <div className="flex items-baseline justify-between gap-3">
           <p className="m-0 min-w-0 text-default text-sm">
             {userId !== null && entry.actor.name !== null ? (
               <button
@@ -162,9 +162,9 @@ export const ActivityEntry = ({
               <span className="font-semibold">{who}</span>
             )}{' '}
             <span className="text-muted">{operationVerb(entry.operation)}</span>{' '}
-            {sectionLabel(entry.section).toLowerCase()}
+            <span className="text-muted">{sectionLabel(entry.section).toLowerCase()}</span>
             {entry.recordLabel !== null && (
-              <span className="font-semibold"> · {entry.recordLabel}</span>
+              <span className="font-semibold"> {entry.recordLabel}</span>
             )}
           </p>
           <time
@@ -175,11 +175,13 @@ export const ActivityEntry = ({
           </time>
         </div>
 
-        <p className="m-0 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted text-xs">
+        <Changes entry={entry} timeZone={timeZone} />
+
+        <p className="m-0 mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-subtle text-xs">
           {entry.actor.email !== null && <span className="break-all">{entry.actor.email}</span>}
           {address !== null && (
             <span className="inline-flex items-center gap-1 tabular-nums">
-              <Globe size={12} aria-hidden="true" />
+              <Globe size={11} aria-hidden="true" />
               <span>
                 <span className="sr-only">IP address </span>
                 {address}
@@ -188,13 +190,11 @@ export const ActivityEntry = ({
           )}
           {device !== null && (
             <span className="inline-flex items-center gap-1">
-              <Monitor size={12} aria-hidden="true" />
+              <Monitor size={11} aria-hidden="true" />
               {device}
             </span>
           )}
         </p>
-
-        <Changes entry={entry} timeZone={timeZone} />
       </div>
     </li>
   );
