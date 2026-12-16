@@ -425,7 +425,7 @@ export const SettingsPage = () => {
         {section === 'booking' && (
           <SectionCard
             title="Booking preferences"
-            description="The rules the slot engine applies: the grid times sit on, how much notice the clinic needs, and how far ahead it takes bookings."
+            description="Choose how and when patients can book appointments at your clinic."
             footer={
               canWrite ? (
                 <Button
@@ -465,7 +465,7 @@ export const SettingsPage = () => {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               <Field
                 label="Slot grid, in minutes"
-                hint="Times are offered on this grid: 15 gives 09:00, 09:15, 09:30."
+                hint="The gap between appointment times. For example, 15 gives 9:00, 9:15, 9:30."
                 type="number"
                 min={5}
                 max={240}
@@ -482,7 +482,7 @@ export const SettingsPage = () => {
               />
               <Field
                 label="Minimum notice, in minutes"
-                hint="How close to a slot a booking may still be made."
+                hint="How soon before a time a patient can still book it. For example, 60 means at least 1 hour before."
                 type="number"
                 min={0}
                 value={policy.minimumNoticeMinutes ?? ''}
@@ -497,7 +497,7 @@ export const SettingsPage = () => {
               />
               <Field
                 label="Maximum advance, in days"
-                hint="How far ahead the agent may book."
+                hint="How many days ahead patients can book."
                 type="number"
                 min={1}
                 max={365}
@@ -513,7 +513,7 @@ export const SettingsPage = () => {
               />
               <Field
                 label="Patients per slot"
-                hint="Up to 10. The AI receptionist books a time until this many hold it. The desk can always add more."
+                hint="How many patients the AI receptionist can book at the same time (up to 10). Your staff can still add more."
                 type="number"
                 min={1}
                 max={MAX_PER_SLOT_SUPPORTED}
@@ -528,7 +528,7 @@ export const SettingsPage = () => {
               />
               <Field
                 label="Cancellation window, in hours"
-                hint="How late a patient may cancel without it counting against them."
+                hint="Patients can cancel up to this many hours before their visit without it counting as a late cancellation."
                 type="number"
                 min={0}
                 value={policy.cancellationWindowHours ?? ''}
