@@ -12,6 +12,7 @@ import { useBooking } from '../appointments/BookingProvider';
 import { useClinic } from '../clinic/api';
 import { bookableServicesFor } from '../clinic/bookableServices';
 import { Panel } from './cards';
+import { useLive } from '../../lib/live';
 
 /**
  * "Free slots today": every time the clinic can still book today, for one service.
@@ -28,8 +29,6 @@ import { Panel } from './cards';
  * Each time opens the booking sheet on that doctor, service and time, over the overview
  * (2026-11-30), so the desk only picks the patient.
  */
-
-const REFRESH_MS = 60_000;
 
 const NO_SLOTS: Record<AvailabilityReason, string> = {
   HOURS_NOT_COLLECTED: 'Opening hours are not set up yet, so no times can be shown.',
@@ -95,7 +94,7 @@ export const FreeSlotsCard = ({
 
   const slots = useAvailabilityQuery(
     { doctorId: doctor?.id ?? '', serviceId: service?.id ?? '', date: today },
-    { skip: doctor === undefined || service === undefined, pollingInterval: REFRESH_MS },
+    { skip: doctor === undefined || service === undefined, ...useLive() },
   );
   const free = slots.currentData?.slots ?? [];
 

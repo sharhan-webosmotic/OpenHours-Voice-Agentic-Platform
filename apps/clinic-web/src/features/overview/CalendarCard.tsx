@@ -13,6 +13,7 @@ import { useAgendaQuery } from '../appointments/api';
 import { useBooking } from '../appointments/BookingProvider';
 import { statusBadge, statusLabel } from '../appointments/status';
 import { Panel } from './cards';
+import { useLive } from '../../lib/live';
 
 /**
  * "Calendar & Bookings": the month, the chosen day's appointments and its next free times,
@@ -105,8 +106,9 @@ export const CalendarCard = ({
   const [selected, setSelected] = useState(today);
   const openBooking = useBooking();
 
-  const month = useAgendaQuery({ range: 'month', on: monthStart });
-  const day = useAgendaQuery({ range: 'day', on: selected });
+  const live = useLive();
+  const month = useAgendaQuery({ range: 'month', on: monthStart }, live);
+  const day = useAgendaQuery({ range: 'day', on: selected }, live);
 
   const byDay = useMemo(() => {
     const grouped = new Map<string, AppointmentView[]>();
