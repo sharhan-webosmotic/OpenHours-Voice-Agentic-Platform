@@ -421,6 +421,16 @@ describe('the Clinic phones section', () => {
     expect(writes(stub)[0]).toMatchObject({ method: 'DELETE', path });
   });
 
+  it('says the hours are not used on a SIM until its forwarding is tested', async () => {
+    renderWith(<ClinicPhones />, owner({}));
+
+    const note = 'Not used on this SIM until call forwarding is set up and tested on the phone.';
+    const untested = await screen.findByRole('region', { name: 'SIM 2: Vi' });
+    expect(await within(untested).findByText(note)).toBeInTheDocument();
+    expect(within(untested).getByText('Lunch break')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'SIM 1: Jio' })).queryByText(note)).toBe(null);
+  });
+
   it('says when the phone does not use its AI hours because of how it answers', async () => {
     renderWith(
       <ClinicPhones />,
