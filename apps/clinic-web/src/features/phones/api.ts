@@ -31,7 +31,13 @@ const afterWrite =
   <TArgs extends { readonly deviceId: string }>() =>
   (_result: unknown, error: unknown, { deviceId }: TArgs) =>
     error === undefined || showsStaleData(error)
-      ? [...phoneTag(deviceId), { type: 'Device' as const, id: 'LIST' }]
+      ? [
+          ...phoneTag(deviceId),
+          { type: 'Device' as const, id: 'LIST' },
+          // The clinic carries the AI hours the dashboard's Live or Offline badge reads, so a
+          // change here must re-read it too, or the badge stays wrong until a reload.
+          'Clinic' as const,
+        ]
       : [];
 
 export const phonesApi = api.injectEndpoints({

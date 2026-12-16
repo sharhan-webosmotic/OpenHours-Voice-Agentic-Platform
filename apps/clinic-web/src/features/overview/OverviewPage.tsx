@@ -12,6 +12,7 @@ import { Badge } from '../../components/ui/Table';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { useCan } from '../../lib/useCan';
+import { useNow } from '../../lib/useNow';
 import { shownAgent } from '../../lib/voiceAgentState';
 import { useClinic } from '../clinic/api';
 import { useAgendaQuery } from '../appointments/api';
@@ -91,10 +92,19 @@ const todayCounts = (
   };
 };
 
+/**
+ * How often the dashboard re-reads what other people and devices change (2026-12-16): the AI
+ * receptionist's state, today's figures and appointments, and the recent calls. Paused while
+ * the tab is hidden, and a return to the tab re-reads at once (`refetchOnFocus`).
+ */
+const LIVE_MS = 30_000;
+const LIVE = { pollingInterval: LIVE_MS, skipPollingIfUnfocused: true } as const;
+
 export const OverviewPage = () => {
   const canReadRevenue = useCan('visit_charges', 'read');
-  const { data: clinic, isLoading: clinicLoading } = useClinic();
-  const now = new Date();
+  const { data: clinic, isLoading: clinicLoading } = useClinic({ pollingInterval: LIVE_MS });
+  // Re-read every minute, so Live and Offline follow the AI hours without a reload.
+  const now = useNow();
 
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
   const today = clinicLoading ? '' : clinicToday(timeZone);
@@ -103,9 +113,9 @@ export const OverviewPage = () => {
    * TODAY, ALWAYS (2026-11-27). The reception desk works the day in front of it, so the figures
    * are today's, each compared with yesterday, and there is no period to choose.
    */
-  const overview = useOverviewQuery({ range: 'today' }, { skip: clinicLoading });
+  const overview = useOverviewQuery({ range: 'today' }, { skip: clinicLoading, ...LIVE });
   // The same day query the calendar makes, so this costs no second request.
-  const todayAgenda = useAgendaQuery({ range: 'day', on: today }, { skip: today === '' });
+  const todayAgenda = useAgendaQuery({ range: 'day', on: today }, { skip: today === '', ...LIVE });
   const counts = todayCounts(todayAgenda.data?.appointments, now, timeZone);
 
   if (clinicLoading || today === '') {
@@ -229,7 +239,7 @@ const CELL =
  * Narrower columns drop out as the card narrows, the caller and the status last.
  */
 const RecentCalls = ({ timeZone }: { readonly timeZone: string }) => {
-  const { data, isLoading } = useCallsQuery({ limit: 5 });
+  const { data, isLoading } = useCallsQuery({ limit: 5 }, LIVE);
   const [open, setOpen] = useState<CallView | undefined>(undefined);
 
   return (

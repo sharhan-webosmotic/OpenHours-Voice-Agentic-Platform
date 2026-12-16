@@ -63,14 +63,14 @@ export const api = createApi({
   keepUnusedDataFor: 30,
 
   /**
-   * No refetch on window focus, which is what the TanStack Query configuration also chose.
+   * Refetch when the window regains focus (decided with the product owner, 2026-12-16).
    *
-   * It is tempting here, because the voice agent books into the same calendar while someone
-   * is looking at it. It is left off because turning it on means every tab switch refetches
-   * every mounted query, and the screens that matter for that case (the agenda and the call
-   * list) are better served by an explicit refresh control the user can see. Changing this
-   * is a product decision, not a configuration tweak.
+   * Clinic data changes while a screen is open: the voice agent books, a phone changes its AI
+   * hours, a colleague edits a patient. Coming back to the tab now shows what changed rather
+   * than what was there when the screen was opened. It costs one request per mounted query on
+   * each return to the tab, which these screens can afford. It works only because
+   * `app/store.ts` calls `setupListeners`.
    */
-  refetchOnFocus: false,
+  refetchOnFocus: true,
   refetchOnReconnect: true,
 });
