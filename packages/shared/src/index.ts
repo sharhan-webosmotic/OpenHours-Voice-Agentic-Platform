@@ -58,6 +58,7 @@ export {
   SIM_SLOT_MAX,
   aiHoursChangesSchema,
   aiHoursFieldsSchema,
+  aiHoursActiveAt,
   aiHoursOverlap,
   isValidAiHoursWindow,
   type AiHoursChanges,
