@@ -14,7 +14,7 @@ import type {
   VisitRule,
   Weekday,
 } from '@clinicai/shared';
-import { PhoneKind, Provider } from '../../generated/prisma/enums.js';
+import { PhoneKind, Provider, SimForwardingStatus } from '../../generated/prisma/enums.js';
 import type { TenantDb } from '../../db/tenant-client.js';
 import { uuidV7 } from '../../common/uuid.js';
 
@@ -246,6 +246,34 @@ export type ClinicConfiguration = {
   readonly doctors: readonly DoctorRow[];
   readonly sarvamMapping: SarvamMappingRow | null;
 };
+
+export type AnsweringAiHours = {
+  readonly daysMask: number;
+  readonly startMinute: number;
+  readonly endMinute: number;
+};
+
+/**
+ * The AI hours that can actually send calls to the AI receptionist.
+ *
+ * Only switched-on windows on a SIM whose call forwarding has been tested, in a phone that
+ * is still signed in: the phone only forwards on such a SIM (D-034), so any other window
+ * would show the receptionist as live while every call still rings at the clinic. Bounded
+ * by the phones and SIMs a clinic has.
+ */
+export const findAnsweringAiHours = async (
+  db: TenantDb,
+  organisationId: string,
+): Promise<AnsweringAiHours[]> =>
+  db.aiHours.findMany({
+    where: {
+      organisationId,
+      enabled: true,
+      device: { revokedAt: null },
+      deviceSim: { removedAt: null, forwardingStatus: SimForwardingStatus.VERIFIED },
+    },
+    select: { daysMask: true, startMinute: true, endMinute: true },
+  });
 
 /**
  * Loads a whole clinic in ONE round trip.

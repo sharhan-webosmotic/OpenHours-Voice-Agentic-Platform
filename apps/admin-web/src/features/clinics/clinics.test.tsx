@@ -145,6 +145,8 @@ const detail = (overrides: Partial<ClinicDetailView> = {}): ClinicDetailView => 
     state: 'NOT_CONFIGURED',
     missing: ['SARVAM_APP', 'SARVAM_DEPLOYMENT', 'AGENT_NUMBER', 'TOOL_SECRET', 'WEBHOOK_SECRET'],
   },
+  // No phone forwards calls yet.
+  aiHours: [],
   readiness: {
     ready: false,
     satisfiedCount: 3,

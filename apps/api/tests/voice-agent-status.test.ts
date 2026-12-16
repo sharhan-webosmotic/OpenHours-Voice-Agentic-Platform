@@ -133,3 +133,142 @@ describe('the AI receptionist state', () => {
     });
   }, 120_000);
 });
+
+describe('the AI hours sent with the clinic', () => {
+  type Window = { daysMask: number; startMinute: number; endMinute: number };
+
+  const phone = async (organisationId: string, revoked: boolean): Promise<string> => {
+    const deviceId = uuidV7();
+    await asPlatform(ownerClient(), (tx) =>
+      tx.device.create({
+        data: {
+          id: deviceId,
+          organisationId,
+          label: 'Reception phone',
+          tokenHash: `device-token-hash-${uniqueSuffix()}`,
+          revokedAt: revoked ? new Date() : null,
+        },
+      }),
+    );
+    return deviceId;
+  };
+
+  const window = async (
+    organisationId: string,
+    deviceId: string,
+    slot: number,
+    sim: { forwardingStatus: 'NOT_SET' | 'SET_NOT_TESTED' | 'VERIFIED'; removed?: boolean },
+    hours: Window & { enabled?: boolean },
+  ) => {
+    const deviceSimId = uuidV7();
+    await asPlatform(ownerClient(), async (tx) => {
+      await tx.deviceSim.create({
+        data: {
+          id: deviceSimId,
+          organisationId,
+          deviceId,
+          slot,
+          forwardingStatus: sim.forwardingStatus,
+          verifiedAt: sim.forwardingStatus === 'VERIFIED' ? new Date() : null,
+          removedAt: sim.removed === true ? new Date() : null,
+        },
+      });
+      await tx.aiHours.create({
+        data: {
+          id: uuidV7(),
+          organisationId,
+          deviceId,
+          deviceSimId,
+          daysMask: hours.daysMask,
+          startMinute: hours.startMinute,
+          endMinute: hours.endMinute,
+          enabled: hours.enabled ?? true,
+          source: 'DEVICE',
+          updatedSource: 'DEVICE',
+        },
+      });
+    });
+  };
+
+  const aiHoursOf = async (organisationId: string): Promise<Window[]> => {
+    const response = await as().get(`${base}/${organisationId}`);
+    expect(response.status).toBe(200);
+    return jsonBody<{ aiHours: Window[] }>(response).aiHours;
+  };
+
+  it('is empty for a clinic with no phone', async () => {
+    expect(await aiHoursOf(await consoleClinic())).toEqual([]);
+  }, 120_000);
+
+  it('sends only switched-on hours on a tested SIM of a signed-in phone', async () => {
+    const organisationId = await consoleClinic();
+    const signedIn = await phone(organisationId, false);
+    const signedOut = await phone(organisationId, true);
+
+    // The one window that really sends calls to the agent.
+    await window(
+      organisationId,
+      signedIn,
+      1,
+      { forwardingStatus: 'VERIFIED' },
+      {
+        daysMask: 31,
+        startMinute: 13 * 60,
+        endMinute: 14 * 60,
+      },
+    );
+    // Switched off.
+    await window(
+      organisationId,
+      signedIn,
+      2,
+      { forwardingStatus: 'VERIFIED' },
+      {
+        daysMask: 1,
+        startMinute: 60,
+        endMinute: 120,
+        enabled: false,
+      },
+    );
+    // Forwarding set but never tested.
+    await window(
+      organisationId,
+      signedIn,
+      3,
+      { forwardingStatus: 'SET_NOT_TESTED' },
+      {
+        daysMask: 2,
+        startMinute: 60,
+        endMinute: 120,
+      },
+    );
+    // The SIM was taken out.
+    await window(
+      organisationId,
+      signedIn,
+      4,
+      { forwardingStatus: 'VERIFIED', removed: true },
+      {
+        daysMask: 4,
+        startMinute: 60,
+        endMinute: 120,
+      },
+    );
+    // The phone was signed out.
+    await window(
+      organisationId,
+      signedOut,
+      1,
+      { forwardingStatus: 'VERIFIED' },
+      {
+        daysMask: 8,
+        startMinute: 60,
+        endMinute: 120,
+      },
+    );
+
+    expect(await aiHoursOf(organisationId)).toEqual([
+      { daysMask: 31, startMinute: 13 * 60, endMinute: 14 * 60 },
+    ]);
+  }, 120_000);
+});
