@@ -34,7 +34,20 @@ describe('the sidebar', () => {
       'Services',
       'Clinic Settings',
       'Mobile App',
+      'Activity log',
     ]);
+  });
+
+  it('shows the Activity log to the clinic owner alone', async () => {
+    renderWith(
+      <AppRoutes />,
+      stubClient({ user: user('CLINIC_MANAGER'), bootSucceeds: true, routes: baseRoutes }),
+      ['/appointments'],
+    );
+
+    const menu = await screen.findByRole('navigation', { name: 'Main' });
+    expect(within(menu).getByRole('link', { name: 'Appointments' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('link', { name: 'Activity log' })).not.toBeInTheDocument();
   });
 
   it('still reaches Doctors & Staff by its address, because doctors are managed there', async () => {
@@ -82,7 +95,7 @@ describe('the sidebar toggle', () => {
       'title',
       'Appointments',
     );
-    expect(within(menu).getAllByRole('link')).toHaveLength(8);
+    expect(within(menu).getAllByRole('link')).toHaveLength(9);
 
     await userEvent.click(expand);
 

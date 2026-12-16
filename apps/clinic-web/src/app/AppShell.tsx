@@ -11,6 +11,7 @@ import {
   Building2,
   CalendarDays,
   ClipboardList,
+  History,
   LayoutDashboard,
   Menu,
   PhoneCall,
@@ -82,6 +83,7 @@ const ICONS: Record<string, LucideIcon> = {
   Building2,
   CalendarDays,
   ClipboardList,
+  History,
   LayoutDashboard,
   PhoneCall,
   Settings,
@@ -452,6 +454,7 @@ const SETUP_PATHS: ReadonlySet<string> = new Set([
   '/staff',
   '/settings',
   '/mobile-app',
+  '/activity-log',
   '/reminders',
 ]);
 
@@ -713,6 +716,7 @@ const SUBTITLES: Readonly<Record<string, string>> = {
   '/staff': 'The doctors and the team',
   '/settings': 'Hours, doctors and how the clinic runs',
   '/mobile-app': 'Get the Android app, and set when the AI answers each clinic phone',
+  '/activity-log': 'Who added or changed what, and when',
   '/reminders': 'Messages sent before a visit',
   '/reports': 'Patients, appointments and calls for any period, as a PDF',
 };

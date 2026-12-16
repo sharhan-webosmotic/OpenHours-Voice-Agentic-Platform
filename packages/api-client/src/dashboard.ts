@@ -70,6 +70,8 @@ export const DASHBOARD_PATHS = {
   deviceAiHours: (deviceId: string) => `/api/v1/devices/${deviceId}/ai-hours`,
   deviceAiHoursItem: (deviceId: string, aiHoursId: string) =>
     `/api/v1/devices/${deviceId}/ai-hours/${aiHoursId}`,
+  /** The clinic's Activity log: records added and edited, the owner's alone (D-042). */
+  changeHistory: '/api/v1/change-history',
 } as const;
 
 // ─── Patients ───────────────────────────────────────────────────────────────────
@@ -702,6 +704,59 @@ export type CallListQuery = {
   readonly q?: string | undefined;
   /** Only the calls the AI receptionist flagged (D-037). */
   readonly needsAttention?: boolean | undefined;
+  readonly cursor?: string | undefined;
+  readonly limit?: number | undefined;
+};
+
+// ─── Activity log ───────────────────────────────────────────────────────────────
+
+/** Transcribed from `apps/api/src/modules/change-history/change-history.schemas.ts`. */
+export type ChangeActorKind = 'USER' | 'DEVICE' | 'VOICE_AGENT' | 'SYSTEM';
+
+export type ChangeOperation = 'INSERT' | 'UPDATE' | 'DELETE';
+
+export type FieldChange = {
+  /** The column as stored, such as `full_name`. The dashboard words it. */
+  readonly field: string;
+  /** As stored: a string, number, boolean, list, object or null. */
+  readonly before: unknown;
+  readonly after: unknown;
+};
+
+export type ChangeEntry = {
+  readonly id: string;
+  readonly changedAt: string;
+  /** The table, such as `patients`. */
+  readonly section: string;
+  readonly recordId: string | null;
+  /** The patient, doctor, service or user the record is, where one is known. */
+  readonly recordLabel: string | null;
+  readonly operation: ChangeOperation;
+  readonly changes: readonly FieldChange[];
+  readonly actor: {
+    readonly kind: ChangeActorKind;
+    readonly userId: string | null;
+    /** Null for someone outside the clinic, such as ClinicAI support. */
+    readonly name: string | null;
+    readonly email: string | null;
+    readonly role: string | null;
+    readonly deviceLabel: string | null;
+  };
+  readonly ipAddress: string | null;
+  readonly userAgent: string | null;
+};
+
+export type ChangeListPage = {
+  readonly items: readonly ChangeEntry[];
+  readonly nextCursor: string | null;
+};
+
+export type ChangeListQuery = {
+  readonly section?: string | undefined;
+  readonly actorUserId?: string | undefined;
+  /** Clinic-local days, inclusive. */
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 };
