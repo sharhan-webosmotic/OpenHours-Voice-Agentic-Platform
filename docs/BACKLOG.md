@@ -21,8 +21,8 @@ the work lands, not marked done.
 | [V2](#v2-a-racing-voice-booking-can-answer-call-you-back-instead-of-slot-taken)          | Racing voice bookings occasionally answer "call you back"      | **Must be understood before a second clinic**                     |
 | [T1](#t1-foreign-keys-do-not-carry-the-organisation-so-a-scalar-id-can-link-two-clinics) | Composite tenant foreign keys                                  | Before a second clinic                                            |
 | [V1](#v1-the-audit-trail-cannot-name-the-voice-agent-as-an-actor)                        | The audit trail cannot name the voice agent                    | Before a second clinic takes live calls                           |
-| [R1](#r1-r2-gives-no-data-residency-guarantee-and-nobody-has-accepted-that)              | R2 data residency, an open product decision                    | Before a second clinic is onboarded or a hospital group is quoted |
-| [B1](#b1-the-nightly-backup-has-never-been-restored)                                     | The nightly backup has never been restored                     | Before go-live, and monthly after                                 |
+| [R1](#r1-where-patient-data-is-held-is-not-written-down-as-a-decision)                   | Where patient data is held, written down as a decision         | Before a second clinic is onboarded or a hospital group is quoted |
+| [B1](#b1-no-restore-from-the-backups-has-been-recorded)                                  | No restore from the backups has been recorded                  | **Now**, and monthly after                                        |
 | [S1](#s1-whether-sarvams-interactions-list-tells-an-unknown-call-apart)                  | Whether Sarvam's interactions list tells an unknown call apart | The first Sarvam session with credentials                         |
 | [S2](#s2-four-sarvam-behaviours-the-design-rests-on-are-undocumented)                    | Four undocumented Sarvam behaviours the design rests on        | The first real call, answered before a second clinic              |
 | [P1](#p1-the-built-screens-have-not-been-reviewed-against-the-prototype)                 | Prototype fidelity review of the built screens                 | Before the dashboard is shown to a second clinic                  |
@@ -343,7 +343,7 @@ can drift.
 
 **Due: must be understood before a second clinic, and before the M3 load test.** Not fixed, and
 deliberately not chased locally: the behaviour depends on how connections are handed out, which
-the production pooler changes.
+differs between a developer machine and the production server.
 
 **What was observed, 2026-11-04.** `tests/voice-tools.test.ts`, "one NEW caller whose booking is
 retried ten times without a key: one record", failed once in three runs of `turbo run test`
@@ -366,14 +366,14 @@ to the generic sentence.
 another time, and a staff member then rings back about a booking that was never made. At one
 clinic that is rare. At M3's target of twenty concurrent calls it is the expected case.
 
-**Re-test it against Supabase's transaction pooler (D-019), not only locally.** The pooler
-changes exactly what the hypothesis is about: how many server connections exist and how long a
-client waits for one. It may make this disappear, because transactions hold server connections
-only briefly, or make it worse, because the free tier allows few. A local result answers neither.
+**Re-test it against production's database setup, not only a loaded laptop.** Production now
+connects to PostgreSQL on the same server (D-045), with no Supabase pooler. What the hypothesis
+is about is the API's own connection pool size against `max_connections` and how long a client
+waits for one, so the re-test uses the production pool settings on comparable hardware.
 
 **What must be true before it is done:**
 
-1. The real error is captured: reproduce under load with logging on, against the pooler.
+1. The real error is captured: reproduce under load with logging on, with the production pool settings.
 2. Either that error is mapped to a sentence a caller can act on ("that time has just gone, shall
    I find another?") and the pool size and `maxWait` are set deliberately, or the cause is shown
    to be something else and fixed there.
@@ -382,23 +382,22 @@ only briefly, or make it worse, because the free tier allows few. A local result
 
 ---
 
-## R1 R2 gives no data-residency guarantee, and nobody has accepted that
+## R1 Where patient data is held is not written down as a decision
 
-**Due: before a second clinic is onboarded or a hospital group is quoted (D-018).**
+**Due: before a second clinic is onboarded or a hospital group is quoted.**
 
-Recordings and database dumps live in Cloudflare R2, which can be given a location hint but makes
-no commitment that objects stay in India. The platform holds Indian patients' health data and
-recordings of their voices.
+The original concern was Cloudflare R2's lack of a residency guarantee (D-018). Production has
+since moved to the company's own server (D-045), so the database and new files are on a machine
+the company controls. Two copies still sit elsewhere:
 
-**Why it was deferred.** It is a product decision, not an engineering one: it belongs to whoever
-owns the product's commitments to clinics. R2 stays in use meanwhile because the pilot holds one
-clinic's data and no contract says otherwise. D-018 records it as an open question so it cannot
-be mistaken for a settled one.
+- **Older files in Backblaze B2**, region `eu-central-003`, kept while the read fallback is on
+  (ADR-0002). They are deleted only after migration is verified and the agreed retention ends.
+- **The off-server backup copy** in a drive folder (`docs/operations/backup-and-restore.md`),
+  whose provider and region are not recorded here.
 
-**What must be true before it is done:** the owner decides, in writing, either that no residency
-guarantee is acceptable (and on what basis, for DPDP), or that data must stay in India. If the
-second, move to AWS S3 in `ap-south-1` (four environment variables plus a data migration) or price
-R2's jurisdictional restriction. Either way D-018's open question is replaced by a decision.
+**What must be true before it is done:** the owner writes down, as a decision, where patient data
+and its backups may be held (for DPDP), names the drive folder's provider and region, and sets a
+date for turning off the B2 fallback and deleting the B2 copies.
 
 ---
 
@@ -431,23 +430,23 @@ their entries in the same change.
 
 ---
 
-## B1 The nightly backup has never been restored
+## B1 No restore from the backups has been recorded
 
-**Due: before go-live, and monthly after (`docs/operations/backup-and-restore.md`).**
+**Due: now, and monthly after (`docs/operations/backup-and-restore.md`).**
 
-The nightly dump to R2 is the only copy of the database, because Supabase's free tier has no
-automated backups or point-in-time recovery (D-019). The job is written and its logic is tested,
-but the dump-and-restore cycle has never run end to end, because the machine it was written on
-has no `pg_dump` or `psql`.
+Production is backed up daily, encrypted, kept for one month, on the server and in a separate
+drive folder (D-045). The database, the files and the server-side backup are all on one machine,
+so the drive folder's copy is the one that has to work. Nothing records that a restore from it
+has ever been done.
 
-**Why it was deferred.** The tooling was missing, not the code. Nothing about the job is known to
-be wrong. Nothing about it is known to be right either: a backup nobody has restored is a
-hypothesis.
+**Why it matters.** A backup nobody has restored is a hypothesis. The usual ways it fails are only
+found by restoring: a dump that is incomplete, an encryption key that lived only on the lost
+server, or a backup that leaves out the stored files.
 
-**What must be true before it is done:** `pnpm db:restore-check` has run on a host with `pg_dump`
-and `psql` (the Lightsail instance, or locally through the compose container), restoring a real
-dump into a scratch database, and its output is pasted into `backup-and-restore.md` with the date.
-Then the STATUS banner at the top of that file comes down.
+**What must be true before it is done:** the newest copy in the drive folder is restored on another
+machine into a scratch database (and, if the files are backed up, into a scratch storage
+directory), the dashboard is checked against it, and the date and outcome are written into
+`backup-and-restore.md`. Then its STATUS banner comes down.
 
 ---
 

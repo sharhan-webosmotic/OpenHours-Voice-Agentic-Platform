@@ -1,10 +1,8 @@
-# Decisions that bind future work
-
-Server-hosted storage amendment: the company-server deployment may use SeaweedFS as primary
-media storage with temporary B2 read fallback while existing files are migrated. This extends
-D-018's configuration-based provider choice; it does not change D-007 or access controls.
-See [ADR-0002](architecture/adr-0002-local-media-storage.md) and the
-[deployment runbook](operations/local-storage.md). Activation requires the documented server checks.
+Production hosting amendment: since December 2026 production runs entirely on the company's own
+server: the API, both dashboards, PostgreSQL and every stored file. This is recorded as D-045,
+which supersedes the hosting parts of D-018, D-019 and D-020. The media move itself is
+[ADR-0002](architecture/adr-0002-local-media-storage.md) with its
+[deployment runbook](operations/local-storage.md).
 
 Read this before planning or writing anything. These are settled choices, not suggestions:
 a change that contradicts one is a change to the decision, which goes through the person
@@ -482,6 +480,10 @@ warning on the M1-14 entry.
 
 ## D-018 Object storage is Cloudflare R2, and the provider is configuration
 
+**SUPERSEDED IN PART by D-045 (2026-12-16).** Files are now stored on the company server. What
+still binds: the provider is configuration, no object is public, files are served only as
+short-lived presigned URLs, and keys carry ids rather than names. The rest is kept as history.
+
 Recordings and database dumps live in Cloudflare R2, reached with the S3 API. The provider is
 decided by four environment variables, `S3_ENDPOINT`, `AWS_REGION`, `S3_FORCE_PATH_STYLE` and
 the credential pair, so moving to AWS S3 or Lightsail object storage is a configuration change
@@ -520,6 +522,9 @@ rather than names, because a key appears in provider logs and billing exports.
 
 ## D-019 Supabase free PostgreSQL in Mumbai, through the transaction pooler
 
+**SUPERSEDED by D-045 (2026-12-16).** PostgreSQL now runs on the company server, beside the
+API. The isolation reasoning below still applies to any pooler put in front of it. Kept as history.
+
 The database is a Supabase free-tier PostgreSQL project in the Mumbai region, reached through
 the transaction-mode pooler rather than a direct connection.
 
@@ -545,6 +550,10 @@ paragraph.
 ---
 
 ## D-020 The API runs on one AWS Lightsail 2 GB instance in ap-south-1
+
+**SUPERSEDED by D-045 (2026-12-16).** The API now runs on the company server. The cost stated
+below (one machine, no redundancy) still holds, and is now larger, because the database and the
+files are on the same machine. Kept as history.
 
 A single Lightsail instance in Mumbai, not ECS Fargate, not Kubernetes.
 
@@ -1419,3 +1428,48 @@ super admin screen, retention and erasure remain in `docs/BACKLOG.md` (H1).
 
 **Why:** the owner is the one who has to answer "who changed this?" in their clinic, and the
 history was readable only from psql by us.
+
+## D-045 Production runs on the company's own server: API, dashboards, database and files
+
+Recorded 2026-12-16 from the team, describing production as it already runs. Supersedes the
+hosting parts of D-018, D-019 and D-020.
+
+**What:** one company server holds everything production needs.
+
+- **The API** runs under systemd from `/opt/clinicai`, configured by `/etc/clinicai/api.env`.
+- **Nginx** terminates HTTPS for `clinicai.webosmotic.com` and serves both dashboards as built
+  static files, the admin console under `/admin`, passing `/api/` to the API.
+  `clinic.webosmotic.com` redirects dashboard pages to it. Vercel and Render are no longer used.
+- **PostgreSQL** runs on the same server, reached by the API over the local machine.
+- **Files** (call recordings, prescriptions, patient reports, stored report PDFs) are kept in
+  SeaweedFS on server disk, reached through its S3 gateway and served at `/files/` as short-lived
+  signed links (ADR-0002, `docs/operations/local-storage.md`).
+- **Backups** of the data are taken daily, encrypted, kept for one month, and stored both on the
+  server and in a separate drive folder (`docs/operations/backup-and-restore.md`).
+
+**What still binds from the decisions it replaces:**
+
+- Responses are buffered and never streamed (D-007).
+- No file is public. Files are reached only through presigned links, issued after the API's
+  permission and tenant checks.
+- Object keys carry ids, never names.
+- Tenant isolation still rests on transaction-local `set_config` inside one transaction, so a
+  connection pooler put in front of PostgreSQL must run in transaction or session mode, never
+  statement mode.
+
+**What it costs, stated plainly:** the API, the database and the files share one machine, so
+that machine's disk, power and network are a single point of failure for all three. The
+off-server copy of the backups is what survives its loss, which makes restoring from it the
+check that matters (`docs/BACKLOG.md`, B1).
+
+**What the move left behind:**
+
+- **The dashboards' security headers.** They are written in each app's `vercel.json`, which
+  Nginx does not read. Nginx must send the same headers itself
+  (`docs/operations/deployment.md`). Until that is checked against the live site, it is not
+  known that production sends them.
+- **The older copies of files in Backblaze B2.** They stay while the B2 read fallback is on
+  (ADR-0002), and are deleted only after migration is verified and the agreed retention ends.
+
+**Why:** the team chose to run the product on its own infrastructure, which keeps patient data
+on a machine the company controls.
