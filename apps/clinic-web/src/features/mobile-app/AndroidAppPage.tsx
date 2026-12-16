@@ -104,7 +104,7 @@ const InstallPanel = ({
  * also means a page left open for an hour still downloads: the link is minted at the press.
  *
  * THREE TABS FOR THE OWNER: installing the app, the clinic phones, and the AI hours every
- * phone follows (D-041). The phones and the hours are the owner's alone (`devices`) while the
+ * phone follows (D-042). The phones and the hours are the owner's alone (`devices`) while the
  * download is open to anyone who can read the clinic settings, so anyone else sees the install
  * content with no tab bar at all. The owner lands on the phones, the reason they come back.
  * The open tab is kept in `?tab=`.

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import { pickDate } from '../../test-support/datePicker';
 import {
+  ALWAYS_ON_AI_HOURS,
   baseRoutes,
   call,
   CALL_ID,
@@ -390,6 +391,7 @@ describe('the voice agent dashboard', () => {
           toolSecretSetAt: '2026-11-01T00:00:00.000Z',
         },
         voiceAgent: { state: 'LIVE', missing: [] },
+        aiHours: ALWAYS_ON_AI_HOURS,
       },
     },
   };
@@ -418,6 +420,22 @@ describe('the voice agent dashboard', () => {
 
     expect(await screen.findByText('Partly configured')).toBeInTheDocument();
     expect(screen.getByText(/still needs the tool secret/)).toBeInTheDocument();
+  });
+
+  it('calls a set-up agent offline when no phone forwards calls to it', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...mapped,
+        [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+          body: { ...clinic, voiceAgent: { state: 'LIVE', missing: [] }, aiHours: [] },
+        },
+      }),
+    );
+
+    expect(await screen.findByText('Offline')).toBeInTheDocument();
+    expect(screen.queryByText('Live')).not.toBeInTheDocument();
+    expect(screen.getByText(/No AI hours are set on a clinic phone yet/)).toBeInTheDocument();
   });
 
   it('shows the agent number beside its state, in the log heading', async () => {

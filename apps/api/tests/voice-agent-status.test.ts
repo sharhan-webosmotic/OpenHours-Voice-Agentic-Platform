@@ -133,3 +133,159 @@ describe('the AI receptionist state', () => {
     });
   }, 120_000);
 });
+
+describe('the AI hours sent with the clinic', () => {
+  type Window = { daysMask: number; startMinute: number; endMinute: number };
+  type Routing = 'RECEPTION' | 'AI_HOURS' | 'ALWAYS_AI';
+  type Forwarding = 'NOT_SET' | 'SET_NOT_TESTED' | 'VERIFIED';
+
+  const phone = async (
+    organisationId: string,
+    options: { revoked?: boolean; callRouting?: Routing } = {},
+  ): Promise<string> => {
+    const deviceId = uuidV7();
+    await asPlatform(ownerClient(), (tx) =>
+      tx.device.create({
+        data: {
+          id: deviceId,
+          organisationId,
+          label: 'Reception phone',
+          tokenHash: `device-token-hash-${uniqueSuffix()}`,
+          revokedAt: options.revoked === true ? new Date() : null,
+          callRouting: options.callRouting ?? 'AI_HOURS',
+        },
+      }),
+    );
+    return deviceId;
+  };
+
+  const sim = async (
+    organisationId: string,
+    deviceId: string,
+    slot: number,
+    forwardingStatus: Forwarding,
+    removed = false,
+  ): Promise<string> => {
+    const id = uuidV7();
+    await asPlatform(ownerClient(), (tx) =>
+      tx.deviceSim.create({
+        data: {
+          id,
+          organisationId,
+          deviceId,
+          slot,
+          forwardingStatus,
+          verifiedAt: forwardingStatus === 'VERIFIED' ? new Date() : null,
+          removedAt: removed ? new Date() : null,
+        },
+      }),
+    );
+    return id;
+  };
+
+  /** A window of the clinic's AI hours, for every phone unless phones are named. */
+  const hours = async (
+    organisationId: string,
+    window: Window & { enabled?: boolean; phoneIds?: string[]; removedSimIds?: string[] },
+  ): Promise<void> => {
+    const id = uuidV7();
+    await asPlatform(ownerClient(), async (tx) => {
+      await tx.clinicAiHours.create({
+        data: {
+          id,
+          organisationId,
+          daysMask: window.daysMask,
+          startMinute: window.startMinute,
+          endMinute: window.endMinute,
+          enabled: window.enabled ?? true,
+          allPhones: window.phoneIds === undefined,
+        },
+      });
+      for (const deviceId of window.phoneIds ?? []) {
+        await tx.clinicAiHoursPhone.create({
+          data: { id: uuidV7(), organisationId, clinicAiHoursId: id, deviceId },
+        });
+      }
+      for (const deviceSimId of window.removedSimIds ?? []) {
+        await tx.clinicAiHoursSimExclusion.create({
+          data: { id: uuidV7(), organisationId, clinicAiHoursId: id, deviceSimId },
+        });
+      }
+    });
+  };
+
+  const aiHoursOf = async (organisationId: string): Promise<Window[]> => {
+    const response = await as().get(`${base}/${organisationId}`);
+    expect(response.status).toBe(200);
+    return jsonBody<{ aiHours: Window[] }>(response).aiHours;
+  };
+
+  const LUNCH = { daysMask: 31, startMinute: 13 * 60, endMinute: 14 * 60 };
+
+  it('is empty for a clinic with no phone', async () => {
+    expect(await aiHoursOf(await consoleClinic())).toEqual([]);
+  }, 120_000);
+
+  it('sends only switched-on hours reaching a signed-in phone with a tested SIM', async () => {
+    const organisationId = await consoleClinic();
+    const tested = await phone(organisationId);
+    await sim(organisationId, tested, 1, 'VERIFIED');
+    const untested = await phone(organisationId);
+    await sim(organisationId, untested, 1, 'SET_NOT_TESTED');
+    await sim(organisationId, untested, 2, 'VERIFIED', true);
+    const signedOut = await phone(organisationId, { revoked: true });
+    await sim(organisationId, signedOut, 1, 'VERIFIED');
+
+    // The one window that really sends calls to the agent: every phone, so the tested one.
+    await hours(organisationId, LUNCH);
+    // Switched off.
+    await hours(organisationId, { daysMask: 1, startMinute: 60, endMinute: 120, enabled: false });
+    // Only for a phone whose forwarding is untested, or whose tested SIM was taken out.
+    await hours(organisationId, {
+      daysMask: 2,
+      startMinute: 60,
+      endMinute: 120,
+      phoneIds: [untested],
+    });
+    // Only for a phone that was signed out.
+    await hours(organisationId, {
+      daysMask: 8,
+      startMinute: 60,
+      endMinute: 120,
+      phoneIds: [signedOut],
+    });
+
+    expect(await aiHoursOf(organisationId)).toEqual([LUNCH]);
+  }, 120_000);
+
+  it('follows each phone’s call routing', async () => {
+    const reception = await consoleClinic();
+    const ringing = await phone(reception, { callRouting: 'RECEPTION' });
+    await sim(reception, ringing, 1, 'VERIFIED');
+    await hours(reception, LUNCH);
+
+    const always = await consoleClinic();
+    const allDay = await phone(always, { callRouting: 'ALWAYS_AI' });
+    await sim(always, allDay, 1, 'VERIFIED');
+
+    // Ring at reception: its AI hours never send a call to the agent.
+    expect(await aiHoursOf(reception)).toEqual([]);
+    // Always AI: the whole week, with no AI hours set at all.
+    expect(await aiHoursOf(always)).toEqual([{ daysMask: 127, startMinute: 0, endMinute: 0 }]);
+  }, 120_000);
+
+  it('leaves out hours removed from every tested SIM of a phone, not from only one', async () => {
+    const organisationId = await consoleClinic();
+    const one = await phone(organisationId);
+    const onlySim = await sim(organisationId, one, 1, 'VERIFIED');
+    const two = await phone(organisationId);
+    const first = await sim(organisationId, two, 1, 'VERIFIED');
+    await sim(organisationId, two, 2, 'VERIFIED');
+
+    await hours(organisationId, { ...LUNCH, phoneIds: [one], removedSimIds: [onlySim] });
+    const evening = { daysMask: 127, startMinute: 20 * 60, endMinute: 9 * 60 };
+    await hours(organisationId, { ...evening, phoneIds: [two], removedSimIds: [first] });
+
+    expect(await aiHoursOf(organisationId)).toEqual([evening]);
+  }, 120_000);
+});

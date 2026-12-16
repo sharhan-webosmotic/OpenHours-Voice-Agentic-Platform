@@ -18,10 +18,10 @@ import { CallRoutingCard } from './CallRoutingCard';
 import { useAiHoursQuery, useDeleteAiHoursMutation } from './api';
 
 /**
- * The AI hours tab of the Mobile App page (D-041): the clinic's AI hours, each for every phone
+ * The AI hours tab of the Mobile App page (D-042): the clinic's AI hours, each for every phone
  * (including one signed in later) or for the phones chosen, and followed by every SIM of each
  * phone it reaches. They are set here and only here, and the phones read them. Above them, the
- * owner chooses how each phone routes calls (D-042): ring at reception, follow these hours, or
+ * owner chooses how each phone routes calls (D-043): ring at reception, follow these hours, or
  * always the AI, which the phone also only reads.
  */
 

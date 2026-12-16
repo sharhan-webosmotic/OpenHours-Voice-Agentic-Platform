@@ -23,7 +23,7 @@ import type { DevicePrincipal } from './devices.service.js';
  * No `permission` on any of them: a device principal has no role, so it cannot satisfy a
  * matrix cell. The control is the device token and the checks behind it. None carries patient
  * data, and the writes are audited in the services. AI hours are read here and set only on
- * the dashboard (D-041), and so is how the phone routes calls (D-042), which comes back on both
+ * the dashboard (D-042), and so is how the phone routes calls (D-043), which comes back on both
  * `PUT /me` and `GET /me/ai-hours`.
  */
 
@@ -68,7 +68,7 @@ registerRoute({
 
 /**
  * The phone's old writes, kept as routes so an app that still offers them gets a plain 403
- * saying where AI hours are set now (D-041), never a 404 it would read as a missing row.
+ * saying where AI hours are set now (D-042), never a 404 it would read as a missing row.
  */
 registerRoute({
   method: 'post',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MINUTES_IN_DAY } from './clinic.js';
+import { zonedParts } from './clinic-time.js';
 
 /**
  * AI hours on a CallFlow phone (D-034): the times a SIM's calls go to the AI receptionist.
@@ -41,7 +42,7 @@ export const AI_HOURS_SOURCES = ['DASHBOARD', 'DEVICE'] as const;
 export type AiHoursSource = (typeof AI_HOURS_SOURCES)[number];
 
 /**
- * How a CallFlow phone routes calls (D-042), set by the owner on the dashboard and followed
+ * How a CallFlow phone routes calls (D-043), set by the owner on the dashboard and followed
  * by the phone: ring at reception, follow the AI hours, or always the AI receptionist.
  */
 export const CALL_ROUTINGS = ['RECEPTION', 'AI_HOURS', 'ALWAYS_AI'] as const;
@@ -131,5 +132,26 @@ export const aiHoursOverlap = (a: AiHoursWindow, b: AiHoursWindow): boolean => {
 
   return left.some(([aStart, aEnd]) =>
     right.some(([bStart, bEnd]) => aStart < bEnd && bStart < aEnd),
+  );
+};
+
+/**
+ * Whether any of these windows covers an instant, on the clinic's wall clock (2026-12-16).
+ *
+ * This is what "the AI receptionist is answering now" means to a clinic whose calls reach it
+ * by forwarding from their own phones: outside every window, forwarding is off and the agent
+ * hears nothing, however well it is configured. A window runs from its start up to, not
+ * including, its end, and one past midnight belongs to the day it started on.
+ */
+export const aiHoursActiveAt = (
+  windows: readonly AiHoursWindow[],
+  instant: Date,
+  timeZone: string,
+): boolean => {
+  const { weekday, minuteOfDay } = zonedParts(instant, timeZone);
+  const minuteOfWeek = Math.log2(AI_HOURS_DAY_BITS[weekday]) * MINUTES_IN_DAY + minuteOfDay;
+
+  return windows.some((window) =>
+    weekIntervals(window).some(([start, end]) => start <= minuteOfWeek && minuteOfWeek < end),
   );
 };

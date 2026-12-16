@@ -238,7 +238,7 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       (await request(app).get('/api/v1/audit-logs').set('Authorization', `Bearer ${token}`)).status,
   ],
   /**
-   * The dashboard's view of the clinic's phones (D-034) and the clinic's AI hours (D-041). A
+   * The dashboard's view of the clinic's phones (D-034) and the clinic's AI hours (D-042). A
    * temporary password may not list, sign out or change a phone, or read or change the hours. The gate answers before the body is
    * read, so the ids need not exist.
    */

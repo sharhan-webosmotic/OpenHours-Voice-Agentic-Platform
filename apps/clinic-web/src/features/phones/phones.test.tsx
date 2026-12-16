@@ -8,7 +8,7 @@ import { ClinicPhones } from './ClinicPhones';
 
 /**
  * The Clinic phones tab of the Mobile App page (D-034): the clinic's CallFlow phones, their
- * SIMs, and the clinic's AI hours each phone follows (D-041), shown here read-only. What is
+ * SIMs, and the clinic's AI hours each phone follows (D-042), shown here read-only. What is
  * worth pinning: the list pages and searches, the hours cannot be changed from here and the
  * way to the tab where they can is offered, and signing a phone out asks first.
  */

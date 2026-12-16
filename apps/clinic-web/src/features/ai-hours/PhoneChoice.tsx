@@ -44,7 +44,7 @@ const Option = ({
 );
 
 /**
- * Which phones a window of AI hours is for (D-041): every phone, which a phone signed in later
+ * Which phones a window of AI hours is for (D-042): every phone, which a phone signed in later
  * also follows, or the phones chosen here, each with a toggle. Signed-out phones are listed
  * too, marked, and follow the hours once signed in again.
  */

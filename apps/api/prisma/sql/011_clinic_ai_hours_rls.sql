@@ -1,8 +1,8 @@
--- Row-level security for `clinic_ai_hours` and `clinic_ai_hours_phones` (D-041), added by
+-- Row-level security for `clinic_ai_hours` and `clinic_ai_hours_phones` (D-042), added by
 -- migration 20261216120000.
 --
--- The same reason 004 and 006 to 009 exist: `apply.ts` records each file as applied and
--- never runs it again, so on a database that already had 001 to 009 a new tenant table would be
+-- The same reason 004 and 006 to 010 exist: `apply.ts` records each file as applied and
+-- never runs it again, so on a database that already had 001 to 010 a new tenant table would be
 -- left with NO POLICY, NOT ENABLED and NOT FORCED. A fresh database gets the policy either way.
 --
 -- The loop is repeated verbatim from 004, so this file is a complete statement of what it

@@ -55,7 +55,7 @@ export const lockDeviceInstall = async (
 };
 
 /**
- * Holds the clinic's AI hours for the rest of the transaction (D-041).
+ * Holds the clinic's AI hours for the rest of the transaction (D-042).
  *
  * Two enabled windows that overlap must never both be saved, and the check reads the other
  * windows before writing. Two owners saving together would each read before the other wrote.

@@ -53,7 +53,7 @@ const PATIENT_COLUMNS: readonly ReportColumn[] = [
   // under another would not say what it is.
   { key: 'name', label: 'Patient', width: 2, secondary: 'phone' },
   { key: 'contactPhone', label: 'Contact', width: 2.2, secondary: 'email' },
-  { key: 'sex', label: 'Sex and age', width: 1.6, secondary: 'dateOfBirth' },
+  { key: 'sex', label: 'Gender and age', width: 1.6, secondary: 'dateOfBirth' },
   { key: 'registeredOn', label: 'Registered on', width: 1.5 },
   { key: 'bookings', label: 'Bookings', width: 0.9 },
   { key: 'visits', label: 'Visits attended', width: 0.9 },

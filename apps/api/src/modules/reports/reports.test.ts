@@ -333,7 +333,7 @@ describe('building the reports', () => {
     expect(shape(built.columns)).toEqual([
       'Patient (phone)',
       'Contact (email)',
-      'Sex and age (dateOfBirth)',
+      'Gender and age (dateOfBirth)',
       'Registered on',
       'Bookings',
       'Visits attended',

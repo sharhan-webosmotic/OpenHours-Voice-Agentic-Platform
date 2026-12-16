@@ -10,7 +10,6 @@ import {
   UserPlus,
 } from 'lucide-react';
 import type { CallView, SarvamMappingView } from '@clinicai/api-client';
-import type { VoiceAgentStatus } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Avatar } from '../../components/ui/Avatar';
@@ -24,7 +23,7 @@ import { isClinicDay } from '@clinicai/shared';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCan } from '../../lib/useCan';
-import { VOICE_AGENT_BADGE, voiceAgentSentence } from '../../lib/voiceAgentState';
+import { shownAgent, type ShownAgent } from '../../lib/voiceAgentState';
 import { useClinic } from '../clinic/api';
 import { useCallQuery, useCallsQuery } from './api';
 import { CallDetail } from './CallDetail';
@@ -128,13 +127,11 @@ export const callCount = (total: number, filtered: boolean): string =>
  */
 const AgentLine = ({
   mapping,
-  voiceAgent,
+  agent,
 }: {
   readonly mapping: SarvamMappingView | null;
-  readonly voiceAgent: VoiceAgentStatus;
+  readonly agent: ShownAgent;
 }) => {
-  const badge = VOICE_AGENT_BADGE[voiceAgent.state];
-
   return (
     <div className="flex flex-col gap-1">
       <p className="m-0 flex flex-wrap items-center gap-2 text-muted text-sm">
@@ -145,10 +142,10 @@ const AgentLine = ({
             {mapping?.agentPhone == null ? 'not assigned' : formatPhone(mapping.agentPhone)}
           </strong>
         </span>
-        <Badge kind={badge.kind}>{badge.label}</Badge>
+        <Badge kind={agent.kind}>{agent.label}</Badge>
       </p>
-      {voiceAgent.state !== 'LIVE' && (
-        <p className="m-0 font-semibold text-default text-xs">{voiceAgentSentence(voiceAgent)}</p>
+      {agent.state !== 'LIVE' && (
+        <p className="m-0 font-semibold text-default text-xs">{agent.sentence}</p>
       )}
     </div>
   );
@@ -287,7 +284,15 @@ export const CallsPage = () => {
             )}
           </div>
           {clinic !== undefined && (
-            <AgentLine mapping={clinic.sarvamMapping} voiceAgent={clinic.voiceAgent} />
+            <AgentLine
+              mapping={clinic.sarvamMapping}
+              agent={shownAgent(
+                clinic.voiceAgent,
+                clinic.aiHours,
+                new Date(),
+                clinic.organisation.timezone,
+              )}
+            />
           )}
         </div>
 

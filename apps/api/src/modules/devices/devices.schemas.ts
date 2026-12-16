@@ -87,7 +87,7 @@ export const signInResponseSchema = z.object({
   serverTime: z.string(),
 });
 
-/** How the phone routes calls (D-042). The owner sets it on the dashboard, the phone follows. */
+/** How the phone routes calls (D-043). The owner sets it on the dashboard, the phone follows. */
 export const callRoutingSchema = z.enum(CALL_ROUTINGS);
 
 export const deviceStateResponseSchema = z.object({
@@ -143,7 +143,7 @@ export const deviceAiHoursResponseSchema = z.object({
 
 const versionSchema = z.number().int().min(1);
 
-/** One window of the clinic's AI hours (D-041), as the dashboard reads and edits it. */
+/** One window of the clinic's AI hours (D-042), as the dashboard reads and edits it. */
 export const clinicAiHoursViewSchema = z.object({
   id: z.uuid(),
   name: z.string().nullable(),

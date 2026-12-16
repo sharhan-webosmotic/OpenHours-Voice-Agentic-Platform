@@ -8,7 +8,7 @@ import { ClinicAiHours } from './ClinicAiHours';
 import { describeDays, describeWindow, fromClock, runsPastMidnight, toClock } from './aiHours';
 
 /**
- * The AI hours tab of the Mobile App page (D-041): the one set of hours every SIM of every
+ * The AI hours tab of the Mobile App page (D-042): the one set of hours every SIM of every
  * signed-in phone follows, set only here. What is worth pinning: the days and times read the
  * way the phone shows them, the list reads through the week and pages, every write sends the
  * version it was made against, a change made meanwhile is not overwritten, and deleting asks.

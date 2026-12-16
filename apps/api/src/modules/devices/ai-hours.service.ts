@@ -31,7 +31,7 @@ import type {
 } from './devices.schemas.js';
 
 /**
- * The clinic's AI hours (D-041): set on the dashboard, each window for every phone (including
+ * The clinic's AI hours (D-042): set on the dashboard, each window for every phone (including
  * one signed in later) or for the phones chosen, and followed by every SIM of each phone it
  * reaches. The phone only reads them.
  *

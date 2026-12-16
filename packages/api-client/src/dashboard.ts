@@ -67,9 +67,9 @@ export const DASHBOARD_PATHS = {
   devices: '/api/v1/devices',
   device: (deviceId: string) => `/api/v1/devices/${deviceId}`,
   deviceSignOut: (deviceId: string) => `/api/v1/devices/${deviceId}/sign-out`,
-  /** How the phone routes calls, set here and followed by the phone (D-042). */
+  /** How the phone routes calls, set here and followed by the phone (D-043). */
   deviceCallRouting: (deviceId: string) => `/api/v1/devices/${deviceId}/call-routing`,
-  /** The clinic's AI hours, each for every phone or for chosen phones (D-041). */
+  /** The clinic's AI hours, each for every phone or for chosen phones (D-042). */
   aiHours: '/api/v1/ai-hours',
   aiHoursItem: (aiHoursId: string) => `/api/v1/ai-hours/${aiHoursId}`,
   /** PUT removes the hours from one SIM, DELETE puts them back. The hours stay listed. */
@@ -630,7 +630,7 @@ export type DeviceSim = {
   readonly updatedAt: string;
 };
 
-/** One window of the clinic's AI hours (D-041). Every SIM of each phone it reaches follows it. */
+/** One window of the clinic's AI hours (D-042). Every SIM of each phone it reaches follows it. */
 export type AiHoursView = {
   readonly id: string;
   readonly name: string | null;
@@ -673,7 +673,7 @@ export type DeviceSummary = {
   readonly signedInAt: string | null;
   readonly lastSeenAt: string | null;
   readonly createdAt: string;
-  /** Ring at reception, follow the AI hours, or always the AI receptionist (D-042). */
+  /** Ring at reception, follow the AI hours, or always the AI receptionist (D-043). */
   readonly callRouting: CallRouting;
   /** When the owner last changed `callRouting`. Null until they first do. */
   readonly callRoutingUpdatedAt: string | null;

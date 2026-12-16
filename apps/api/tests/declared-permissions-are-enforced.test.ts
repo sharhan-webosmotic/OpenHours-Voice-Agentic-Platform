@@ -932,7 +932,7 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/devices/:deviceId': 'devices:read',
   'POST /api/v1/devices/:deviceId/sign-out': 'devices:write',
   'PUT /api/v1/devices/:deviceId/call-routing': 'devices:write',
-  // D-041: the clinic's AI hours. They declare `devices:read`, the owner's cell for the phones
+  // D-042: the clinic's AI hours. They declare `devices:read`, the owner's cell for the phones
   // they drive. The service then checks the `forwarding_schedules` action too.
   'GET /api/v1/ai-hours': 'devices:read',
   'POST /api/v1/ai-hours': 'devices:read',

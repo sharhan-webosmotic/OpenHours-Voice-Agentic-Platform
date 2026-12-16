@@ -137,6 +137,11 @@ export const presentClinicDetail = (detail: ClinicDetail) => ({
         },
   readiness: presentReadiness(detail.readiness),
   voiceAgent: { state: detail.voiceAgent.state, missing: [...detail.voiceAgent.missing] },
+  aiHours: detail.aiHours.map((window) => ({
+    daysMask: window.daysMask,
+    startMinute: window.startMinute,
+    endMinute: window.endMinute,
+  })),
 });
 
 export const presentPromptPreview = (preview: PromptPreview) => ({

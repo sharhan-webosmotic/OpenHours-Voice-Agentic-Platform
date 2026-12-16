@@ -82,7 +82,7 @@ describe('importing patients', () => {
       .getAllByRole('listitem')
       .map((item) => item.textContent);
     expect(lines).toContain('Phone is not a real phone number.');
-    expect(lines).toContain('Sex must be Female or Male, or left empty.');
+    expect(lines).toContain('Gender must be Female or Male, or left empty.');
     expect(within(result).getByText(/same patient as an earlier row/)).toBeInTheDocument();
     expect(
       within(result).getByText(

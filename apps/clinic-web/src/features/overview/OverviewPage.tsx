@@ -12,6 +12,7 @@ import { Badge } from '../../components/ui/Table';
 import { errorMessage } from '../../lib/problem';
 import { clinicToday, formatDate, formatTime } from '../../lib/clinicTime';
 import { useCan } from '../../lib/useCan';
+import { shownAgent } from '../../lib/voiceAgentState';
 import { useClinic } from '../clinic/api';
 import { useAgendaQuery } from '../appointments/api';
 import { useCallsQuery } from '../calls/api';
@@ -130,7 +131,11 @@ export const OverviewPage = () => {
           <div className="shrink-0">
             <HeroCard
               timeZone={timeZone}
-              voiceAgent={clinic?.voiceAgent}
+              agent={
+                clinic === undefined
+                  ? undefined
+                  : shownAgent(clinic.voiceAgent, clinic.aiHours, now, timeZone)
+              }
               today={counts}
               now={now}
               revenue={canReadRevenue ? <AiRevenueCard totals={overview.data?.aiRevenue} /> : null}

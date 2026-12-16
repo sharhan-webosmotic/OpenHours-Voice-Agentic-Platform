@@ -1,5 +1,6 @@
 import type {
   AgentProfileInput,
+  AiHoursWindow,
   BookingPolicyInput,
   ClinicFaqsInput,
   ClinicHoursInput,
@@ -180,6 +181,8 @@ export type ClinicDetailView = {
   readonly readiness: ReadinessView;
   /** Whether the AI receptionist can take a call now, worked out on the server. */
   readonly voiceAgent: VoiceAgentStatus;
+  /** AI hours on a tested SIM of a signed-in phone: when calls actually reach the agent. */
+  readonly aiHours: readonly AiHoursWindow[];
 };
 
 export type ClinicListFilters = {

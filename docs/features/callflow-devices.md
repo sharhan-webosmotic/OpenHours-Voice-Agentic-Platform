@@ -1,4 +1,4 @@
-# CallFlow phones, AI hours and call routing (D-034, D-041, D-042)
+# CallFlow phones, AI hours and call routing (D-034, D-042, D-043)
 
 The contract between this API and the CallFlow Android app, which lives in its own repository,
 and the clinic dashboard's view of the same phones. `apps/api/src/modules/devices/devices.schemas.ts`
@@ -11,11 +11,11 @@ is the source of truth for every shape below, and this file must agree with it.
 - A signed-in phone reports its model and its SIMs, and reads its **AI hours**: the times calls
   go to the AI receptionist. Each window is for all phones (the default, which a phone signed in
   later also follows) or for phones the owner chose, and every SIM of a phone follows the windows
-  that reach it. **The phone cannot change them** (D-041).
+  that reach it. **The phone cannot change them** (D-042).
 - The clinic dashboard (Mobile App page, owner only) sets the AI hours on its AI hours tab, and
   lists every phone, with no limit, on its Clinic phones tab.
 - How each phone routes calls (ring at reception, follow the AI hours, or always AI) is set per
-  phone by the owner on the dashboard, and the phone reads it and follows it (D-042).
+  phone by the owner on the dashboard, and the phone reads it and follows it (D-043).
 - A phone that is signed out, or whose owner is deactivated, has their password reset, or whose
   clinic is suspended, is refused on its next request. The app must then ring for every call.
 
@@ -116,7 +116,7 @@ returns `{ deviceId, clinic, serverTime, callRouting }`.
 
 ## Call routing
 
-`callRouting` says how this phone routes calls (D-042). The owner sets it on the dashboard, and
+`callRouting` says how this phone routes calls (D-043). The owner sets it on the dashboard, and
 the phone follows it and offers no way to change it:
 
 | Value       | The phone                                                               |
@@ -136,7 +136,7 @@ kept for the next sign-in on the same `installId`.
 
 ## AI hours on the phone
 
-The phone **reads** AI hours and never writes them (D-041). They are set on the clinic dashboard.
+The phone **reads** AI hours and never writes them (D-042). They are set on the clinic dashboard.
 
 ### Read
 

@@ -105,7 +105,7 @@ const RoutingChoice = ({
 };
 
 /**
- * How each clinic phone answers calls (D-042): ring at reception, follow the AI hours, or
+ * How each clinic phone answers calls (D-043): ring at reception, follow the AI hours, or
  * always the AI. Set here for each phone, and read and followed by the phone, which cannot
  * change it. Signed-out phones are listed too, and follow their setting once signed in again.
  */

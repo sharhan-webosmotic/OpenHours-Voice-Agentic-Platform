@@ -2,7 +2,7 @@ import { AI_HOURS_ALL_DAYS, AI_HOURS_DAY_BITS, WEEKDAYS, type Weekday } from '@c
 import { formatTwelveHour } from '../../components/ui/TimePicker';
 
 /**
- * The words the dashboard uses for AI hours (D-041), kept apart from the components so they
+ * The words the dashboard uses for AI hours (D-042), kept apart from the components so they
  * are tested on their own. The days are a bitmask, Monday first, exactly as the phone stores
  * them, so both sides describe the same hours the same way.
  */

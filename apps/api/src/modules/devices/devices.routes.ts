@@ -18,7 +18,7 @@ import * as service from './devices.service.js';
  * mounted BEFORE this router on the same prefix, so `/me/...` is never read as a device id.
  *
  * None of these is PHI-sensitive: a phone and its SIMs carry no patient data. The writes are
- * still audited, in the services. The clinic's AI hours are in `ai-hours.routes.ts` (D-041).
+ * still audited, in the services. The clinic's AI hours are in `ai-hours.routes.ts` (D-042).
  */
 
 const AUTHENTICATED: readonly RequestHandler[] = [

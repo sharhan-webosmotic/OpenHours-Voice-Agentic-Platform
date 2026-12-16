@@ -11,7 +11,7 @@ import { api } from '../../lib/api';
 
 /**
  * The clinic's CallFlow phones (D-034), injected into the one RTK Query service (D-015). The
- * AI hours they follow are the clinic's, in `features/ai-hours/api.ts` (D-041).
+ * AI hours they follow are the clinic's, in `features/ai-hours/api.ts` (D-042).
  *
  * A failed sign-out that means the screen is out of date (a 404 or a 409) also re-reads the
  * phone, so the next attempt starts from what is really there.
@@ -54,7 +54,7 @@ export const phonesApi = api.injectEndpoints({
       invalidatesTags: afterWrite(),
     }),
 
-    /** How the phone routes calls (D-042). The phone reads it and follows it. */
+    /** How the phone routes calls (D-043). The phone reads it and follows it. */
     setCallRouting: build.mutation<
       DeviceSummary,
       { readonly deviceId: string; readonly callRouting: CallRouting }

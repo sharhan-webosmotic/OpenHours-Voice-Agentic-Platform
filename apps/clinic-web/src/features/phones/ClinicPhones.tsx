@@ -27,10 +27,10 @@ import { useDeviceQuery, useDevicesQuery, useSignOutDeviceMutation } from './api
  * The clinic's CallFlow phones (D-034), the second tab of the Mobile App page.
  *
  * Every phone the owner has signed in to the app is listed, with no limit. Choosing one shows
- * who it is and its SIMs side by side, each with the AI hours it follows (D-041). Hours are
+ * who it is and its SIMs side by side, each with the AI hours it follows (D-042). Hours are
  * added, edited and deleted only on the AI hours tab. Here a window can only be removed from
  * one SIM, and put back, which leaves it on that tab and on the phone's other SIMs. How the
- * phone routes calls is set on the AI hours tab too (D-042), and noted here when it means the
+ * phone routes calls is set on the AI hours tab too (D-043), and noted here when it means the
  * hours are not used.
  */
 
@@ -167,7 +167,8 @@ const PhoneHeader = ({
         value={
           [
             phone.androidVersion === null ? null : `Android ${phone.androidVersion}`,
-            phone.appVersion === null ? null : `CallFlow ${phone.appVersion}`,
+            // The app's name only: its version number means nothing to the clinic (2026-12-16).
+            phone.appVersion === null ? null : 'ClinicAI',
           ]
             .filter((part) => part !== null)
             .join(' · ') || 'Not reported'
@@ -264,7 +265,7 @@ const PhoneDetail = ({
       {sims.length === 0 ? (
         <EmptyState
           title="No SIM reported"
-          body="The phone has not reported a SIM yet. Open CallFlow on the phone and allow it to read the SIM cards."
+          body="The phone has not reported a SIM yet. Open the ClinicAI app on the phone and allow it to read the SIM cards."
         />
       ) : (
         <div
@@ -306,7 +307,7 @@ const PhonesBody = ({
     return (
       <EmptyState
         title="No phone signed in yet"
-        body="Install CallFlow on the clinic's Android phone, then sign in on it with the clinic owner's email and password. It appears here once it has signed in."
+        body="Install the ClinicAI app on the clinic's Android phone, then sign in on it with the clinic owner's email and password. It appears here once it has signed in."
         action={
           onInstall === undefined ? undefined : (
             <Button onClick={onInstall}>

@@ -48,7 +48,7 @@ export const api = createApi({
      * holds its SIMs.
      */
     'Device',
-    /** The clinic's AI hours, each for every phone or for chosen phones (D-041). */
+    /** The clinic's AI hours, each for every phone or for chosen phones (D-042). */
     'AiHours',
   ],
 

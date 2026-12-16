@@ -104,7 +104,7 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   // so `me` is never read as a device id (D-034).
   ['/api/v1/devices', deviceAppRouter],
   ['/api/v1/devices', devicesRouter],
-  // The clinic's AI hours, which every CallFlow phone follows (D-041).
+  // The clinic's AI hours, which every CallFlow phone follows (D-042).
   ['/api/v1/ai-hours', aiHoursRouter],
   ['/api/v1/support-sessions', supportSessionsRouter],
   ['/api/v1/audit-logs', auditRouter],

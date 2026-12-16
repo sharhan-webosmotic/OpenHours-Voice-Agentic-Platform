@@ -420,7 +420,7 @@ additive and needs its own review.
 
 **Due: before a second clinic.**
 
-D-041 made AI hours the clinic's, in `clinic_ai_hours`. Nothing reads or writes the per-SIM
+D-042 made AI hours the clinic's, in `clinic_ai_hours`. Nothing reads or writes the per-SIM
 `ai_hours` rows any more, but the table, its RLS policy and the `AiHours` model are still there,
 because a migration that drops a table is not additive and needs its own review.
 
@@ -559,3 +559,25 @@ operator is told in a way that matters with one clinic. Each is small.
 **What must be true before it is done:** each is fixed with a test, or recorded as accepted with
 its reason. The last one matters most, because `db:check-policies` is the only isolation check
 that runs against a deployed database.
+
+---
+
+## H1 The change history: how long it is kept, erasure, and the super admin screen
+
+**Due: before a second clinic, and before any patient asks for their data to be erased.**
+
+D-041 keeps every change with its old and new values in `history.data_changes`. Three things
+were left for later:
+
+- **Retention.** Nothing is deleted. The clinic has to decide how long the history is kept
+  (medical records are commonly kept for at least 3 years in India), and a job then removes
+  older rows.
+- **Erasure.** When a patient's data must be erased, their old values in the history must go
+  too, or the erasure is incomplete. The erasure path does not exist yet, for the patient tables
+  or for this one.
+- **A screen.** It is read from psql for now. The super admin screen in the admin console needs
+  a read path the API can use without opening the schema to `app_user`, for example a SECURITY
+  DEFINER function that checks platform scope. Every read of it must itself be audited.
+
+**What must be true before it is done:** a retention period agreed in writing and enforced by a
+job, erasure covering the history, and the screen reading it with each read audited.

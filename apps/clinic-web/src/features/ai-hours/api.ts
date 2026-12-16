@@ -10,7 +10,7 @@ import { toProblemDetails } from '../../lib/problem';
 import { api } from '../../lib/api';
 
 /**
- * The clinic's AI hours (D-041), injected into the one RTK Query service (D-015). One list,
+ * The clinic's AI hours (D-042), injected into the one RTK Query service (D-015). One list,
  * followed by every SIM of every signed-in CallFlow phone, and set only here.
  *
  * Every edit and delete sends the version it was made against, and the server refuses one made

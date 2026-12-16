@@ -66,7 +66,7 @@ const SimAction = ({
 };
 
 /**
- * The AI hours one SIM follows (D-041): the windows that reach its phone, in week order. Each
+ * The AI hours one SIM follows (D-042): the windows that reach its phone, in week order. Each
  * can be removed from this SIM alone, which keeps it on the AI hours tab and on the phone's
  * other SIMs, and a removed one stays listed here, marked, so it can be put back.
  */

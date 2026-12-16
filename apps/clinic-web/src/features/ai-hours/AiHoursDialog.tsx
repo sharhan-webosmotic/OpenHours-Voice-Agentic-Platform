@@ -52,7 +52,7 @@ const dayChoice = (selected: boolean): string =>
   );
 
 /**
- * Add or edit one window of the clinic's AI hours (D-041): its days and times, and which
+ * Add or edit one window of the clinic's AI hours (D-042): its days and times, and which
  * phones follow it, every phone or the ones chosen. An edit sends the version it was opened on, and when someone else changed
  * the hours in the meantime the server refuses, this closes, and the list re-reads what is
  * there now.

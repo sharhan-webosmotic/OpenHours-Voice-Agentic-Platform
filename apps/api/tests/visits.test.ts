@@ -354,7 +354,12 @@ describe('marking a visit done re-tiers the phone bookings still awaiting recept
 
   it('moves a pending agent follow-up to the tier its gap now falls in, and nothing else', async () => {
     const organisationId = clinic.organisationId;
-    const doctorId = clinic.ids.doctors ?? '';
+    /**
+     * A doctor of its own, with no time off. The fixture doctor is off from 24 to 26 December
+     * 2026, so on the days when one of these bookings fell inside that, the doctor was not
+     * free and the booking rightly stayed for reception: the test failed on the calendar.
+     */
+    const doctorId = uuidV7();
     const ids = {
       patient: uuidV7(),
       within18: uuidV7(),
@@ -372,6 +377,9 @@ describe('marking a visit done re-tiers the phone bookings still awaiting recept
     const at = (days: number): Date => new Date(visitAt.getTime() + days * DAY_MS);
 
     await asPlatform(ownerClient(), async (tx) => {
+      await tx.doctor.create({
+        data: { id: doctorId, organisationId, fullName: 'Retier Doctor' },
+      });
       await tx.patient.create({
         data: {
           id: ids.patient,

@@ -69,7 +69,7 @@ describe('the sidebar toggle', () => {
 
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveAttribute('aria-controls', 'app-sidebar');
-    expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
+    expect(screen.queryByText('Clinic')).not.toBeInTheDocument();
   });
 
   it('is a rail whose links keep their names, that opens and collapses again', async () => {
@@ -88,7 +88,10 @@ describe('the sidebar toggle', () => {
 
     const collapse = screen.getByRole('button', { name: 'Collapse sidebar' });
     expect(collapse).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Workspace')).toBeVisible();
+    // Inside the menu: the logo beside it also reads "Clinic".
+    expect(within(menu).getByText('Clinic')).toBeVisible();
+    // The first group has no heading (2026-12-16): only the setup group is named.
+    expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
 
     await userEvent.click(collapse);
 
@@ -227,11 +230,14 @@ describe('the menu drawer on small screens', () => {
     renderWith(<AppRoutes />, signedIn(), ['/patients']);
 
     expect(await screen.findByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
-    expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
+    expect(screen.queryByText('Clinic')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Open menu' }));
 
-    expect(screen.getByText('Workspace')).toBeVisible();
+    // Inside the menu: the logo beside it also reads "Clinic".
+    expect(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByText('Clinic'),
+    ).toBeVisible();
   });
 });
 

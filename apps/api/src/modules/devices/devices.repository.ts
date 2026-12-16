@@ -354,7 +354,7 @@ export const findDevice = async (
 ): Promise<DeviceRow | null> =>
   db.device.findFirst({ where: { id: deviceId, organisationId }, select: DEVICE_SELECT });
 
-// ─── The clinic's AI hours (D-041) ───────────────────────────────────────────
+// ─── The clinic's AI hours (D-042) ───────────────────────────────────────────
 
 export type ClinicAiHoursRow = {
   readonly id: string;

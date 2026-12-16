@@ -1023,7 +1023,7 @@ a step the desk did not want. The first free time is predictable and the desk ca
 ## D-034 The CallFlow phone signs in with the owner's credentials and shares AI hours with the dashboard
 
 Decided 2026-12-10 with the clinic. Replaces the pairing-code flow. **Its AI hours part is
-replaced by D-041:** the hours are now the clinic's, set only on the dashboard and read by the
+replaced by D-042:** the hours are now the clinic's, set only on the dashboard and read by the
 phone. Sign-in, the device token and the SIM reports below still stand.
 
 **What:** the CallFlow Android app (its own repository, so `apps/android` and its rules do not
@@ -1038,7 +1038,7 @@ optional name, on or off), created, edited and deleted from the phone or from th
 tab of the dashboard's Mobile App page (owner only), on the same rows. Each row records
 where it was created and last changed: the phone, or the dashboard and the user. The routing
 mode (always AI, reception, follow the hours) stays in the app and never reaches the API.
-D-042 replaced this: the owner now sets it per phone on the dashboard. The contract is `docs/features/callflow-devices.md`.
+D-043 replaced this: the owner now sets it per phone on the dashboard. The contract is `docs/features/callflow-devices.md`.
 
 **Rules that close the gaps:**
 
@@ -1248,7 +1248,49 @@ cannot verify it. Staff calling back can. Holding only the confirmation keeps th
 booking and the slot, so the call is not wasted, while nothing is confirmed for a minor without
 a recorded consent.
 
-## D-041 AI hours are set on the dashboard, for every phone or for chosen phones
+## D-041 Every change to the data is kept, with its old and new values, in a history only the owner can read
+
+Decided 2026-12-16 with the product owner: if something goes wrong, we must be able to see who
+changed which data, when, from which IP address and which login, and what it was before.
+
+**What:** a trigger on every application table copies each INSERT, UPDATE and DELETE into
+`history.data_changes` (`apps/api/prisma/sql/010_data_change_history.sql`). Each row holds the
+table and row, the operation, the columns that changed, the values before and after (the whole
+row for an insert or a delete), and who made it: the kind of actor (user, phone, AI receptionist
+or system), the user and role, the phone, the request id, the IP address, the user agent, and
+the database login.
+
+- **The database writes it, not the services.** Nothing can skip it: a dashboard edit, a voice
+  agent booking, a job, a script and a direct edit in psql are recorded alike. The API passes who
+  is acting in a transaction-local setting, `app.actor`, in the same statement that sets the
+  tenant scope, so it costs no round trip.
+- **Its own schema, closed to the API.** `app_user` has no privilege on `history` at all, so the
+  application can neither read nor rewrite it. Rows are written only by the trigger function,
+  which runs as the owner. For now it is read as the owner, from psql
+  (`docs/features/change-history.md`). A super admin screen will read it later through a narrow
+  path of its own.
+- **Secrets are never copied.** A column whose name ends in `_hash` is recorded as `<hidden>`,
+  so a password change is visible and the hash is not.
+- **Not a change:** an update that touches only `updated_at` or `last_seen_at`.
+- **Left out:** `audit_logs` (already append-only), `refresh_tokens` (rotated on every refresh,
+  sign-ins are in the audit log), `webhook_events` and `call_transcript_turns` (provider data
+  written once), and the two migration ledgers.
+- **New tables are covered without remembering.** `db:sql` adds any missing trigger on every
+  run, and `tests/data-change-history.test.ts` fails if a table is without one.
+
+**How it relates to rule 5.** Audit rows still never hold patient values. This history is a
+different store with a different reader: it holds the values by design, so it is closed to
+the application and to every clinic role, and it is protected like the patient tables
+themselves.
+
+**Open:** how long the history is kept, and what happens to a patient's history when their
+data must be erased, are not decided. Both are in `docs/BACKLOG.md` (H1).
+
+**Why:** the audit log answers who did what, but not what the data was before. A patient's
+details are edited in place, so without this an overwritten phone number, a changed bill or a
+moved appointment could not be put back or explained.
+
+## D-042 AI hours are set on the dashboard, for every phone or for chosen phones
 
 Decided 2026-12-16 with the clinic. Replaces the AI hours part of D-034.
 
@@ -1295,13 +1337,13 @@ new phone picks up by itself, and hours for particular phones where they differ,
 setting the same hours on each SIM of each phone and keeping them in step. Keeping the
 phone's read contract unchanged means the app needs no change to follow the dashboard.
 
-## D-042 How each phone routes calls is set on the dashboard, per phone
+## D-043 How each phone routes calls is set on the dashboard, per phone
 
 Decided 2026-12-16 with the clinic. Replaces the routing mode part of D-034.
 
 **What:** every CallFlow phone has a call routing, kept on its `devices` row as `call_routing`:
 `RECEPTION` (every call rings at reception), `AI_HOURS` (calls go to the AI in the phone's AI
-hours, D-041, and ring at reception otherwise) or `ALWAYS_AI` (every call goes to the AI
+hours, D-042, and ring at reception otherwise) or `ALWAYS_AI` (every call goes to the AI
 receptionist). A new phone starts at `AI_HOURS`. The owner sets it per phone in the "How each
 phone answers" card at the top of the AI hours tab, which lists every phone of the clinic,
 signed-out ones marked. A signed-out phone keeps its setting and follows it once signed in again.

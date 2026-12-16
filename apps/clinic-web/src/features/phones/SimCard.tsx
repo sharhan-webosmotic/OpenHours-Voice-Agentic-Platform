@@ -14,7 +14,7 @@ const simDetails = (sim: DeviceSim): string | null => {
 
 /**
  * One SIM in a phone (D-034): who it is and whether its forwarding works, then whatever the
- * caller puts below, which on the Clinic phones tab is the AI hours this SIM follows (D-041).
+ * caller puts below, which on the Clinic phones tab is the AI hours this SIM follows (D-042).
  */
 export const SimCard = ({
   sim,
@@ -61,7 +61,7 @@ export const SimCard = ({
         <p className="m-0 flex items-start gap-2 bg-warning-surface px-5 py-3 text-warning text-xs">
           <TriangleAlert size={14} aria-hidden="true" className="mt-px shrink-0" />
           Calls on this SIM reach the AI receptionist only after call forwarding is set up and
-          tested in the CallFlow app on this phone.
+          tested in the ClinicAI app on this phone.
         </p>
       )}
       {children !== undefined && <div className="px-5 py-4">{children}</div>}

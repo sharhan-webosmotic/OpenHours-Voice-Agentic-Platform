@@ -35,7 +35,8 @@ export const PATIENT_IMPORT_COLUMNS = [
     aliases: ['dob', 'birth date'],
     required: false,
   },
-  { field: 'sex', header: 'Sex', aliases: ['gender'], required: false },
+  // Shown as Gender (2026-12-16, the clinic's wording). A file with the old Sex heading still reads.
+  { field: 'sex', header: 'Gender', aliases: ['sex'], required: false },
   { field: 'email', header: 'Email', aliases: ['email address', 'e-mail'], required: false },
   {
     field: 'contactPhone',

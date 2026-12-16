@@ -11,7 +11,7 @@ import * as aiHours from './ai-hours.service.js';
 import * as schemas from './devices.schemas.js';
 
 /**
- * The clinic's AI hours, from the dashboard (D-041): one set, followed by every SIM of every
+ * The clinic's AI hours, from the dashboard (D-042): one set, followed by every SIM of every
  * signed-in CallFlow phone. The phone reads them on `/devices/me/ai-hours` and cannot change
  * them.
  *

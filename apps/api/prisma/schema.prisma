@@ -313,7 +313,7 @@ model Device {
   signedInUserId       String?     @map("signed_in_user_id") @db.Uuid
   signedInAt           DateTime?   @map("signed_in_at") @db.Timestamptz(6)
   /// How the phone routes calls, set by the owner on the dashboard and only read by the
-  /// phone (D-042). New phones follow the AI hours.
+  /// phone (D-043). New phones follow the AI hours.
   callRouting          CallRouting @default(AI_HOURS) @map("call_routing")
   /// When the owner last changed `callRouting`. Null until they first do.
   callRoutingUpdatedAt DateTime?   @map("call_routing_updated_at") @db.Timestamptz(6)
@@ -339,7 +339,7 @@ enum SimForwardingStatus {
   @@map("sim_forwarding_status")
 }
 
-/// How a CallFlow phone routes calls (D-042).
+/// How a CallFlow phone routes calls (D-043).
 enum CallRouting {
   /// Every call rings at reception.
   RECEPTION
@@ -429,7 +429,7 @@ model AiHours {
   @@map("ai_hours")
 }
 
-/// The clinic's AI hours (D-041): set on the dashboard, for every phone (`allPhones`, which a
+/// The clinic's AI hours (D-042): set on the dashboard, for every phone (`allPhones`, which a
 /// phone signed in later also follows) or for chosen phones (`clinic_ai_hours_phones`), and
 /// followed by every SIM of each phone they reach. Replaces the per-SIM `ai_hours` rows as what
 /// the phone is sent. Those rows are kept, unused, until a reviewed migration drops them.
@@ -464,7 +464,7 @@ model ClinicAiHours {
   @@map("clinic_ai_hours")
 }
 
-/// A phone chosen for clinic AI hours that are not for every phone (D-041).
+/// A phone chosen for clinic AI hours that are not for every phone (D-042).
 model ClinicAiHoursPhone {
   id              String   @id @db.Uuid
   organisationId  String   @map("organisation_id") @db.Uuid
@@ -481,7 +481,7 @@ model ClinicAiHoursPhone {
   @@map("clinic_ai_hours_phones")
 }
 
-/// A window of the clinic's AI hours that one SIM does not follow (D-041). Removing hours from
+/// A window of the clinic's AI hours that one SIM does not follow (D-042). Removing hours from
 /// a SIM on the dashboard adds a row, and putting them back deletes it. The window itself is
 /// kept, and still reaches every other SIM it reaches.
 model ClinicAiHoursSimExclusion {
