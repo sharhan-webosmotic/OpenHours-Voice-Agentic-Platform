@@ -69,6 +69,9 @@ const VI = {
   forwardingStatus: 'NOT_SET',
 } as const;
 
+/** The second SIM with its forwarding tested, so the clinic's AI hours reach it too. */
+const VI_TESTED = { ...VI, forwardingStatus: 'VERIFIED' } as const;
+
 type SignedIn = {
   readonly deviceId: string;
   readonly deviceToken: string;
@@ -559,8 +562,8 @@ describe('the clinic’s AI hours', () => {
     );
   });
 
-  it('are sent to every SIM of every phone, once per SIM, as set from the dashboard', async () => {
-    const twoSims = await signedInPhone('hoursOwner', { sims: [JIO, VI] });
+  it('are sent to every tested SIM of every phone, once per SIM, as set from the dashboard', async () => {
+    const twoSims = await signedInPhone('hoursOwner', { sims: [JIO, VI_TESTED] });
 
     const created = await createHours(token, {
       name: 'Evening',
@@ -647,7 +650,7 @@ describe('the clinic’s AI hours', () => {
     `/api/v1/ai-hours/${aiHoursId}/removed-sims/${simId}`;
 
   it('can be removed from one SIM and put back, staying listed and on the other SIM', async () => {
-    const phone = await signedInPhone('hoursOwner', { sims: [JIO, VI] });
+    const phone = await signedInPhone('hoursOwner', { sims: [JIO, VI_TESTED] });
     const window = jsonBody<ClinicAiHours>(
       await createHours(token, { name: 'Evening', startMinute: at(20), endMinute: at(9) }).expect(
         201,
@@ -850,7 +853,7 @@ describe('the clinic’s AI hours', () => {
   });
 
   it('are not sent for a SIM no longer in the phone', async () => {
-    const phone = await signedInPhone('hoursOwner', { sims: [JIO, VI] });
+    const phone = await signedInPhone('hoursOwner', { sims: [JIO, VI_TESTED] });
     await createHours(token, { startMinute: at(9), endMinute: at(10) }).expect(201);
     await request(app)
       .put('/api/v1/devices/me')
@@ -859,6 +862,32 @@ describe('the clinic’s AI hours', () => {
       .expect(200);
 
     expect((await phoneHours(phone.deviceToken)).items.map((item) => item.simSlot)).toEqual([2]);
+  });
+
+  it('reach only the SIMs with forwarding tested, following each SIM as it is tested or not', async () => {
+    const phone = await signedInPhone('hoursOwner', { sims: [JIO, VI] });
+    await createHours(token, { startMinute: at(9), endMinute: at(10) }).expect(201);
+    const slots = async () =>
+      (await phoneHours(phone.deviceToken)).items.map((item) => item.simSlot).sort();
+    const report = (sims: readonly Record<string, unknown>[]) =>
+      request(app)
+        .put('/api/v1/devices/me')
+        .set('X-Device-Token', phone.deviceToken)
+        .send({ device: DEVICE, sims })
+        .expect(200);
+
+    // Forwarding is not set on the second SIM, so only the tested one gets the hours.
+    expect(await slots()).toEqual([JIO.slot]);
+
+    await report([JIO, { ...VI, forwardingStatus: 'SET_NOT_TESTED' }]);
+    expect(await slots()).toEqual([JIO.slot]);
+
+    await report([JIO, VI_TESTED]);
+    expect(await slots()).toEqual([VI.slot, JIO.slot]);
+
+    // Turned off again on the phone: the hours stop reaching that SIM.
+    await report([{ ...JIO, forwardingStatus: 'NOT_SET' }, VI_TESTED]);
+    expect(await slots()).toEqual([VI.slot]);
   });
 
   it('lists the clinic’s hours for the dashboard, with the clinic time zone', async () => {

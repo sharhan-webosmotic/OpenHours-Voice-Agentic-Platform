@@ -478,7 +478,8 @@ export const phoneItemId = (clinicAiHoursId: string, simId: string): string => {
 
 /**
  * What the phone is sent: every clinic window that reaches it (those for every phone, and
- * those naming it), once per SIM still in the phone, in the shape the phone has always read.
+ * those naming it), once per SIM still in the phone with its forwarding tested, in the shape
+ * the phone has always read.
  * The phone's contract is unchanged. Only who sets the hours is.
  */
 export const listForDevice = async (
@@ -497,7 +498,11 @@ export const listForDevice = async (
     device.organisationId,
     device.deviceId,
   );
-  const sims = phone.sims.filter((sim) => sim.removedAt === null);
+  // A SIM whose forwarding is not tested sends no calls to the AI, so hours on it would show
+  // on the phone without doing anything. They reach it once the phone reports it tested.
+  const sims = phone.sims.filter(
+    (sim) => sim.removedAt === null && sim.forwardingStatus === 'VERIFIED',
+  );
   const items: AiHoursView[] = sims.flatMap((sim) =>
     windows
       .filter((row) => !row.removedSims.some((removed) => removed.deviceSimId === sim.id))

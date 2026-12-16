@@ -68,7 +68,8 @@ const SimAction = ({
 /**
  * The AI hours one SIM follows (D-042): the windows that reach its phone, in week order. Each
  * can be removed from this SIM alone, which keeps it on the AI hours tab and on the phone's
- * other SIMs, and a removed one stays listed here, marked, so it can be put back.
+ * other SIMs, and a removed one stays listed here, marked, so it can be put back. On a SIM
+ * whose forwarding is not tested they are listed dimmed: the phone is not sent them yet.
  */
 export const SimAiHours = ({
   sim,
@@ -82,6 +83,8 @@ export const SimAiHours = ({
   readonly canEdit: boolean;
 }) => {
   const slot = `SIM ${String(sim.slot)}`;
+  // The phone is sent hours only for SIMs whose forwarding is tested (D-042).
+  const untested = sim.forwardingStatus !== 'VERIFIED';
 
   if (rows.length === 0) {
     return (
@@ -96,6 +99,11 @@ export const SimAiHours = ({
       <h5 className="m-0 font-semibold text-[0.6875rem] text-subtle uppercase tracking-wide">
         AI hours on {slot}
       </h5>
+      {untested && (
+        <p className="m-0 text-muted text-sm">
+          Not used on this SIM until call forwarding is set up and tested on the phone.
+        </p>
+      )}
       <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label={`AI hours on ${slot}`}>
         {rows.map((row) => {
           const removed = row.removedSimIds.includes(sim.id);
@@ -105,7 +113,7 @@ export const SimAiHours = ({
               aiHours={row}
               timeZone={timeZone}
               compact
-              dimmed={removed}
+              dimmed={removed || untested}
               actions={
                 removed || canEdit ? (
                   <>
