@@ -41,12 +41,6 @@ const LABELS: Readonly<Record<ReportKind, string>> = {
   calls: 'Call logs',
 };
 
-const DESCRIPTIONS: Readonly<Record<ReportKind, string>> = {
-  patients: 'Everyone registered in the period, with their contact details and visit history.',
-  appointments: 'Every appointment in the period, marked as a first visit or a follow-up.',
-  calls: 'Every call the AI receptionist made or took in the period.',
-};
-
 const isReportKind = (value: string | null): value is ReportKind =>
   REPORT_TYPES.some((type) => type === value);
 
@@ -155,7 +149,6 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
               </button>
             ))}
           </div>
-          <span className="text-muted text-xs">{DESCRIPTIONS[type]}</span>
         </div>
 
         <div className="flex flex-wrap items-end gap-3 xl:col-span-2 xl:row-start-2">
@@ -230,7 +223,7 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
               ? 'Choose a valid period to update the report before downloading.'
               : report.currentData === undefined
                 ? 'Download PDF is available once the report loads.'
-                : 'The PDF is exactly the report previewed below.'}
+                : null}
           </span>
         </div>
       </Card>
