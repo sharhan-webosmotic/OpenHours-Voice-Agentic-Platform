@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import {
   agenda,
+  ALWAYS_ON_AI_HOURS,
   appointment,
   baseRoutes,
   clinic,
@@ -1113,10 +1114,15 @@ describe('the overview', () => {
     }
   });
 
-  const withAgent = (voiceAgent: { state: string; missing: string[] }) =>
+  const withAgent = (
+    voiceAgent: { state: string; missing: string[] },
+    aiHours: readonly object[] = ALWAYS_ON_AI_HOURS,
+  ) =>
     signedIn({
       ...baseRoutes,
-      [`GET /api/v1/organisations/${ORGANISATION_ID}`]: { body: { ...clinic, voiceAgent } },
+      [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
+        body: { ...clinic, voiceAgent, aiHours },
+      },
     });
 
   it('calls the agent live only when the server says so, and never claims call forwarding', async () => {
@@ -1129,6 +1135,14 @@ describe('the overview', () => {
      * the screen and the least true one.
      */
     expect(screen.queryByText(/Call Forwarding/)).not.toBeInTheDocument();
+  });
+
+  it('calls a set-up agent offline outside the AI hours (2026-12-16)', async () => {
+    renderWith(<OverviewPage />, withAgent({ state: 'LIVE', missing: [] }, []));
+
+    expect(await screen.findByText('Offline')).toBeInTheDocument();
+    expect(screen.queryByText('Live')).not.toBeInTheDocument();
+    expect(screen.getByText(/Your AI receptionist is offline/)).toBeInTheDocument();
   });
 
   it('says what a partly configured agent still needs', async () => {
