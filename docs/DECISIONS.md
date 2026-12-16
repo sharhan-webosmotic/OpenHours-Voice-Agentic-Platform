@@ -1244,3 +1244,45 @@ answer.
 cannot verify it. Staff calling back can. Holding only the confirmation keeps the agent's
 booking and the slot, so the call is not wasted, while nothing is confirmed for a minor without
 a recorded consent.
+
+## D-041 Every change to the data is kept, with its old and new values, in a history only the owner can read
+
+Decided 2026-12-16 with the product owner: if something goes wrong, we must be able to see who
+changed which data, when, from which IP address and which login, and what it was before.
+
+**What:** a trigger on every application table copies each INSERT, UPDATE and DELETE into
+`history.data_changes` (`apps/api/prisma/sql/010_data_change_history.sql`). Each row holds the
+table and row, the operation, the columns that changed, the values before and after (the whole
+row for an insert or a delete), and who made it: the kind of actor (user, phone, AI receptionist
+or system), the user and role, the phone, the request id, the IP address, the user agent, and
+the database login.
+
+- **The database writes it, not the services.** Nothing can skip it: a dashboard edit, a voice
+  agent booking, a job, a script and a direct edit in psql are recorded alike. The API passes who
+  is acting in a transaction-local setting, `app.actor`, in the same statement that sets the
+  tenant scope, so it costs no round trip.
+- **Its own schema, closed to the API.** `app_user` has no privilege on `history` at all, so the
+  application can neither read nor rewrite it. Rows are written only by the trigger function,
+  which runs as the owner. For now it is read as the owner, from psql
+  (`docs/features/change-history.md`). A super admin screen will read it later through a narrow
+  path of its own.
+- **Secrets are never copied.** A column whose name ends in `_hash` is recorded as `<hidden>`,
+  so a password change is visible and the hash is not.
+- **Not a change:** an update that touches only `updated_at` or `last_seen_at`.
+- **Left out:** `audit_logs` (already append-only), `refresh_tokens` (rotated on every refresh,
+  sign-ins are in the audit log), `webhook_events` and `call_transcript_turns` (provider data
+  written once), and the two migration ledgers.
+- **New tables are covered without remembering.** `db:sql` adds any missing trigger on every
+  run, and `tests/data-change-history.test.ts` fails if a table is without one.
+
+**How it relates to rule 5.** Audit rows still never hold patient values. This history is a
+different store with a different reader: it holds the values by design, so it is closed to
+the application and to every clinic role, and it is protected like the patient tables
+themselves.
+
+**Open:** how long the history is kept, and what happens to a patient's history when their
+data must be erased, are not decided. Both are in `docs/BACKLOG.md` (H1).
+
+**Why:** the audit log answers who did what, but not what the data was before. A patient's
+details are edited in place, so without this an overwritten phone number, a changed bill or a
+moved appointment could not be put back or explained.
