@@ -11,7 +11,7 @@ import * as schemas from './change-history.schemas.js';
 import * as service from './change-history.service.js';
 
 /**
- * The Activity log (D-042): the clinic's own change history, for the clinic owner.
+ * The Activity log (D-044): the clinic's own change history, for the clinic owner.
  *
  * PHI-SENSITIVE. A change to a patient carries its values before and after, so every read is
  * audited. Read only: nothing here edits or deletes the history, and nothing can.

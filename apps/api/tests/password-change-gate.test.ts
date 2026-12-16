@@ -238,8 +238,8 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       (await request(app).get('/api/v1/audit-logs').set('Authorization', `Bearer ${token}`)).status,
   ],
   /**
-   * The dashboard's view of the clinic's phones and their AI hours (D-034). A temporary
-   * password may not list, sign out or change a phone. The gate answers before the body is
+   * The dashboard's view of the clinic's phones (D-034) and the clinic's AI hours (D-042). A
+   * temporary password may not list, sign out or change a phone, or read or change the hours. The gate answers before the body is
    * read, so the ids need not exist.
    */
   [
@@ -263,31 +263,60 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       ).status,
   ],
   [
-    'POST /api/v1/devices/:deviceId/ai-hours',
+    'PUT /api/v1/devices/:deviceId/call-routing',
     async (token) =>
       (
         await request(app)
-          .post(`/api/v1/devices/${GATE_ID}/ai-hours`)
+          .put(`/api/v1/devices/${GATE_ID}/call-routing`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ callRouting: 'AI_HOURS' })
+      ).status,
+  ],
+  [
+    'GET /api/v1/ai-hours',
+    async (token) =>
+      (await request(app).get('/api/v1/ai-hours').set('Authorization', `Bearer ${token}`)).status,
+  ],
+  [
+    'POST /api/v1/ai-hours',
+    async (token) =>
+      (await request(app).post('/api/v1/ai-hours').set('Authorization', `Bearer ${token}`).send({}))
+        .status,
+  ],
+  [
+    'PATCH /api/v1/ai-hours/:aiHoursId',
+    async (token) =>
+      (
+        await request(app)
+          .patch(`/api/v1/ai-hours/${GATE_ID}`)
           .set('Authorization', `Bearer ${token}`)
           .send({})
       ).status,
   ],
   [
-    'PATCH /api/v1/devices/:deviceId/ai-hours/:aiHoursId',
+    'DELETE /api/v1/ai-hours/:aiHoursId',
     async (token) =>
       (
         await request(app)
-          .patch(`/api/v1/devices/${GATE_ID}/ai-hours/${GATE_ID}`)
+          .delete(`/api/v1/ai-hours/${GATE_ID}?version=1`)
           .set('Authorization', `Bearer ${token}`)
-          .send({})
       ).status,
   ],
   [
-    'DELETE /api/v1/devices/:deviceId/ai-hours/:aiHoursId',
+    'PUT /api/v1/ai-hours/:aiHoursId/removed-sims/:simId',
     async (token) =>
       (
         await request(app)
-          .delete(`/api/v1/devices/${GATE_ID}/ai-hours/${GATE_ID}?version=1`)
+          .put(`/api/v1/ai-hours/${GATE_ID}/removed-sims/${GATE_ID}`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
+    'DELETE /api/v1/ai-hours/:aiHoursId/removed-sims/:simId',
+    async (token) =>
+      (
+        await request(app)
+          .delete(`/api/v1/ai-hours/${GATE_ID}/removed-sims/${GATE_ID}`)
           .set('Authorization', `Bearer ${token}`)
       ).status,
   ],
@@ -469,7 +498,7 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
       registered: '/api/v1/analytics/overview',
       path: () => '/api/v1/analytics/overview',
     },
-    // D-042: the clinic's Activity log.
+    // D-044: the clinic's Activity log.
     {
       method: 'get',
       registered: '/api/v1/change-history',

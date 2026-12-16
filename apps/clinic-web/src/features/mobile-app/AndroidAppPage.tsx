@@ -5,6 +5,7 @@ import { Card } from '../../components/ui/Card';
 import { useToast } from '../../components/ui/Toast';
 import { errorMessage } from '../../lib/problem';
 import { useCan } from '../../lib/useCan';
+import { ClinicAiHours } from '../ai-hours/ClinicAiHours';
 import { ClinicPhones } from '../phones/ClinicPhones';
 import { useDevicesQuery } from '../phones/api';
 import { MobileAppTabs, isTab, panelId, tabId, type TabId } from './MobileAppTabs';
@@ -26,7 +27,7 @@ const STEPS = [
   },
   {
     title: 'Sign in on the clinic phone',
-    body: 'Sign in with the clinic owner’s email and password. The phone then appears in the Clinic phones tab, where its AI hours can be set.',
+    body: 'Sign in with the clinic owner’s email and password. The phone then appears in the Clinic phones tab and follows the hours set in the AI hours tab.',
   },
   {
     title: 'Make a test call',
@@ -102,10 +103,11 @@ const InstallPanel = ({
  * button. Pressing it asks the API for a five-minute signed link and follows it at once, which
  * also means a page left open for an hour still downloads: the link is minted at the press.
  *
- * TWO TABS FOR THE OWNER: installing the app, and the clinic phones. The phones are the
- * owner's alone (`devices`) while the download is open to anyone who can read the clinic
- * settings, so anyone else sees the install content with no tab bar at all. The owner lands
- * on the phones, the reason they come back; the open tab is kept in `?tab=`.
+ * THREE TABS FOR THE OWNER: installing the app, the clinic phones, and the AI hours every
+ * phone follows (D-042). The phones and the hours are the owner's alone (`devices`) while the
+ * download is open to anyone who can read the clinic settings, so anyone else sees the install
+ * content with no tab bar at all. The owner lands on the phones, the reason they come back.
+ * The open tab is kept in `?tab=`.
  */
 export const AndroidAppPage = ({
   openLink = followLink,
@@ -158,11 +160,13 @@ export const AndroidAppPage = ({
           : {})}
         className="min-w-0"
       >
-        {showing === 'install' ? (
+        {showing === 'install' && (
           <InstallPanel download={download} downloading={minting.isLoading} />
-        ) : (
-          <ClinicPhones onInstall={() => select('install')} />
         )}
+        {showing === 'phones' && (
+          <ClinicPhones onInstall={() => select('install')} onOpenHours={() => select('hours')} />
+        )}
+        {showing === 'hours' && <ClinicAiHours />}
       </div>
     </div>
   );

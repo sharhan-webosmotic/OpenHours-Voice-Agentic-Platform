@@ -366,7 +366,7 @@ export const PERMISSIONS: Matrix = {
     VOICE_AGENT: none,
   },
   /**
-   * The clinic's change history, with every value before and after (D-041, D-042). The owner
+   * The clinic's change history, with every value before and after (D-041, D-044). The owner
    * only: it holds patient values and who changed what from where. Platform roles get it later
    * through a read path of their own (docs/BACKLOG.md, H1), not through this row.
    */

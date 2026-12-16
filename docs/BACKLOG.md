@@ -30,6 +30,7 @@ the work lands, not marked done.
 | [F2M](#f2m-feature-2-minor-findings-left-open)                                           | Feature 2 Minor findings left open                             | Before a second clinic                                            |
 | [I10](#i10-uniform-login-timing-is-claimed-as-a-control-and-asserted-nowhere)            | Uniform login timing claimed and not asserted                  | With the M7 security audit                                        |
 | [CF1](#cf1-the-pre-callflow-forwarding-tables-are-still-in-the-schema)                   | Old pairing and forwarding tables still in the schema          | Before a second clinic                                            |
+| [CF2](#cf2-the-per-sim-ai_hours-table-is-still-in-the-schema)                            | Per-SIM `ai_hours` table still in the schema                   | Before a second clinic                                            |
 
 ---
 
@@ -415,6 +416,21 @@ additive and needs its own review.
 
 ---
 
+## CF2 The per-SIM `ai_hours` table is still in the schema
+
+**Due: before a second clinic.**
+
+D-042 made AI hours the clinic's, in `clinic_ai_hours`. Nothing reads or writes the per-SIM
+`ai_hours` rows any more, but the table, its RLS policy and the `AiHours` model are still there,
+because a migration that drops a table is not additive and needs its own review.
+
+**What must be true before it is done:** a reviewed migration drops `ai_hours`, after the clinic
+has set its hours on the AI hours tab, the `AiHours` model and its relations leave the Prisma
+schema, and `tests/tenant-isolation.test.ts`, `src/db/tenant-models.ts` and the test fixtures lose
+their entries in the same change.
+
+---
+
 ## B1 The nightly backup has never been restored
 
 **Due: before go-live, and monthly after (`docs/operations/backup-and-restore.md`).**
@@ -559,7 +575,7 @@ were left for later:
 - **Erasure.** When a patient's data must be erased, their old values in the history must go
   too, or the erasure is incomplete. The erasure path does not exist yet, for the patient tables
   or for this one.
-- **A screen for the super admin.** The clinic owner has one since D-042 (the Activity log,
+- **A screen for the super admin.** The clinic owner has one since D-044 (the Activity log,
   through `history.clinic_changes`, which answers only under a tenant scope). The admin console
   still has none: it needs its own function that checks platform scope, and every read of it
   must itself be audited.

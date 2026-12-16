@@ -649,7 +649,7 @@ describe('the operations that need special handling', () => {
       'src/health/health.repository.ts',
       // D-026: `pg_advisory_xact_lock`, a lock on a hashed key. It reads and writes no table.
       'src/db/advisory-lock.ts',
-      // D-042: calls `history.clinic_changes`, a SECURITY DEFINER function that answers only for
+      // D-044: calls `history.clinic_changes`, a SECURITY DEFINER function that answers only for
       // the clinic named by `app.org_id`. It takes no organisation argument, so nothing passed
       // in can widen it, and it is the only way app_user reaches the history.
       'src/modules/change-history/change-history.repository.ts',

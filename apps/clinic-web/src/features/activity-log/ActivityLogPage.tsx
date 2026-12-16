@@ -15,7 +15,7 @@ import { useChangeHistoryQuery } from './api';
 import { SECTION_OPTIONS } from './describe';
 
 /**
- * The Activity log (D-042): every record added, changed or removed in the clinic, newest
+ * The Activity log (D-044): every record added, changed or removed in the clinic, newest
  * first, with who did it, their email, the IP address and browser it came from, and each value
  * before and after. One save is one entry: a doctor's hours saved again read as the days that
  * moved. The clinic owner's alone, and read only: nothing here changes the history.

@@ -3,7 +3,7 @@ import { formatDateOfBirth, formatDateTime, formatMoney } from '../../lib/clinic
 import { formatPhone } from '../../lib/phone';
 
 /**
- * The Activity log in plain words (D-042).
+ * The Activity log in plain words (D-044).
  *
  * The API sends the history as the database keeps it: table names, column names and stored
  * values. A clinic owner reads "Updated patient: Phone, +91 98123 00771 to +91 98123 00772",

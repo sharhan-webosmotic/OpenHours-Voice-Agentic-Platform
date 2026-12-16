@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   AI_HOURS_SOURCES,
+  CALL_ROUTINGS,
   SIM_FORWARDING_STATUSES,
   SIM_SLOT_MAX,
   aiHoursChangesSchema,
@@ -86,10 +87,14 @@ export const signInResponseSchema = z.object({
   serverTime: z.string(),
 });
 
+/** How the phone routes calls (D-043). The owner sets it on the dashboard, the phone follows. */
+export const callRoutingSchema = z.enum(CALL_ROUTINGS);
+
 export const deviceStateResponseSchema = z.object({
   deviceId: z.uuid(),
   clinic: clinicSchema,
   serverTime: z.string(),
+  callRouting: callRoutingSchema,
 });
 
 export const simViewSchema = z.object({
@@ -131,30 +136,64 @@ export const aiHoursViewSchema = z.object({
 export const deviceAiHoursResponseSchema = z.object({
   timezone: z.string(),
   serverTime: z.string(),
+  /** How this phone routes calls. `items` matter only when it is `AI_HOURS`. */
+  callRouting: callRoutingSchema,
   items: z.array(aiHoursViewSchema),
 });
 
 const versionSchema = z.number().int().min(1);
 
-/** A new window from the phone. The phone chooses the id, so a resend never makes two. */
-export const deviceCreateAiHoursBodySchema = aiHoursFieldsSchema.extend({
+/** One window of the clinic's AI hours (D-042), as the dashboard reads and edits it. */
+export const clinicAiHoursViewSchema = z.object({
   id: z.uuid(),
-  simSlot: z.number().int().min(1).max(SIM_SLOT_MAX),
+  name: z.string().nullable(),
+  daysMask: z.number().int(),
+  startMinute: z.number().int(),
+  endMinute: z.number().int(),
+  enabled: z.boolean(),
+  /** Every phone, including one signed in later. False means only `phones`. */
+  allPhones: z.boolean(),
+  /** The phones chosen when `allPhones` is false, by label. Empty when it is true. */
+  phones: z.array(z.object({ id: z.uuid(), label: z.string() })),
+  /** SIMs these hours were removed from. They still reach every other SIM they reach. */
+  removedSimIds: z.array(z.uuid()),
+  version: z.number().int(),
+  /** The dashboard user who added it, or null once that user is deleted. */
+  createdBy: z.string().nullable(),
+  updatedBy: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
 });
 
-export const deviceUpdateAiHoursBodySchema = aiHoursChangesSchema.extend({
-  version: versionSchema,
-  simSlot: z.number().int().min(1).max(SIM_SLOT_MAX).optional(),
+export const clinicAiHoursListSchema = z.object({
+  /** IANA zone the minutes are in. */
+  timezone: z.string(),
+  items: z.array(clinicAiHoursViewSchema),
 });
 
-export const dashboardCreateAiHoursBodySchema = aiHoursFieldsSchema.extend({
-  simId: z.uuid(),
+/** The most phones one window can name. A clinic with more chooses "all phones". */
+export const AI_HOURS_PHONES_MAX = 100;
+
+/** The phones chosen for a window that is not for every phone. Each phone once. */
+const phoneIdsSchema = z
+  .array(z.uuid())
+  .max(AI_HOURS_PHONES_MAX)
+  .refine((ids) => new Set(ids).size === ids.length, { message: 'each phone may appear once' });
+
+/**
+ * Who the window is for: every phone, or the phones named. The service checks the pair once
+ * merged with the stored window, so an edit may send either alone.
+ */
+const targetSchema = z.object({
+  allPhones: z.boolean().optional(),
+  phoneIds: phoneIdsSchema.optional(),
 });
 
-export const dashboardUpdateAiHoursBodySchema = aiHoursChangesSchema.extend({
-  version: versionSchema,
-  simId: z.uuid().optional(),
-});
+export const dashboardCreateAiHoursBodySchema = aiHoursFieldsSchema.extend(targetSchema.shape);
+
+export const dashboardUpdateAiHoursBodySchema = aiHoursChangesSchema
+  .extend(targetSchema.shape)
+  .extend({ version: versionSchema });
 
 /** A delete names the version it saw, as an edit does. */
 export const deleteAiHoursQuerySchema = z.object({
@@ -163,12 +202,9 @@ export const deleteAiHoursQuerySchema = z.object({
 
 export const aiHoursParamsSchema = z.object({ aiHoursId: z.uuid() });
 
-export const deviceParamsSchema = z.object({ deviceId: z.uuid() });
+export const aiHoursSimParamsSchema = z.object({ aiHoursId: z.uuid(), simId: z.uuid() });
 
-export const deviceAiHoursParamsSchema = z.object({
-  deviceId: z.uuid(),
-  aiHoursId: z.uuid(),
-});
+export const deviceParamsSchema = z.object({ deviceId: z.uuid() });
 
 export const DEVICE_LIST_MAX_LIMIT = 100;
 
@@ -190,8 +226,10 @@ export const deviceSummarySchema = z.object({
   signedInAt: z.string().nullable(),
   lastSeenAt: z.string().nullable(),
   createdAt: z.string(),
+  callRouting: callRoutingSchema,
+  /** When the owner last changed `callRouting`. Null until they first do. */
+  callRoutingUpdatedAt: z.string().nullable(),
   sims: z.array(simViewSchema),
-  aiHoursCount: z.number().int(),
 });
 
 export const deviceListResponseSchema = z.object({
@@ -201,8 +239,9 @@ export const deviceListResponseSchema = z.object({
 
 export const deviceDetailResponseSchema = deviceSummarySchema.extend({
   timezone: z.string(),
-  aiHours: z.array(aiHoursViewSchema),
 });
+
+export const setCallRoutingBodySchema = z.strictObject({ callRouting: callRoutingSchema });
 
 /** A short-lived presigned URL to the Android app's APK, and how long it lives. */
 export const androidApkUrlResponseSchema = z.object({
@@ -220,14 +259,15 @@ export type DeviceStateResponse = z.infer<typeof deviceStateResponseSchema>;
 export type SimView = z.infer<typeof simViewSchema>;
 export type AiHoursView = z.infer<typeof aiHoursViewSchema>;
 export type DeviceAiHoursResponse = z.infer<typeof deviceAiHoursResponseSchema>;
-export type DeviceCreateAiHoursBody = z.infer<typeof deviceCreateAiHoursBodySchema>;
-export type DeviceUpdateAiHoursBody = z.infer<typeof deviceUpdateAiHoursBodySchema>;
+export type ClinicAiHoursView = z.infer<typeof clinicAiHoursViewSchema>;
+export type ClinicAiHoursList = z.infer<typeof clinicAiHoursListSchema>;
 export type DashboardCreateAiHoursBody = z.infer<typeof dashboardCreateAiHoursBodySchema>;
 export type DashboardUpdateAiHoursBody = z.infer<typeof dashboardUpdateAiHoursBodySchema>;
 export type DeleteAiHoursQuery = z.infer<typeof deleteAiHoursQuerySchema>;
 export type AiHoursParams = z.infer<typeof aiHoursParamsSchema>;
+export type AiHoursSimParams = z.infer<typeof aiHoursSimParamsSchema>;
 export type DeviceParams = z.infer<typeof deviceParamsSchema>;
-export type DeviceAiHoursParams = z.infer<typeof deviceAiHoursParamsSchema>;
+export type SetCallRoutingBody = z.infer<typeof setCallRoutingBodySchema>;
 export type DeviceListQuery = z.infer<typeof deviceListQuerySchema>;
 export type DeviceSummary = z.infer<typeof deviceSummarySchema>;
 export type DeviceListResponse = z.infer<typeof deviceListResponseSchema>;

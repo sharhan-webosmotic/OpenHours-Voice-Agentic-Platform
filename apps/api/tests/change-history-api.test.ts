@@ -10,7 +10,7 @@ import { createOrganisationGraph, type OrganisationGraph } from './support/fixtu
 import { WEEKDAYS } from '@clinicai/shared';
 
 /**
- * The Activity log's API (D-042): the clinic owner reads their own clinic's change history
+ * The Activity log's API (D-044): the clinic owner reads their own clinic's change history
  * through `history.clinic_changes`, records added and edited only, newest first.
  */
 

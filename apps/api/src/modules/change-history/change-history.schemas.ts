@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * The Activity log's contract (D-042): a page of the clinic's change history, newest first.
+ * The Activity log's contract (D-044): a page of the clinic's change history, newest first.
  *
  * PHI-SENSITIVE. A change to a patient carries the values before and after it, so a page of
  * this is a page of patient data. Only the clinic owner may read it, and every read is audited.

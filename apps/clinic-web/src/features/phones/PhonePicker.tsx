@@ -5,7 +5,7 @@ import { Card, Chip } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Table';
 import { SearchInput } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
-import { FORWARDING, phoneModel } from './aiHours';
+import { FORWARDING, phoneModel } from './phoneDetails';
 import { ListPager, usePage } from './ListPager';
 import { phoneTitle } from './SimCard';
 
@@ -96,9 +96,7 @@ const PhoneRow = ({
           {!phone.signedIn && <Badge kind="neutral">Signed out</Badge>}
         </span>
         <span className="truncate text-muted text-xs">
-          {[phoneModel(phone), `${String(phone.aiHoursCount)} AI hours`]
-            .filter((part) => part !== null)
-            .join(' · ')}
+          {phoneModel(phone) ?? 'Model not reported'}
         </span>
         {sims.length > 0 && (
           <span className="flex flex-wrap gap-1">

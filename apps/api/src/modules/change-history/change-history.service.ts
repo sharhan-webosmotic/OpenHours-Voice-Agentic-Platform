@@ -13,7 +13,7 @@ import type {
 } from './change-history.schemas.js';
 
 /**
- * The Activity log (D-042): who changed what in the clinic, when, from where, and what it was
+ * The Activity log (D-044): who changed what in the clinic, when, from where, and what it was
  * before. The clinic owner only, their own clinic only.
  */
 

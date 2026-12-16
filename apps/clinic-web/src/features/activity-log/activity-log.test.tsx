@@ -13,7 +13,7 @@ import { baseRoutes } from '../../test-support/fixtures';
 import { ActivityLogPage } from './ActivityLogPage';
 
 /**
- * The Activity log page (D-042): what the owner reads, and the filters they narrow it with.
+ * The Activity log page (D-044): what the owner reads, and the filters they narrow it with.
  * Names and addresses are synthetic.
  */
 

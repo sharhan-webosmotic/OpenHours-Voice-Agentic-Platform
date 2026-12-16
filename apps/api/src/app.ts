@@ -26,6 +26,7 @@ import type { ReadinessProbe } from './health/health.service.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { devicesRouter } from './modules/devices/devices.routes.js';
 import { deviceAppRouter } from './modules/devices/device-app.routes.js';
+import { aiHoursRouter } from './modules/devices/ai-hours.routes.js';
 import { supportSessionsRouter } from './modules/support-sessions/support-sessions.routes.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { organisationsRouter } from './modules/organisations/organisations.routes.js';
@@ -104,6 +105,8 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   // so `me` is never read as a device id (D-034).
   ['/api/v1/devices', deviceAppRouter],
   ['/api/v1/devices', devicesRouter],
+  // The clinic's AI hours, which every CallFlow phone follows (D-042).
+  ['/api/v1/ai-hours', aiHoursRouter],
   ['/api/v1/support-sessions', supportSessionsRouter],
   ['/api/v1/audit-logs', auditRouter],
   ['/api/v1/organisations', organisationsRouter],

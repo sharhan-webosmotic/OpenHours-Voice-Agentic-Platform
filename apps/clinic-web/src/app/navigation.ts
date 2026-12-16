@@ -124,7 +124,7 @@ export const CLINIC_NAV = [
   {
     path: '/activity-log',
     label: 'Activity log',
-    // D-042: who changed what in the clinic, before and after. The owner's alone.
+    // D-044: who changed what in the clinic, before and after. The owner's alone.
     resource: 'change_history',
     action: 'read',
     icon: 'History',

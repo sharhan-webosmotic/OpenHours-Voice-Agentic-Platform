@@ -1,10 +1,10 @@
 import type { TenantDb } from '../../db/tenant-client.js';
 
 /**
- * The only place the change history is read (D-042).
+ * The only place the change history is read (D-044).
  *
  * RAW SQL, AND THE ONE CALL IT MAKES IS SAFE BY CONSTRUCTION. `history.clinic_changes` is a
- * SECURITY DEFINER function (prisma/sql/011, replaced by 012) that returns rows only for the clinic named by
+ * SECURITY DEFINER function (prisma/sql/013) that returns rows only for the clinic named by
  * `app.org_id`, the transaction-local setting the tenant scope sets. It takes no organisation
  * argument, so nothing passed here can widen it, and app_user has no other way into the
  * history. The names around it are read through the tenant-scoped client as usual.
