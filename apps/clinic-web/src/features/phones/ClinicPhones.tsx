@@ -217,7 +217,8 @@ const PhoneHeader = ({
         value={
           [
             phone.androidVersion === null ? null : `Android ${phone.androidVersion}`,
-            phone.appVersion === null ? null : `ClinicAI ${phone.appVersion}`,
+            // The app's name only: its version number means nothing to the clinic (2026-12-16).
+            phone.appVersion === null ? null : 'ClinicAI',
           ]
             .filter((part) => part !== null)
             .join(' · ') || 'Not reported'
