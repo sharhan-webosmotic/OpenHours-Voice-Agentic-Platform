@@ -1022,7 +1022,9 @@ a step the desk did not want. The first free time is predictable and the desk ca
 
 ## D-034 The CallFlow phone signs in with the owner's credentials and shares AI hours with the dashboard
 
-Decided 2026-12-10 with the clinic. Replaces the pairing-code flow.
+Decided 2026-12-10 with the clinic. Replaces the pairing-code flow. **Its AI hours part is
+replaced by D-041:** the hours are now the clinic's, set only on the dashboard and read by the
+phone. Sign-in, the device token and the SIM reports below still stand.
 
 **What:** the CallFlow Android app (its own repository, so `apps/android` and its rules do not
 apply) signs in with the clinic owner's dashboard email and password. Only `CLINIC_OWNER` may sign
@@ -1035,7 +1037,8 @@ where the phone knows it, forwarding status).
 optional name, on or off), created, edited and deleted from the phone or from the Clinic phones
 tab of the dashboard's Mobile App page (owner only), on the same rows. Each row records
 where it was created and last changed: the phone, or the dashboard and the user. The routing
-mode (always AI, reception, follow the hours) stays in the app and never reaches the API. The contract is `docs/features/callflow-devices.md`.
+mode (always AI, reception, follow the hours) stays in the app and never reaches the API.
+D-042 replaced this: the owner now sets it per phone on the dashboard. The contract is `docs/features/callflow-devices.md`.
 
 **Rules that close the gaps:**
 
@@ -1244,3 +1247,75 @@ answer.
 cannot verify it. Staff calling back can. Holding only the confirmation keeps the agent's
 booking and the slot, so the call is not wasted, while nothing is confirmed for a minor without
 a recorded consent.
+
+## D-041 AI hours are set on the dashboard, for every phone or for chosen phones
+
+Decided 2026-12-16 with the clinic. Replaces the AI hours part of D-034.
+
+**What:** the clinic's AI hours are kept in `clinic_ai_hours`, and the owner adds, edits and
+deletes them on the AI hours tab of the Mobile App page, the third tab beside Install the app and
+Clinic phones. Each window is either **for all phones**, the default, which every phone follows,
+including a phone signed in for the first time later, or **for chosen phones**, named in
+`clinic_ai_hours_phones`. Signed-out phones can be chosen and follow the hours once signed in
+again. Every SIM in a phone follows the windows that reach that phone: phones are chosen, not
+SIMs. The Clinic phones tab lists, under each SIM of a phone, the windows that reach that phone,
+with a button to the AI hours tab.
+
+**A window can be removed from one SIM** on the Clinic phones tab, and put back there. That SIM
+stops following it, and the window stays on the AI hours tab and on every other SIM it reaches,
+at the same version. The removal is a row in `clinic_ai_hours_sim_exclusions`. A removed window
+stays listed under the SIM, marked, with Add back. Removing a phone from a window forgets the
+removals for that phone's SIMs, so choosing it again gives every SIM the window. Removals do not
+change the overlap check, which stays per phone.
+
+**The phone only reads them.** `GET /devices/me/ai-hours` keeps its shape: each window that
+reaches the phone is sent once for each SIM still in it that it was not removed from, with a stable id derived from the window
+and the SIM, and `DASHBOARD` as its source. A phone signed in later gets the all-phones windows
+with nothing to do.
+The phone's add, edit and delete answer 403 "AI hours are set on the clinic dashboard.", after the
+token check, so a signed-out phone still gets the 401 it acts on. The CallFlow app must stop
+offering those actions.
+
+**Rules kept from D-034:** a window has days as a Monday-first bitmask and a clinic-local start and
+end, may run past midnight, and may not start and end at the same time. Enabled windows that reach
+a common phone may not overlap, checked under an advisory lock on the clinic's hours, so two
+phones may have different hours at the same time but no phone gets two at once. Every edit and
+delete carries the row's `version`, and a stale one is refused with 409. A window for chosen
+phones must name at least one phone of the clinic, and one for all phones names none.
+
+**The old rows:** the per-SIM `ai_hours` rows are left in the table, no longer read or written,
+and are not copied into the clinic's hours. The owner sets the clinic's hours once on the new tab.
+Dropping the old table is backlog item CF2.
+
+**Permissions:** unchanged. The routes declare `devices:read` (the owner) and the service also
+checks the `forwarding_schedules` action. Managers reach none of them.
+
+**Why:** the clinic wants one place to say when the AI answers: a default for every phone, which a
+new phone picks up by itself, and hours for particular phones where they differ, rather than
+setting the same hours on each SIM of each phone and keeping them in step. Keeping the
+phone's read contract unchanged means the app needs no change to follow the dashboard.
+
+## D-042 How each phone routes calls is set on the dashboard, per phone
+
+Decided 2026-12-16 with the clinic. Replaces the routing mode part of D-034.
+
+**What:** every CallFlow phone has a call routing, kept on its `devices` row as `call_routing`:
+`RECEPTION` (every call rings at reception), `AI_HOURS` (calls go to the AI in the phone's AI
+hours, D-041, and ring at reception otherwise) or `ALWAYS_AI` (every call goes to the AI
+receptionist). A new phone starts at `AI_HOURS`. The owner sets it per phone in the "How each
+phone answers" card at the top of the AI hours tab, which lists every phone of the clinic,
+signed-out ones marked. A signed-out phone keeps its setting and follows it once signed in again.
+
+**The phone only reads it.** It comes back as `callRouting` on `PUT /devices/me` and on
+`GET /devices/me/ai-hours`, the two calls the app already makes, and no phone endpoint changes
+it. A phone that is refused (signed out, owner deactivated, clinic suspended) still rings for
+every call, whatever its setting.
+
+**Rules:** `PUT /devices/{deviceId}/call-routing` takes `devices:write`, the owner's cell, as
+signing a phone out does. Another clinic's phone answers 404. A change is audited as
+`device.call_routing_changed` with the old and new values, and setting the value a phone already
+has changes nothing and records nothing. There is no version check: the last choice wins, which
+is safe because each choice is the whole setting.
+
+**Why:** the clinic wants to decide from one place how each phone answers, as it does for the AI
+hours, rather than setting it on each phone by hand.

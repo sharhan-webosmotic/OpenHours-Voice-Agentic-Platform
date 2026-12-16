@@ -72,10 +72,11 @@ describe('the Android download', () => {
     expect(openLink).not.toHaveBeenCalled();
   });
 
-  it('gives the owner two tabs, opening on the phones, and offers the install tab when there are none', async () => {
+  it('gives the owner three tabs, opening on the phones, and offers the install tab when there are none', async () => {
     const devices = {
       ...baseRoutes,
       'GET /api/v1/devices': { body: { items: [], nextCursor: null } },
+      'GET /api/v1/ai-hours': { body: { timezone: 'Asia/Kolkata', items: [] } },
     };
     renderWith(<AndroidAppPage openLink={vi.fn()} />, signedIn(devices), ['/mobile-app']);
 
@@ -99,6 +100,11 @@ describe('the Android download', () => {
     await userEvent.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: /Clinic phones/ })).toHaveFocus();
     expect(await screen.findByText('No phone signed in yet')).toBeInTheDocument();
+
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'AI hours' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('No AI hours yet')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'AI hours' })).toBeInTheDocument();
   });
 
   it('shows anyone but the owner only the install content, with no tabs', async () => {
@@ -111,5 +117,6 @@ describe('the Android download', () => {
     expect(await screen.findByRole('button', { name: 'Download Android APK' })).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Clinic phones' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'AI hours' })).not.toBeInTheDocument();
   });
 });

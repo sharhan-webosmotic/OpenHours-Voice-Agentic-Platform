@@ -8,7 +8,6 @@ import {
   requireUser,
 } from '../../common/auth.middleware.js';
 import { loginEmailLimiter, loginIpLimiter } from '../auth/auth.routes.js';
-import * as aiHours from './ai-hours.service.js';
 import * as schemas from './devices.schemas.js';
 import * as service from './devices.service.js';
 
@@ -18,8 +17,8 @@ import * as service from './devices.service.js';
  * The phone's own endpoints, which take a device token, are in `device-app.routes.ts` and are
  * mounted BEFORE this router on the same prefix, so `/me/...` is never read as a device id.
  *
- * None of these is PHI-sensitive: a phone, its SIMs and its AI hours carry no patient data.
- * The writes are still audited, in the services.
+ * None of these is PHI-sensitive: a phone and its SIMs carry no patient data. The writes are
+ * still audited, in the services. The clinic's AI hours are in `ai-hours.routes.ts` (D-041).
  */
 
 const AUTHENTICATED: readonly RequestHandler[] = [
@@ -62,7 +61,7 @@ registerRoute({
 registerRoute({
   method: 'get',
   path: '/api/v1/devices/:deviceId',
-  summary: 'One CallFlow phone with its SIMs and AI hours',
+  summary: 'One CallFlow phone with its SIMs and the clinic time zone',
   params: schemas.deviceParamsSchema,
   response: schemas.deviceDetailResponseSchema,
   permission: 'devices:read',
@@ -79,44 +78,16 @@ registerRoute({
   auditAction: 'device.signed_out',
 });
 
-/**
- * The AI hours routes declare `devices:read`, the cell that lets a user reach a phone at all.
- * The service then also checks the `forwarding_schedules` action, which every holder of
- * `devices:read` (the owner) is granted.
- */
 registerRoute({
-  method: 'post',
-  path: '/api/v1/devices/:deviceId/ai-hours',
-  summary: 'Add AI hours to a SIM of a CallFlow phone',
+  method: 'put',
+  path: '/api/v1/devices/:deviceId/call-routing',
+  summary: 'Set how a CallFlow phone routes calls: reception, AI hours or always AI',
   params: schemas.deviceParamsSchema,
-  body: schemas.dashboardCreateAiHoursBodySchema,
-  response: schemas.aiHoursViewSchema,
-  permission: 'devices:read',
+  body: schemas.setCallRoutingBodySchema,
+  response: schemas.deviceSummarySchema,
+  permission: 'devices:write',
   phiSensitive: false,
-  auditAction: 'ai_hours.created',
-});
-
-registerRoute({
-  method: 'patch',
-  path: '/api/v1/devices/:deviceId/ai-hours/:aiHoursId',
-  summary: 'Change AI hours on a CallFlow phone, at the version last read',
-  params: schemas.deviceAiHoursParamsSchema,
-  body: schemas.dashboardUpdateAiHoursBodySchema,
-  response: schemas.aiHoursViewSchema,
-  permission: 'devices:read',
-  phiSensitive: false,
-  auditAction: 'ai_hours.updated',
-});
-
-registerRoute({
-  method: 'delete',
-  path: '/api/v1/devices/:deviceId/ai-hours/:aiHoursId',
-  summary: 'Delete AI hours on a CallFlow phone, at the version last read',
-  params: schemas.deviceAiHoursParamsSchema,
-  query: schemas.deleteAiHoursQuerySchema,
-  permission: 'devices:read',
-  phiSensitive: false,
-  auditAction: 'ai_hours.deleted',
+  auditAction: 'device.call_routing_changed',
 });
 
 export const devicesRouter = (): Router => {
@@ -179,73 +150,20 @@ export const devicesRouter = (): Router => {
     },
   );
 
-  router.post(
-    '/:deviceId/ai-hours',
+  router.put(
+    '/:deviceId/call-routing',
     ...AUTHENTICATED,
-    validate({
-      params: schemas.deviceParamsSchema,
-      body: schemas.dashboardCreateAiHoursBodySchema,
-    }),
+    validate({ params: schemas.deviceParamsSchema, body: schemas.setCallRoutingBodySchema }),
     async (req: Request, res: Response) => {
       const { params, body } = validatedData<
         schemas.DeviceParams,
         unknown,
-        schemas.DashboardCreateAiHoursBody
-      >(req);
-
-      res
-        .status(201)
-        .json(await aiHours.createFromDashboard(currentPrincipal(), params.deviceId, body));
-    },
-  );
-
-  router.patch(
-    '/:deviceId/ai-hours/:aiHoursId',
-    ...AUTHENTICATED,
-    validate({
-      params: schemas.deviceAiHoursParamsSchema,
-      body: schemas.dashboardUpdateAiHoursBodySchema,
-    }),
-    async (req: Request, res: Response) => {
-      const { params, body } = validatedData<
-        schemas.DeviceAiHoursParams,
-        unknown,
-        schemas.DashboardUpdateAiHoursBody
+        schemas.SetCallRoutingBody
       >(req);
 
       res
         .status(200)
-        .json(
-          await aiHours.updateFromDashboard(
-            currentPrincipal(),
-            params.deviceId,
-            params.aiHoursId,
-            body,
-          ),
-        );
-    },
-  );
-
-  router.delete(
-    '/:deviceId/ai-hours/:aiHoursId',
-    ...AUTHENTICATED,
-    validate({
-      params: schemas.deviceAiHoursParamsSchema,
-      query: schemas.deleteAiHoursQuerySchema,
-    }),
-    async (req: Request, res: Response) => {
-      const { params, query } = validatedData<
-        schemas.DeviceAiHoursParams,
-        schemas.DeleteAiHoursQuery
-      >(req);
-
-      await aiHours.deleteFromDashboard(
-        currentPrincipal(),
-        params.deviceId,
-        params.aiHoursId,
-        query.version,
-      );
-      res.status(204).end();
+        .json(await service.setCallRouting(currentPrincipal(), params.deviceId, body.callRouting));
     },
   );
 

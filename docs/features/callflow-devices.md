@@ -1,4 +1,4 @@
-# CallFlow phones and AI hours (D-034)
+# CallFlow phones, AI hours and call routing (D-034, D-041, D-042)
 
 The contract between this API and the CallFlow Android app, which lives in its own repository,
 and the clinic dashboard's view of the same phones. `apps/api/src/modules/devices/devices.schemas.ts`
@@ -8,14 +8,14 @@ is the source of truth for every shape below, and this file must agree with it.
 
 - The clinic owner signs in on a phone with their dashboard email and password. After that,
   anyone at the clinic can use the app on that phone. No other role can sign in yet.
-- A signed-in phone reports its model and its SIMs, and reads and edits the clinic's **AI
-  hours**: per SIM, the times that SIM's calls go to the AI receptionist.
-- The clinic dashboard (Mobile App page, Clinic phones tab, owner only) lists every phone,
-  with no limit, and edits the same
-  AI hours. Each row records where it was created and last changed: on the phone (by its model)
-  or from the dashboard (by the user's name).
-- The routing mode (always AI, ring at reception, or follow my hours) is chosen in the app and
-  never sent to the API.
+- A signed-in phone reports its model and its SIMs, and reads its **AI hours**: the times calls
+  go to the AI receptionist. Each window is for all phones (the default, which a phone signed in
+  later also follows) or for phones the owner chose, and every SIM of a phone follows the windows
+  that reach it. **The phone cannot change them** (D-041).
+- The clinic dashboard (Mobile App page, owner only) sets the AI hours on its AI hours tab, and
+  lists every phone, with no limit, on its Clinic phones tab.
+- How each phone routes calls (ring at reception, follow the AI hours, or always AI) is set per
+  phone by the owner on the dashboard, and the phone reads it and follows it (D-042).
 - A phone that is signed out, or whose owner is deactivated, has their password reset, or whose
   clinic is suspended, is refused on its next request. The app must then ring for every call.
 
@@ -112,127 +112,151 @@ dashboard routes.
 
 `PUT /devices/me`. Send it when the app opens, when a SIM is inserted or removed, and when
 forwarding is set up or tested. The body is `device` and `sims` exactly as in sign-in. `200`
-returns `{ deviceId, clinic, serverTime }`.
+returns `{ deviceId, clinic, serverTime, callRouting }`.
+
+## Call routing
+
+`callRouting` says how this phone routes calls (D-042). The owner sets it on the dashboard, and
+the phone follows it and offers no way to change it:
+
+| Value       | The phone                                                               |
+| ----------- | ----------------------------------------------------------------------- |
+| `RECEPTION` | Rings at reception for every call                                       |
+| `AI_HOURS`  | Sends calls to the AI in its AI hours, and rings at reception otherwise |
+| `ALWAYS_AI` | Sends every call to the AI receptionist                                 |
+
+A new phone starts at `AI_HOURS`. It comes back on `PUT /devices/me` and on
+`GET /devices/me/ai-hours`, so the app picks up a change the next time it makes either call. A
+phone that gets `401` rings for every call, whatever its routing.
 
 ## Sign out
 
 `POST /devices/me/sign-out`. `204`. The token stops working at once. The phone's AI hours are
 kept for the next sign-in on the same `installId`.
 
-## AI hours from the phone
+## AI hours on the phone
 
-All of these need `X-Device-Token`.
+The phone **reads** AI hours and never writes them (D-041). They are set on the clinic dashboard.
 
 ### Read
 
-`GET /devices/me/ai-hours`. `200`:
+`GET /devices/me/ai-hours`, with `X-Device-Token`. `200`:
 
 ```json
 {
   "timezone": "Asia/Kolkata",
-  "serverTime": "2026-12-10T05:30:00.000Z",
+  "serverTime": "2026-12-16T05:30:00.000Z",
+  "callRouting": "AI_HOURS",
   "items": [
     {
-      "id": "0193f000-0000-7000-8000-000000000021",
+      "id": "6f1c2a9e-3b4d-5e6f-8a7b-9c0d1e2f3a4b",
       "deviceId": "0193f000-0000-7000-8000-000000000001",
       "simId": "0193f000-0000-7000-8000-000000000011",
       "simSlot": 1,
-      "name": "Lunch break",
-      "daysMask": 31,
-      "startMinute": 780,
-      "endMinute": 840,
+      "name": "Evening",
+      "daysMask": 127,
+      "startMinute": 1200,
+      "endMinute": 540,
       "enabled": true,
-      "version": 3,
-      "createdFrom": { "source": "DEVICE", "userName": null },
+      "version": 2,
+      "createdFrom": { "source": "DASHBOARD", "userName": "Asha Rao" },
       "updatedFrom": { "source": "DASHBOARD", "userName": "Asha Rao" },
-      "createdAt": "2026-12-01T05:00:00.000Z",
-      "updatedAt": "2026-12-02T05:00:00.000Z"
+      "createdAt": "2026-12-16T05:00:00.000Z",
+      "updatedAt": "2026-12-16T05:10:00.000Z"
     }
   ]
 }
 ```
 
-This is the full set for this phone, every SIM, removed SIMs included. Replace the local copy
-with it. Read it when the app opens and after every write, since the dashboard may have changed
-something.
+The shape has not changed, apart from the added `callRouting`. The items are the windows that reach this phone: those for all phones
+and those the owner chose this phone for. Each appears **once for every SIM still in this phone**, so a phone with two SIMs gets every window twice, once with `simSlot` 1 and once
+with 2. A SIM the phone no longer reports gets none, and neither does a SIM the owner removed
+that window from on the dashboard. `id` is stable: the same window on the same
+SIM has the same id on every read, and it differs between SIMs. `source` is always `DASHBOARD`.
 
-### Create
+This is the full set for this phone. Replace the local copy with it. Read it when the app opens
+and regularly after that, since the dashboard may change the hours at any time.
 
-`POST /devices/me/ai-hours`
+### Writes are refused
 
-```json
-{
-  "id": "0193f000-0000-7000-8000-000000000099",
-  "simSlot": 1,
-  "name": "Evening",
-  "daysMask": 127,
-  "startMinute": 1200,
-  "endMinute": 540,
-  "enabled": true
-}
+`POST /devices/me/ai-hours`, `PATCH /devices/me/ai-hours/{id}` and
+`DELETE /devices/me/ai-hours/{id}` still exist so an older app gets a clear answer:
+
+```
+403  type .../problems/forbidden   detail "AI hours are set on the clinic dashboard."
 ```
 
-The **app chooses the `id`** (a UUID) so a create can be retried safely: sending the same `id`
-again returns the row that exists, with `200` instead of `201`. `name` is optional (up to 60
-characters). `enabled` defaults to true.
-
-### Edit
-
-`PATCH /devices/me/ai-hours/{id}`. Send `version` (from the row as last read) and only the
-fields that change, `simSlot` included to move the row to another SIM. `200` returns the row,
-with `version` one higher.
-
-### Delete
-
-`DELETE /devices/me/ai-hours/{id}?version=3`. `204`.
-
-### Errors on AI hours writes
-
-| Status | `type` ends with    | When                                                                     |
-| ------ | ------------------- | ------------------------------------------------------------------------ |
-| 400    | `validation-failed` | A field is out of range, or the start equals the end                     |
-| 404    | `not-found`         | The row or the SIM slot is not on this phone                             |
-| 409    | `ai-hours-overlap`  | Enabled windows on one SIM may not overlap, past midnight included       |
-| 409    | `stale-version`     | The row changed since it was read. Read again, then retry on the new row |
-| 409    | `conflict`          | The SIM was removed from the phone, or the `id` belongs to another row   |
-
-Windows that only touch (one ends at 14:00, the next starts at 14:00) do not overlap. A disabled
-window is never checked for overlap, and enabling it is.
+The token is checked first, so a phone that is signed out still gets the `401` it acts on. The app
+should not offer adding, editing or deleting AI hours, and should send the person to the clinic
+dashboard instead.
 
 ## The dashboard
 
 Owner only (`devices` read and write in `packages/shared/permissions.ts`). The dashboard's own
 session, not a device token.
 
-On screen this is the Clinic phones tab of the Mobile App page (`/mobile-app?tab=phones`),
-beside the Install the app tab. Anyone who may read the clinic settings sees the install
-content, and only the owner sees the tabs and the phones. Phones are listed in a column beside
-the chosen phone, signed in first, five to a page, each with a pill per SIM saying whether its
-forwarding works, and a search box once there are more than five. Each SIM is its own card:
-its forwarding state, then its AI hours in week order (by first day, then start time), four to
-a page, each with its days, its times, its on or off state and where it was last set.
+On screen this is the Mobile App page, with three tabs: Install the app, Clinic phones
+(`?tab=phones`) and AI hours (`?tab=hours`). Anyone who may read the clinic settings sees the
+install content, and only the owner sees the tabs, the phones and the hours.
 
-| Method and path                                            | Does                                                           |
-| ---------------------------------------------------------- | -------------------------------------------------------------- |
-| `GET /devices?limit=&cursor=`                              | Every phone, newest first, with its SIMs and an AI hours count |
-| `GET /devices/{deviceId}`                                  | One phone, its SIMs, the clinic's `timezone`, and its AI hours |
-| `POST /devices/{deviceId}/sign-out`                        | Signs the phone out (`204`)                                    |
-| `POST /devices/{deviceId}/ai-hours`                        | Adds hours. Body as the phone's, with `simId` and no `id`      |
-| `PATCH /devices/{deviceId}/ai-hours/{aiHoursId}`           | Edits, with `version`. `simId` moves the row                   |
-| `DELETE /devices/{deviceId}/ai-hours/{aiHoursId}?version=` | Deletes (`204`)                                                |
+- **AI hours** starts with "How each phone answers": every phone of the clinic, signed-out ones
+  marked, each with Ring at reception, Follow AI hours and Always AI, saved as soon as one is
+  chosen. Below it, it lists the clinic's windows in week order (by first day, then start time), six to
+  a page, each with its days, its times, its on or off state, which phones it is for and who last
+  set it, with add, edit and delete. Adding or editing chooses All phones (the default) or
+  Chosen phones, from every phone of the clinic, signed-out ones marked.
+- **Clinic phones** lists the phones in a column beside the chosen phone, signed in first, five
+  to a page, each with a pill per SIM saying whether its forwarding works, and a search box once
+  there are more than five. The chosen phone shows a button to the AI hours tab, a note when its
+  call routing means it does not use its hours, then each SIM still in it as a card with its
+  forwarding state and the AI hours that reach the phone. Each window there can be removed from
+  that SIM alone, and a removed one stays listed, marked, with Add back.
+
+| Method and path                                     | Does                                                                  |
+| --------------------------------------------------- | --------------------------------------------------------------------- |
+| `GET /devices?limit=&cursor=`                       | Every phone, newest first, with its SIMs                              |
+| `GET /devices/{deviceId}`                           | One phone, its SIMs and the clinic's `timezone`                       |
+| `POST /devices/{deviceId}/sign-out`                 | Signs the phone out (`204`)                                           |
+| `PUT /devices/{deviceId}/call-routing`              | Sets `callRouting`, returns the phone                                 |
+| `GET /ai-hours`                                     | The clinic's AI hours and its `timezone`                              |
+| `POST /ai-hours`                                    | Adds hours: `name`, `daysMask`, `startMinute`, `endMinute`, `enabled` |
+| `PATCH /ai-hours/{aiHoursId}`                       | Edits, with `version` and only the fields that change                 |
+| `DELETE /ai-hours/{aiHoursId}?version=`             | Deletes (`204`)                                                       |
+| `PUT /ai-hours/{aiHoursId}/removed-sims/{simId}`    | Stops the window on that SIM only, returns the window                 |
+| `DELETE /ai-hours/{aiHoursId}/removed-sims/{simId}` | Puts the window back on that SIM, returns the window                  |
+
+`allPhones` defaults to true. With `allPhones: false`, `phoneIds` names at least one phone of the
+clinic, at most 100, each once. Each window comes back with `allPhones` and `phones` (`id` and
+`label` of each phone chosen) and `removedSimIds`, the SIMs it was removed from.
+
+Removing a window from a SIM, or putting it back, leaves its `version` as it was and answers
+`404` for a window or SIM that is not the clinic's and `409 conflict` when the window does not
+reach that SIM's phone. Doing either twice changes nothing the second time.
+
+AI hours writes answer `400` for a field out of range, a start equal to the end, no phone chosen,
+or phones named alongside `allPhones: true`, `404` for a window or a phone that is not the
+clinic's, `409 ai-hours-overlap` for enabled windows that reach a common phone and would share
+time (windows that only touch do not, a disabled window is never checked, and enabling it is),
+and `409 stale-version` for an edit or delete made against an older `version`.
+
+Each phone in the list and detail carries `callRouting` and `callRoutingUpdatedAt` (null until
+the owner first changes it). `PUT /devices/{deviceId}/call-routing` answers `400` for a value
+not in the table above.
 
 `signedIn` on a phone is true only while its token works and its owner may still hold it. A phone
 of another clinic answers `404`, never `403`.
 
 ## Audit
 
-Every sign-in, sign-out and AI hours change writes an audit row naming the phone or the user, the
-source (`DEVICE` or `DASHBOARD`) and which fields changed. It never holds a password, a token or
-a phone number.
+Every sign-in and sign-out writes an audit row naming the phone or the user, and every AI hours
+change one naming the user and which fields changed. Removing a window from a SIM or putting it
+back records the SIM and phone ids. A call routing change records the old and
+new value. It never holds a password, a token or a
+phone number.
 
 ## What is not here
 
 - Manager and staff sign-in on the phone (later, when needed).
-- The routing mode, call events and caller numbers. The phone does not send calls to the API.
+- Call events and caller numbers. The phone does not send calls to the API.
 - The pairing-code flow, which this replaced. Its tables are still in the schema, see
   `docs/BACKLOG.md` CF1.

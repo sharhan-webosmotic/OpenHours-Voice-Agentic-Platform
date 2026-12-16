@@ -22,7 +22,9 @@ import type { DevicePrincipal } from './devices.service.js';
  *
  * No `permission` on any of them: a device principal has no role, so it cannot satisfy a
  * matrix cell. The control is the device token and the checks behind it. None carries patient
- * data, and the writes are audited in the services.
+ * data, and the writes are audited in the services. AI hours are read here and set only on
+ * the dashboard (D-041), and so is how the phone routes calls (D-042), which comes back on both
+ * `PUT /me` and `GET /me/ai-hours`.
  */
 
 const DEVICE: readonly RequestHandler[] = [requireDevice, tenantMiddleware];
@@ -58,40 +60,37 @@ registerRoute({
 registerRoute({
   method: 'get',
   path: '/api/v1/devices/me/ai-hours',
-  summary: 'Every window of AI hours on this phone, with the clinic time zone',
+  summary:
+    "This phone's call routing and its AI hours, once for each SIM, with the clinic time zone",
   response: schemas.deviceAiHoursResponseSchema,
   phiSensitive: false,
 });
 
+/**
+ * The phone's old writes, kept as routes so an app that still offers them gets a plain 403
+ * saying where AI hours are set now (D-041), never a 404 it would read as a missing row.
+ */
 registerRoute({
   method: 'post',
   path: '/api/v1/devices/me/ai-hours',
-  summary: 'Add AI hours from the phone. Resending the same id returns the row already made',
-  body: schemas.deviceCreateAiHoursBodySchema,
-  response: schemas.aiHoursViewSchema,
+  summary: 'Refused: AI hours are set on the clinic dashboard',
   phiSensitive: false,
-  auditAction: 'ai_hours.created',
 });
 
 registerRoute({
   method: 'patch',
   path: '/api/v1/devices/me/ai-hours/:aiHoursId',
-  summary: 'Change AI hours from the phone, at the version last read',
+  summary: 'Refused: AI hours are set on the clinic dashboard',
   params: schemas.aiHoursParamsSchema,
-  body: schemas.deviceUpdateAiHoursBodySchema,
-  response: schemas.aiHoursViewSchema,
   phiSensitive: false,
-  auditAction: 'ai_hours.updated',
 });
 
 registerRoute({
   method: 'delete',
   path: '/api/v1/devices/me/ai-hours/:aiHoursId',
-  summary: 'Delete AI hours from the phone, at the version last read',
+  summary: 'Refused: AI hours are set on the clinic dashboard',
   params: schemas.aiHoursParamsSchema,
-  query: schemas.deleteAiHoursQuerySchema,
   phiSensitive: false,
-  auditAction: 'ai_hours.deleted',
 });
 
 export const deviceAppRouter = (): Router => {
@@ -117,56 +116,13 @@ export const deviceAppRouter = (): Router => {
     res.status(200).json(await aiHours.listForDevice(tenantDb(req), currentDevice()));
   });
 
-  router.post(
-    '/me/ai-hours',
-    ...DEVICE,
-    validate({ body: schemas.deviceCreateAiHoursBodySchema }),
-    async (req: Request, res: Response) => {
-      const { body } = validatedData<unknown, unknown, schemas.DeviceCreateAiHoursBody>(req);
-      const result = await aiHours.createFromDevice(tenantDb(req), currentDevice(), body);
-
-      // 201 when this request made the row, 200 when a resend found the one it made before.
-      res.status(result.created ? 201 : 200).json(result.view);
-    },
-  );
-
-  router.patch(
-    '/me/ai-hours/:aiHoursId',
-    ...DEVICE,
-    validate({ params: schemas.aiHoursParamsSchema, body: schemas.deviceUpdateAiHoursBodySchema }),
-    async (req: Request, res: Response) => {
-      const { params, body } = validatedData<
-        schemas.AiHoursParams,
-        unknown,
-        schemas.DeviceUpdateAiHoursBody
-      >(req);
-
-      res
-        .status(200)
-        .json(
-          await aiHours.updateFromDevice(tenantDb(req), currentDevice(), params.aiHoursId, body),
-        );
-    },
-  );
-
-  router.delete(
-    '/me/ai-hours/:aiHoursId',
-    ...DEVICE,
-    validate({ params: schemas.aiHoursParamsSchema, query: schemas.deleteAiHoursQuerySchema }),
-    async (req: Request, res: Response) => {
-      const { params, query } = validatedData<schemas.AiHoursParams, schemas.DeleteAiHoursQuery>(
-        req,
-      );
-
-      await aiHours.deleteFromDevice(
-        tenantDb(req),
-        currentDevice(),
-        params.aiHoursId,
-        query.version,
-      );
-      res.status(204).end();
-    },
-  );
+  // Each still authenticates first, so a refused token gets the 401 the app signs out on.
+  const refuse = (_req: Request, _res: Response): void => {
+    aiHours.refuseDeviceWrite();
+  };
+  router.post('/me/ai-hours', ...DEVICE, refuse);
+  router.patch('/me/ai-hours/:aiHoursId', ...DEVICE, refuse);
+  router.delete('/me/ai-hours/:aiHoursId', ...DEVICE, refuse);
 
   return router;
 };

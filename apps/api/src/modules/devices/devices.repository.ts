@@ -1,4 +1,4 @@
-import type { AiHoursSource, SimForwardingStatus } from '@clinicai/shared';
+import type { CallRouting, SimForwardingStatus } from '@clinicai/shared';
 import type { TenantDb } from '../../db/tenant-client.js';
 
 /**
@@ -173,6 +173,36 @@ export const signOutDevice = async (
   return result.count === 1;
 };
 
+/** How the phone routes calls, for the phone itself. */
+export const findCallRouting = async (
+  db: TenantDb,
+  organisationId: string,
+  deviceId: string,
+): Promise<CallRouting | null> => {
+  const row = await db.device.findFirst({
+    where: { id: deviceId, organisationId },
+    select: { callRouting: true },
+  });
+
+  return row?.callRouting ?? null;
+};
+
+/** Sets how the phone routes calls. False when it was already set that way. */
+export const setCallRouting = async (
+  db: TenantDb,
+  organisationId: string,
+  deviceId: string,
+  callRouting: CallRouting,
+  at: Date,
+): Promise<boolean> => {
+  const result = await db.device.updateMany({
+    where: { id: deviceId, organisationId, callRouting: { not: callRouting } },
+    data: { callRouting, callRoutingUpdatedAt: at },
+  });
+
+  return result.count === 1;
+};
+
 // ─── SIMs ────────────────────────────────────────────────────────────────────
 
 export type SimWrite = {
@@ -267,15 +297,6 @@ const SIM_SELECT = {
   updatedAt: true,
 } as const;
 
-/** One SIM of one phone, by its slot (the phone's address for it) or its id (the dashboard's). */
-export const findSim = async (
-  db: TenantDb,
-  organisationId: string,
-  deviceId: string,
-  by: { readonly slot: number } | { readonly id: string },
-): Promise<SimRow | null> =>
-  db.deviceSim.findFirst({ where: { organisationId, deviceId, ...by }, select: SIM_SELECT });
-
 // ─── Devices, for the dashboard ──────────────────────────────────────────────
 
 export type DeviceRow = {
@@ -289,9 +310,10 @@ export type DeviceRow = {
   readonly signedInAt: Date | null;
   readonly lastSeenAt: Date | null;
   readonly createdAt: Date;
+  readonly callRouting: CallRouting;
+  readonly callRoutingUpdatedAt: Date | null;
   readonly signedInUser: (SigningUser & { readonly fullName: string }) | null;
   readonly sims: readonly SimRow[];
-  readonly _count: { readonly aiHours: number };
 };
 
 const DEVICE_SELECT = {
@@ -305,9 +327,10 @@ const DEVICE_SELECT = {
   signedInAt: true,
   lastSeenAt: true,
   createdAt: true,
+  callRouting: true,
+  callRoutingUpdatedAt: true,
   signedInUser: { select: { ...SIGNING_USER_SELECT, fullName: true } },
   sims: { select: SIM_SELECT, orderBy: { slot: 'asc' } },
-  _count: { select: { aiHours: true } },
 } as const;
 
 /** Newest first, with the id as the tiebreaker so the cursor is total. */
@@ -331,79 +354,88 @@ export const findDevice = async (
 ): Promise<DeviceRow | null> =>
   db.device.findFirst({ where: { id: deviceId, organisationId }, select: DEVICE_SELECT });
 
-// ─── AI hours ────────────────────────────────────────────────────────────────
+// ─── The clinic's AI hours (D-041) ───────────────────────────────────────────
 
-export type AiHoursRow = {
+export type ClinicAiHoursRow = {
   readonly id: string;
-  readonly deviceId: string;
-  readonly deviceSimId: string;
   readonly name: string | null;
   readonly daysMask: number;
   readonly startMinute: number;
   readonly endMinute: number;
   readonly enabled: boolean;
+  readonly allPhones: boolean;
   readonly version: number;
-  readonly source: AiHoursSource;
-  readonly updatedSource: AiHoursSource;
   readonly createdAt: Date;
   readonly updatedAt: Date;
-  readonly deviceSim: { readonly slot: number };
   readonly createdByUser: { readonly fullName: string } | null;
   readonly updatedByUser: { readonly fullName: string } | null;
+  readonly phones: readonly { readonly device: { readonly id: string; readonly label: string } }[];
+  readonly removedSims: readonly { readonly deviceSimId: string }[];
 };
 
-const AI_HOURS_SELECT = {
+const CLINIC_AI_HOURS_SELECT = {
   id: true,
-  deviceId: true,
-  deviceSimId: true,
   name: true,
   daysMask: true,
   startMinute: true,
   endMinute: true,
   enabled: true,
+  allPhones: true,
   version: true,
-  source: true,
-  updatedSource: true,
+  phones: {
+    select: { device: { select: { id: true, label: true } } },
+    orderBy: { createdAt: 'asc' },
+  },
+  removedSims: { select: { deviceSimId: true } },
   createdAt: true,
   updatedAt: true,
-  deviceSim: { select: { slot: true } },
   createdByUser: { select: { fullName: true } },
   updatedByUser: { select: { fullName: true } },
 } as const;
 
 /**
- * Every window on one phone. Bounded: windows that may not overlap on a SIM of at most four
- * slots are few, and the cap only guards against a runaway client.
+ * Every window the clinic has. Bounded: enabled windows may not overlap, so a real week holds
+ * a handful, and the cap only guards against a runaway client.
  */
-const AI_HOURS_PER_DEVICE_LIMIT = 500;
+export const CLINIC_AI_HOURS_LIMIT = 200;
 
-export const listAiHours = async (
+export const listClinicAiHours = async (
   db: TenantDb,
   organisationId: string,
-  deviceId: string,
-): Promise<readonly AiHoursRow[]> =>
-  db.aiHours.findMany({
-    where: { organisationId, deviceId },
-    select: AI_HOURS_SELECT,
+): Promise<readonly ClinicAiHoursRow[]> =>
+  db.clinicAiHours.findMany({
+    where: { organisationId },
+    select: CLINIC_AI_HOURS_SELECT,
     orderBy: [{ startMinute: 'asc' }, { id: 'asc' }],
-    take: AI_HOURS_PER_DEVICE_LIMIT,
+    take: CLINIC_AI_HOURS_LIMIT,
   });
 
-export const findAiHours = async (
+/** The windows one phone follows: every all-phones window, and those naming it. */
+export const listClinicAiHoursForPhone = async (
   db: TenantDb,
   organisationId: string,
   deviceId: string,
-  id: string,
-): Promise<AiHoursRow | null> =>
-  db.aiHours.findFirst({ where: { id, organisationId, deviceId }, select: AI_HOURS_SELECT });
+): Promise<readonly ClinicAiHoursRow[]> =>
+  db.clinicAiHours.findMany({
+    where: { organisationId, OR: [{ allPhones: true }, { phones: { some: { deviceId } } }] },
+    select: CLINIC_AI_HOURS_SELECT,
+    orderBy: [{ startMinute: 'asc' }, { id: 'asc' }],
+    take: CLINIC_AI_HOURS_LIMIT,
+  });
 
-/** Whether an id is taken anywhere this scope can see, for a phone's resent create. */
-export const aiHoursIdExists = async (
+/** How many of these phone ids are phones of this clinic. */
+export const countDevices = async (
+  db: TenantDb,
+  organisationId: string,
+  ids: readonly string[],
+): Promise<number> => db.device.count({ where: { organisationId, id: { in: [...ids] } } });
+
+export const findClinicAiHours = async (
   db: TenantDb,
   organisationId: string,
   id: string,
-): Promise<boolean> =>
-  (await db.aiHours.findFirst({ where: { id, organisationId }, select: { id: true } })) !== null;
+): Promise<ClinicAiHoursRow | null> =>
+  db.clinicAiHours.findFirst({ where: { id, organisationId }, select: CLINIC_AI_HOURS_SELECT });
 
 export type AiHoursWindowRow = {
   readonly id: string;
@@ -411,51 +443,117 @@ export type AiHoursWindowRow = {
   readonly daysMask: number;
   readonly startMinute: number;
   readonly endMinute: number;
+  readonly allPhones: boolean;
+  readonly phones: readonly { readonly deviceId: string }[];
 };
 
-/** The enabled windows on one SIM, which a new or changed window must not overlap. */
-export const listEnabledOnSim = async (
+/** The clinic's enabled windows, which a new or changed window must not overlap. */
+export const listEnabledClinicAiHours = async (
   db: TenantDb,
   organisationId: string,
-  deviceSimId: string,
 ): Promise<readonly AiHoursWindowRow[]> =>
-  db.aiHours.findMany({
-    where: { organisationId, deviceSimId, enabled: true },
-    select: { id: true, name: true, daysMask: true, startMinute: true, endMinute: true },
-    take: AI_HOURS_PER_DEVICE_LIMIT,
+  db.clinicAiHours.findMany({
+    where: { organisationId, enabled: true },
+    select: {
+      id: true,
+      name: true,
+      daysMask: true,
+      startMinute: true,
+      endMinute: true,
+      allPhones: true,
+      phones: { select: { deviceId: true } },
+    },
+    take: CLINIC_AI_HOURS_LIMIT,
   });
 
-export type AiHoursValues = {
-  readonly deviceSimId: string;
+export type ClinicAiHoursValues = {
   readonly name: string | null;
   readonly daysMask: number;
   readonly startMinute: number;
   readonly endMinute: number;
   readonly enabled: boolean;
+  readonly allPhones: boolean;
 };
 
-export type AiHoursOrigin = {
-  readonly source: AiHoursSource;
-  /** The dashboard user. Null for the phone. */
-  readonly userId: string | null;
-};
-
-export const createAiHours = async (
+export const createClinicAiHours = async (
   db: TenantDb,
   organisationId: string,
-  input: AiHoursValues & { readonly id: string; readonly deviceId: string },
-  origin: AiHoursOrigin,
+  input: ClinicAiHoursValues & { readonly id: string },
+  userId: string,
 ): Promise<void> => {
-  await db.aiHours.create({
-    data: {
-      ...input,
-      organisationId,
-      source: origin.source,
-      createdByUserId: origin.userId,
-      updatedSource: origin.source,
-      updatedByUserId: origin.userId,
-    },
+  await db.clinicAiHours.create({
+    data: { ...input, organisationId, createdByUserId: userId, updatedByUserId: userId },
     select: { id: true },
+  });
+};
+
+/** Replaces the phones a window names. Runs inside the caller's transaction. */
+export const replaceClinicAiHoursPhones = async (
+  db: TenantDb,
+  organisationId: string,
+  clinicAiHoursId: string,
+  deviceIds: readonly { readonly id: string; readonly deviceId: string }[],
+): Promise<void> => {
+  await db.clinicAiHoursPhone.deleteMany({ where: { organisationId, clinicAiHoursId } });
+
+  if (deviceIds.length > 0) {
+    await db.clinicAiHoursPhone.createMany({
+      data: deviceIds.map((row) => ({ ...row, organisationId, clinicAiHoursId })),
+    });
+  }
+};
+
+/** A SIM of this clinic, with the phone it is in, or null for any other SIM. */
+export const findClinicSim = async (
+  db: TenantDb,
+  organisationId: string,
+  simId: string,
+): Promise<{ readonly id: string; readonly deviceId: string } | null> =>
+  db.deviceSim.findFirst({
+    where: { id: simId, organisationId },
+    select: { id: true, deviceId: true },
+  });
+
+/** Stops a window reaching one SIM. False when it was already removed from it. */
+export const addSimExclusion = async (
+  db: TenantDb,
+  organisationId: string,
+  row: { readonly id: string; readonly clinicAiHoursId: string; readonly deviceSimId: string },
+): Promise<boolean> => {
+  const result = await db.clinicAiHoursSimExclusion.createMany({
+    data: [{ ...row, organisationId }],
+    skipDuplicates: true,
+  });
+
+  return result.count === 1;
+};
+
+/** Lets a window reach a SIM again. False when it had not been removed from it. */
+export const deleteSimExclusion = async (
+  db: TenantDb,
+  organisationId: string,
+  clinicAiHoursId: string,
+  deviceSimId: string,
+): Promise<boolean> => {
+  const result = await db.clinicAiHoursSimExclusion.deleteMany({
+    where: { organisationId, clinicAiHoursId, deviceSimId },
+  });
+
+  return result.count > 0;
+};
+
+/**
+ * Forgets the removals for SIMs of phones a window no longer reaches, so choosing such a phone
+ * again later gives every SIM in it the hours, as a phone newly chosen would get.
+ */
+export const pruneSimExclusions = async (
+  db: TenantDb,
+  organisationId: string,
+  clinicAiHoursId: string,
+  deviceIds: readonly string[],
+): Promise<void> => {
+  await db.clinicAiHoursSimExclusion.deleteMany({
+    where: { organisationId, clinicAiHoursId, deviceSim: { deviceId: { notIn: [...deviceIds] } } },
   });
 };
 
@@ -463,44 +561,29 @@ export const createAiHours = async (
  * Writes an edit only if the row is still at the version the editor saw, and moves it on by
  * one. Returns whether it was written: false means the row is gone or someone saved first.
  */
-export const updateAiHoursAtVersion = async (
+export const updateClinicAiHoursAtVersion = async (
   db: TenantDb,
   organisationId: string,
-  target: { readonly deviceId: string; readonly id: string; readonly version: number },
-  values: AiHoursValues,
-  origin: AiHoursOrigin,
+  target: { readonly id: string; readonly version: number },
+  values: ClinicAiHoursValues,
+  userId: string,
 ): Promise<boolean> => {
-  const result = await db.aiHours.updateMany({
-    where: {
-      id: target.id,
-      organisationId,
-      deviceId: target.deviceId,
-      version: target.version,
-    },
-    data: {
-      ...values,
-      version: { increment: 1 },
-      updatedSource: origin.source,
-      updatedByUserId: origin.userId,
-    },
+  const result = await db.clinicAiHours.updateMany({
+    where: { id: target.id, organisationId, version: target.version },
+    data: { ...values, version: { increment: 1 }, updatedByUserId: userId },
   });
 
   return result.count === 1;
 };
 
 /** Deletes a window only at the version the caller saw. Returns whether it was deleted. */
-export const deleteAiHoursAtVersion = async (
+export const deleteClinicAiHoursAtVersion = async (
   db: TenantDb,
   organisationId: string,
-  target: { readonly deviceId: string; readonly id: string; readonly version: number },
+  target: { readonly id: string; readonly version: number },
 ): Promise<boolean> => {
-  const result = await db.aiHours.deleteMany({
-    where: {
-      id: target.id,
-      organisationId,
-      deviceId: target.deviceId,
-      version: target.version,
-    },
+  const result = await db.clinicAiHours.deleteMany({
+    where: { id: target.id, organisationId, version: target.version },
   });
 
   return result.count === 1;

@@ -30,6 +30,7 @@ the work lands, not marked done.
 | [F2M](#f2m-feature-2-minor-findings-left-open)                                           | Feature 2 Minor findings left open                             | Before a second clinic                                            |
 | [I10](#i10-uniform-login-timing-is-claimed-as-a-control-and-asserted-nowhere)            | Uniform login timing claimed and not asserted                  | With the M7 security audit                                        |
 | [CF1](#cf1-the-pre-callflow-forwarding-tables-are-still-in-the-schema)                   | Old pairing and forwarding tables still in the schema          | Before a second clinic                                            |
+| [CF2](#cf2-the-per-sim-ai_hours-table-is-still-in-the-schema)                            | Per-SIM `ai_hours` table still in the schema                   | Before a second clinic                                            |
 
 ---
 
@@ -412,6 +413,21 @@ additive and needs its own review.
 
 **What must be true before it is done:** a reviewed migration drops the three tables, after checking production holds no rows that matter, and
 `tests/tenant-isolation.test.ts` loses their entries in the same change.
+
+---
+
+## CF2 The per-SIM `ai_hours` table is still in the schema
+
+**Due: before a second clinic.**
+
+D-041 made AI hours the clinic's, in `clinic_ai_hours`. Nothing reads or writes the per-SIM
+`ai_hours` rows any more, but the table, its RLS policy and the `AiHours` model are still there,
+because a migration that drops a table is not additive and needs its own review.
+
+**What must be true before it is done:** a reviewed migration drops `ai_hours`, after the clinic
+has set its hours on the AI hours tab, the `AiHours` model and its relations leave the Prisma
+schema, and `tests/tenant-isolation.test.ts`, `src/db/tenant-models.ts` and the test fixtures lose
+their entries in the same change.
 
 ---
 

@@ -54,6 +54,7 @@ export {
   AI_HOURS_DAY_BITS,
   AI_HOURS_NAME_MAX,
   AI_HOURS_SOURCES,
+  CALL_ROUTINGS,
   SIM_FORWARDING_STATUSES,
   SIM_SLOT_MAX,
   aiHoursChangesSchema,
@@ -64,6 +65,7 @@ export {
   type AiHoursFields,
   type AiHoursSource,
   type AiHoursWindow,
+  type CallRouting,
   type SimForwardingStatus,
 } from './ai-hours.js';
 

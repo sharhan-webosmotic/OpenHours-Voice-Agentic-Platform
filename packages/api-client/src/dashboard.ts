@@ -1,7 +1,7 @@
 import type {
-  AiHoursSource,
   AppointmentSource,
   AppointmentStatus,
+  CallRouting,
   PatientSex,
   PaymentMode,
   SimForwardingStatus,
@@ -63,13 +63,18 @@ export const DASHBOARD_PATHS = {
   overview: '/api/v1/analytics/overview',
   /** A five-minute link to the Android app in the private bucket (2026-12-08). */
   androidApkUrl: '/api/v1/devices/android-apk-url',
-  /** The clinic's phones running CallFlow, and the AI hours on each SIM (D-034). */
+  /** The clinic's phones running CallFlow (D-034). */
   devices: '/api/v1/devices',
   device: (deviceId: string) => `/api/v1/devices/${deviceId}`,
   deviceSignOut: (deviceId: string) => `/api/v1/devices/${deviceId}/sign-out`,
-  deviceAiHours: (deviceId: string) => `/api/v1/devices/${deviceId}/ai-hours`,
-  deviceAiHoursItem: (deviceId: string, aiHoursId: string) =>
-    `/api/v1/devices/${deviceId}/ai-hours/${aiHoursId}`,
+  /** How the phone routes calls, set here and followed by the phone (D-042). */
+  deviceCallRouting: (deviceId: string) => `/api/v1/devices/${deviceId}/call-routing`,
+  /** The clinic's AI hours, each for every phone or for chosen phones (D-041). */
+  aiHours: '/api/v1/ai-hours',
+  aiHoursItem: (aiHoursId: string) => `/api/v1/ai-hours/${aiHoursId}`,
+  /** PUT removes the hours from one SIM, DELETE puts them back. The hours stay listed. */
+  aiHoursRemovedSim: (aiHoursId: string, simId: string) =>
+    `/api/v1/ai-hours/${aiHoursId}/removed-sims/${simId}`,
 } as const;
 
 // ─── Patients ───────────────────────────────────────────────────────────────────
@@ -620,22 +625,14 @@ export type DeviceSim = {
   readonly phoneNumber: string | null;
   readonly forwardingStatus: SimForwardingStatus;
   readonly verifiedAt: string | null;
-  /** The SIM has left the phone. Its AI hours are kept for when it comes back. */
+  /** The SIM has left the phone, so it follows no AI hours until it is put back. */
   readonly removed: boolean;
   readonly updatedAt: string;
 };
 
-export type AiHoursOrigin = {
-  readonly source: AiHoursSource;
-  /** Who saved it from the dashboard. Null when the phone saved it. */
-  readonly userName: string | null;
-};
-
+/** One window of the clinic's AI hours (D-041). Every SIM of each phone it reaches follows it. */
 export type AiHoursView = {
   readonly id: string;
-  readonly deviceId: string;
-  readonly simId: string;
-  readonly simSlot: number;
   readonly name: string | null;
   /** Monday is bit 0, Sunday bit 6. */
   readonly daysMask: number;
@@ -643,12 +640,25 @@ export type AiHoursView = {
   readonly startMinute: number;
   readonly endMinute: number;
   readonly enabled: boolean;
+  /** For every phone, including one signed in later. False means only `phones`. */
+  readonly allPhones: boolean;
+  /** The phones chosen when `allPhones` is false. Empty when it is true. */
+  readonly phones: readonly { readonly id: string; readonly label: string }[];
+  /** SIMs these hours were removed from. They still reach every other SIM they reach. */
+  readonly removedSimIds: readonly string[];
   /** Sent back on every edit and delete, so a change made elsewhere is not overwritten. */
   readonly version: number;
-  readonly createdFrom: AiHoursOrigin;
-  readonly updatedFrom: AiHoursOrigin;
+  /** Who added it and who changed it last. Null once that user is deleted. */
+  readonly createdBy: string | null;
+  readonly updatedBy: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
+};
+
+export type AiHoursList = {
+  /** The clinic's IANA time zone, which the minutes are in. */
+  readonly timezone: string;
+  readonly items: readonly AiHoursView[];
 };
 
 export type DeviceSummary = {
@@ -663,8 +673,11 @@ export type DeviceSummary = {
   readonly signedInAt: string | null;
   readonly lastSeenAt: string | null;
   readonly createdAt: string;
+  /** Ring at reception, follow the AI hours, or always the AI receptionist (D-042). */
+  readonly callRouting: CallRouting;
+  /** When the owner last changed `callRouting`. Null until they first do. */
+  readonly callRoutingUpdatedAt: string | null;
   readonly sims: readonly DeviceSim[];
-  readonly aiHoursCount: number;
 };
 
 export type DeviceListPage = {
@@ -672,10 +685,7 @@ export type DeviceListPage = {
   readonly nextCursor: string | null;
 };
 
-export type DeviceDetail = DeviceSummary & {
-  readonly timezone: string;
-  readonly aiHours: readonly AiHoursView[];
-};
+export type DeviceDetail = DeviceSummary & { readonly timezone: string };
 
 export type AiHoursFields = {
   readonly name: string | null;
@@ -685,12 +695,17 @@ export type AiHoursFields = {
   readonly enabled: boolean;
 };
 
-export type CreateAiHoursInput = AiHoursFields & { readonly simId: string };
-
-export type UpdateAiHoursInput = Partial<AiHoursFields> & {
-  readonly version: number;
-  readonly simId?: string;
+/** Who the window is for: every phone, or the phones named. */
+export type AiHoursTarget = {
+  readonly allPhones: boolean;
+  /** Empty when `allPhones` is true. */
+  readonly phoneIds: readonly string[];
 };
+
+export type CreateAiHoursInput = AiHoursFields & AiHoursTarget;
+
+export type UpdateAiHoursInput = Partial<AiHoursFields> &
+  Partial<AiHoursTarget> & { readonly version: number };
 
 export type CallListQuery = {
   /** Clinic-local days, resolved into instants by the API, which knows the time zone. */

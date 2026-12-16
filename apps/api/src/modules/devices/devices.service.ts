@@ -1,3 +1,4 @@
+import type { CallRouting } from '@clinicai/shared';
 import { config } from '../../config.js';
 import { logger } from '../../common/logger.js';
 import {
@@ -17,7 +18,6 @@ import { createObjectStorage, type StorageClient } from '../../storage/object-st
 import { record } from '../audit/audit.service.js';
 import * as authRepository from '../auth/auth.repository.js';
 import { loginFailed, verifyCredentials } from '../auth/auth.service.js';
-import { listAiHoursViews } from './ai-hours.service.js';
 import * as repository from './devices.repository.js';
 import type {
   AndroidApkUrl,
@@ -277,10 +277,18 @@ export const reportState = async (
     uuidV7,
   );
 
+  const callRouting = await repository.findCallRouting(db, device.organisationId, device.deviceId);
+
+  if (callRouting === null) {
+    // The device principal was resolved from this row a moment ago.
+    throw new Error(`device ${device.deviceId} of a device principal not found`);
+  }
+
   return {
     deviceId: device.deviceId,
     clinic: await clinicOf(db, device.organisationId),
     serverTime: now.toISOString(),
+    callRouting,
   };
 };
 
@@ -325,8 +333,9 @@ const toSummary = (row: repository.DeviceRow, organisationId: string): DeviceSum
   signedInAt: row.signedInAt?.toISOString() ?? null,
   lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
   createdAt: row.createdAt.toISOString(),
+  callRouting: row.callRouting,
+  callRoutingUpdatedAt: row.callRoutingUpdatedAt?.toISOString() ?? null,
   sims: row.sims.map(toSimView),
-  aiHoursCount: row._count.aiHours,
 });
 
 /** A device of this clinic, or the 404 a device of another clinic also gets (rule 7). */
@@ -370,18 +379,13 @@ export const getDevice = async (
   deviceId: string,
 ): Promise<DeviceDetailResponse> => {
   requirePermission('devices', 'read', principal);
-  requirePermission('forwarding_schedules', 'read', principal);
   const organisationId = organisationInScope(principal, undefined);
 
   return withOrganisationScope(principal, organisationId, 'devices.read', async (db) => {
     const device = await requireDevice(db, organisationId, deviceId);
     const clinic = await clinicOf(db, organisationId);
 
-    return {
-      ...toSummary(device, organisationId),
-      timezone: clinic.timezone,
-      aiHours: await listAiHoursViews(db, organisationId, deviceId),
-    };
+    return { ...toSummary(device, organisationId), timezone: clinic.timezone };
   });
 };
 
@@ -405,6 +409,45 @@ export const signOutFromDashboard = async (
         metadata: { from: 'DASHBOARD' },
       });
     }
+  });
+};
+
+/**
+ * Sets how a phone routes calls (D-042): ring at reception, follow the AI hours, or always the
+ * AI. The phone reads it with its AI hours and follows it, and cannot change it. A signed-out
+ * phone may be set too, and follows the setting once signed in again.
+ *
+ * `devices:write`, the owner's cell for the phones, as for signing one out. Audited with the
+ * old and new values only when it changes, and a repeat changes nothing.
+ */
+export const setCallRouting = async (
+  principal: Principal,
+  deviceId: string,
+  callRouting: CallRouting,
+): Promise<DeviceSummary> => {
+  requirePermission('devices', 'write', principal);
+  const organisationId = organisationInScope(principal, undefined);
+
+  return withOrganisationScope(principal, organisationId, 'devices.call_routing', async (db) => {
+    const before = await requireDevice(db, organisationId, deviceId);
+    const changed = await repository.setCallRouting(
+      db,
+      organisationId,
+      deviceId,
+      callRouting,
+      new Date(),
+    );
+
+    if (changed) {
+      await record(db, {
+        action: 'device.call_routing_changed',
+        entityType: 'device',
+        entityId: deviceId,
+        metadata: { from: before.callRouting, to: callRouting },
+      });
+    }
+
+    return toSummary(await requireDevice(db, organisationId, deviceId), organisationId);
   });
 };
 

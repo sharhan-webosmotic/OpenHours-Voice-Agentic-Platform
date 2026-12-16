@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/common/passwords.js';
@@ -9,13 +9,14 @@ import { createOrganisationGraph, type OrganisationGraph } from './support/fixtu
 
 /**
  * CallFlow phones (D-034): signing in with the owner's password, the device token and what
- * ends it, the phone's SIMs, AI hours from the phone and from the dashboard, and the
- * dashboard's view of every phone.
+ * ends it, the phone's SIMs, the dashboard's view of every phone, and the clinic's AI hours
+ * (D-041), set on the dashboard and read by every phone.
  *
  * THE TESTS THAT MATTER MOST ARE THE REFUSALS. A phone that keeps routing calls after its
- * owner is gone, a phone that can reach another phone's hours, two overlapping windows that
- * both get saved, and an edit that silently overwrites one it never saw are the failures this
- * feature must not have, and each has a test here.
+ * owner is gone, a phone that can still change the hours, a clinic that can reach another
+ * clinic's hours, two overlapping windows that both get saved, and an edit that silently
+ * overwrites one it never saw are the failures this feature must not have, and each has a test
+ * here.
  */
 
 const PASSWORD = 'correct-horse-battery-staple';
@@ -25,6 +26,8 @@ const PROBLEM = 'https://clinicai.health/problems';
 
 let clinic: OrganisationGraph;
 let other: OrganisationGraph;
+/** Its own clinic, so the AI hours tests can clear the clinic's hours without touching others. */
+let hoursClinic: OrganisationGraph;
 
 type Person = { readonly id: string; readonly email: string };
 const people = new Map<string, Person>();
@@ -73,6 +76,7 @@ type SignedIn = {
   readonly serverTime: string;
 };
 
+/** One clinic window as the phone reads it, once per SIM. */
 type AiHours = {
   readonly id: string;
   readonly deviceId: string;
@@ -105,12 +109,23 @@ type DeviceSummary = {
   readonly signedIn: boolean;
   readonly signedInBy: string | null;
   readonly sims: readonly Sim[];
-  readonly aiHoursCount: number;
 };
 
-type DeviceDetail = DeviceSummary & {
-  readonly timezone: string;
-  readonly aiHours: readonly AiHours[];
+type DeviceDetail = DeviceSummary & { readonly timezone: string };
+
+/** One clinic window as the dashboard reads it. */
+type ClinicAiHours = {
+  readonly id: string;
+  readonly name: string | null;
+  readonly daysMask: number;
+  readonly startMinute: number;
+  readonly endMinute: number;
+  readonly enabled: boolean;
+  readonly allPhones: boolean;
+  readonly phones: readonly { readonly id: string; readonly label: string }[];
+  readonly version: number;
+  readonly createdBy: string | null;
+  readonly updatedBy: string | null;
 };
 
 const signIn = (
@@ -149,9 +164,17 @@ const userToken = async (key: string): Promise<string> => {
 
 const createHours = (token: string, body: Record<string, unknown>): request.Test =>
   request(app)
-    .post('/api/v1/devices/me/ai-hours')
-    .set('X-Device-Token', token)
-    .send({ id: uuidV7(), simSlot: 2, daysMask: 63, ...body });
+    .post('/api/v1/ai-hours')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ daysMask: 63, ...body });
+
+const phoneHours = async (deviceToken: string): Promise<{ timezone: string; items: AiHours[] }> =>
+  jsonBody<{ timezone: string; items: AiHours[] }>(
+    await request(app)
+      .get('/api/v1/devices/me/ai-hours')
+      .set('X-Device-Token', deviceToken)
+      .expect(200),
+  );
 
 const at = (hours: number, minutes = 0): number => hours * 60 + minutes;
 
@@ -186,6 +209,7 @@ beforeAll(async () => {
   await asPlatform(ownerClient(), async (tx) => {
     clinic = await createOrganisationGraph(tx, 'Devices');
     other = await createOrganisationGraph(tx, 'DevicesOther');
+    hoursClinic = await createOrganisationGraph(tx, 'DevicesHours');
   });
 
   await addUser(clinic.organisationId, 'owner', 'CLINIC_OWNER');
@@ -193,6 +217,8 @@ beforeAll(async () => {
   await addUser(clinic.organisationId, 'staff', 'STAFF');
   await addUser(clinic.organisationId, 'temporary', 'CLINIC_OWNER', { mustChangePassword: true });
   await addUser(other.organisationId, 'otherOwner', 'CLINIC_OWNER');
+  await addUser(hoursClinic.organisationId, 'hoursOwner', 'CLINIC_OWNER');
+  await addUser(hoursClinic.organisationId, 'hoursManager', 'CLINIC_MANAGER');
 }, 120_000);
 
 afterAll(async () => {
@@ -520,92 +546,357 @@ describe('the phone reporting its state', () => {
   });
 });
 
-describe('AI hours from the phone', () => {
-  it('creates hours, and a resend of the same id returns the row it already made', async () => {
-    const phone = await signedInPhone();
-    const id = uuidV7();
-    const body = {
-      id,
-      simSlot: 2,
-      name: 'Afternoon break',
-      daysMask: 63,
-      startMinute: at(15),
-      endMinute: at(18),
-    };
+describe('the clinic’s AI hours', () => {
+  let token: string;
 
-    const created = await request(app)
-      .post('/api/v1/devices/me/ai-hours')
-      .set('X-Device-Token', phone.deviceToken)
-      .send(body);
-    const resent = await request(app)
-      .post('/api/v1/devices/me/ai-hours')
-      .set('X-Device-Token', phone.deviceToken)
-      .send(body);
-
-    expect(created.status).toBe(201);
-    expect(resent.status).toBe(200);
-    expect(jsonBody<AiHours>(resent)).toEqual(jsonBody<AiHours>(created));
-    expect(jsonBody<AiHours>(created)).toMatchObject({
-      id,
-      deviceId: phone.deviceId,
-      simSlot: 2,
-      name: 'Afternoon break',
-      enabled: true,
-      version: 1,
-      createdFrom: { source: 'DEVICE', userName: null },
-      updatedFrom: { source: 'DEVICE', userName: null },
-    });
-
-    const list = await request(app)
-      .get('/api/v1/devices/me/ai-hours')
-      .set('X-Device-Token', phone.deviceToken);
-    const listed = jsonBody<{ timezone: string; items: AiHours[] }>(list);
-    expect(listed.timezone).toBe('Asia/Kolkata');
-    expect(listed.items.map((item) => item.id)).toEqual([id]);
+  beforeAll(async () => {
+    token = await userToken('hoursOwner');
   });
 
-  it('refuses hours that overlap others on the same SIM, and allows hours that only touch', async () => {
-    const phone = await signedInPhone('owner', {
-      sims: [JIO, { ...VI, forwardingStatus: 'VERIFIED' }],
-    });
-    await createHours(phone.deviceToken, {
-      startMinute: at(15),
-      endMinute: at(18),
-      name: 'Afternoon',
-    }).expect(201);
+  beforeEach(async () => {
+    await asPlatform(ownerClient(), (tx) =>
+      tx.clinicAiHours.deleteMany({ where: { organisationId: hoursClinic.organisationId } }),
+    );
+  });
 
-    const overlapping = await createHours(phone.deviceToken, {
-      startMinute: at(17),
-      endMinute: at(19),
+  it('are sent to every SIM of every phone, once per SIM, as set from the dashboard', async () => {
+    const twoSims = await signedInPhone('hoursOwner', { sims: [JIO, VI] });
+
+    const created = await createHours(token, {
+      name: 'Evening',
+      daysMask: 127,
+      startMinute: at(20),
+      endMinute: at(9),
     });
-    const touching = await createHours(phone.deviceToken, {
-      startMinute: at(18),
-      endMinute: at(20),
+
+    expect(created.status).toBe(201);
+    const window = jsonBody<ClinicAiHours>(created);
+    expect(window).toMatchObject({
+      name: 'Evening',
+      enabled: true,
+      allPhones: true,
+      phones: [],
+      version: 1,
+      createdBy: 'Devices hoursOwner',
+      updatedBy: 'Devices hoursOwner',
     });
-    const otherSim = await createHours(phone.deviceToken, {
-      simSlot: 1,
-      startMinute: at(17),
-      endMinute: at(19),
+
+    const seen = await phoneHours(twoSims.deviceToken);
+    expect(seen.timezone).toBe('Asia/Kolkata');
+    expect(seen.items.map((item) => item.simSlot).sort()).toEqual([1, 2]);
+    expect(new Set(seen.items.map((item) => item.id)).size).toBe(2);
+    expect(seen.items[0]).toMatchObject({
+      deviceId: twoSims.deviceId,
+      name: 'Evening',
+      daysMask: 127,
+      startMinute: at(20),
+      endMinute: at(9),
+      version: 1,
+      createdFrom: { source: 'DASHBOARD', userName: 'Devices hoursOwner' },
+      updatedFrom: { source: 'DASHBOARD', userName: 'Devices hoursOwner' },
     });
+
+    // The same window on the same SIM keeps its id from one read to the next.
+    expect((await phoneHours(twoSims.deviceToken)).items.map((item) => item.id).sort()).toEqual(
+      seen.items.map((item) => item.id).sort(),
+    );
+
+    // A phone signed in afterwards follows the same hours with nothing more to do.
+    const later = await signedInPhone('hoursOwner');
+    expect((await phoneHours(later.deviceToken)).items.map((item) => item.name)).toEqual([
+      'Evening',
+    ]);
+  });
+
+  it('reach only the phones chosen, while hours for all phones reach every phone, new ones too', async () => {
+    const reception = await signedInPhone('hoursOwner', { label: 'Reception' });
+    const lab = await signedInPhone('hoursOwner', { label: 'Lab' });
+
+    const chosen = await createHours(token, {
+      name: 'Reception lunch',
+      startMinute: at(13),
+      endMinute: at(14),
+      allPhones: false,
+      phoneIds: [reception.deviceId],
+    });
+    await createHours(token, { name: 'Night', startMinute: at(20), endMinute: at(8) }).expect(201);
+
+    expect(chosen.status).toBe(201);
+    expect(jsonBody<ClinicAiHours>(chosen)).toMatchObject({
+      allPhones: false,
+      phones: [{ id: reception.deviceId, label: 'Reception' }],
+    });
+
+    const names = async (deviceToken: string) =>
+      (await phoneHours(deviceToken)).items.map((item) => item.name).sort();
+    expect(await names(reception.deviceToken)).toEqual(['Night', 'Reception lunch']);
+    expect(await names(lab.deviceToken)).toEqual(['Night']);
+
+    const later = await signedInPhone('hoursOwner');
+    expect(await names(later.deviceToken)).toEqual(['Night']);
+  });
+
+  const simIdOf = async (deviceId: string, slot: number): Promise<string> =>
+    (
+      await asPlatform(ownerClient(), (tx) =>
+        tx.deviceSim.findFirstOrThrow({ where: { deviceId, slot }, select: { id: true } }),
+      )
+    ).id;
+
+  const removedSim = (aiHoursId: string, simId: string): string =>
+    `/api/v1/ai-hours/${aiHoursId}/removed-sims/${simId}`;
+
+  it('can be removed from one SIM and put back, staying listed and on the other SIM', async () => {
+    const phone = await signedInPhone('hoursOwner', { sims: [JIO, VI] });
+    const window = jsonBody<ClinicAiHours>(
+      await createHours(token, { name: 'Evening', startMinute: at(20), endMinute: at(9) }).expect(
+        201,
+      ),
+    );
+    const jio = await simIdOf(phone.deviceId, JIO.slot);
+    const slots = async () =>
+      (await phoneHours(phone.deviceToken)).items.map((item) => item.simSlot).sort();
+
+    const removed = await request(app)
+      .put(removedSim(window.id, jio))
+      .set('Authorization', `Bearer ${token}`);
+    expect(removed.status).toBe(200);
+    expect(jsonBody<{ removedSimIds: string[]; version: number }>(removed)).toMatchObject({
+      removedSimIds: [jio],
+      version: 1,
+    });
+    expect(await slots()).toEqual([VI.slot]);
+
+    // Still on the dashboard list: removed from a SIM, not deleted.
+    const list = jsonBody<{ items: ClinicAiHours[] }>(
+      await request(app).get('/api/v1/ai-hours').set('Authorization', `Bearer ${token}`),
+    );
+    expect(list.items.map((item) => item.id)).toEqual([window.id]);
+
+    // Removing it again changes nothing and records nothing.
+    await request(app)
+      .put(removedSim(window.id, jio))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    const back = await request(app)
+      .delete(removedSim(window.id, jio))
+      .set('Authorization', `Bearer ${token}`);
+    expect(back.status).toBe(200);
+    expect(jsonBody<{ removedSimIds: string[] }>(back).removedSimIds).toEqual([]);
+    expect(await slots()).toEqual([VI.slot, JIO.slot].sort());
+
+    const audited = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findMany({
+        where: {
+          entityId: window.id,
+          action: { in: ['ai_hours.sim_removed', 'ai_hours.sim_restored'] },
+        },
+        select: { action: true, metadata: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    );
+    expect(audited).toEqual([
+      {
+        action: 'ai_hours.sim_removed',
+        metadata: { from: 'DASHBOARD', simId: jio, deviceId: phone.deviceId },
+      },
+      {
+        action: 'ai_hours.sim_restored',
+        metadata: { from: 'DASHBOARD', simId: jio, deviceId: phone.deviceId },
+      },
+    ]);
+  });
+
+  it('refuses a SIM the hours do not reach, another clinic’s SIM, and the manager', async () => {
+    const reception = await signedInPhone('hoursOwner', { label: 'Reception' });
+    const lab = await signedInPhone('hoursOwner', { label: 'Lab' });
+    const theirs = await signedInPhone('otherOwner');
+    const window = jsonBody<ClinicAiHours>(
+      await createHours(token, {
+        startMinute: at(13),
+        endMinute: at(14),
+        allPhones: false,
+        phoneIds: [reception.deviceId],
+      }).expect(201),
+    );
+    const manager = await userToken('hoursManager');
+
+    const notReached = await request(app)
+      .put(removedSim(window.id, await simIdOf(lab.deviceId, JIO.slot)))
+      .set('Authorization', `Bearer ${token}`);
+    const otherClinic = await request(app)
+      .put(removedSim(window.id, await simIdOf(theirs.deviceId, JIO.slot)))
+      .set('Authorization', `Bearer ${token}`);
+    const byManager = await request(app)
+      .put(removedSim(window.id, await simIdOf(reception.deviceId, JIO.slot)))
+      .set('Authorization', `Bearer ${manager}`);
+
+    expect(notReached.status).toBe(409);
+    expect(otherClinic.status).toBe(404);
+    expect(byManager.status).toBe(403);
+  });
+
+  it('forgets a SIM’s removal once its phone is no longer chosen', async () => {
+    const reception = await signedInPhone('hoursOwner', { label: 'Reception' });
+    const lab = await signedInPhone('hoursOwner', { label: 'Lab' });
+    const window = jsonBody<ClinicAiHours>(
+      await createHours(token, {
+        startMinute: at(13),
+        endMinute: at(14),
+        allPhones: false,
+        phoneIds: [reception.deviceId],
+      }).expect(201),
+    );
+    await request(app)
+      .put(removedSim(window.id, await simIdOf(reception.deviceId, JIO.slot)))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    const edit = (version: number, phoneIds: string[]) =>
+      request(app)
+        .patch(`/api/v1/ai-hours/${window.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ version, phoneIds, allPhones: false })
+        .expect(200);
+    await edit(1, [lab.deviceId]);
+    const again = jsonBody<{ removedSimIds: string[] }>(await edit(2, [reception.deviceId]));
+
+    expect(again.removedSimIds).toEqual([]);
+    expect((await phoneHours(reception.deviceToken)).items).toHaveLength(1);
+  });
+
+  it('lets hours for different phones share time, but not hours that reach a common phone', async () => {
+    const one = await signedInPhone('hoursOwner');
+    const two = await signedInPhone('hoursOwner');
+    const forPhones = (phoneIds: string[]) => ({
+      startMinute: at(13),
+      endMinute: at(14),
+      allPhones: false,
+      phoneIds,
+    });
+
+    await createHours(token, forPhones([one.deviceId])).expect(201);
+    const otherPhone = await createHours(token, forPhones([two.deviceId]));
+    const sharedPhone = await createHours(token, forPhones([one.deviceId, two.deviceId]));
+    const everyPhone = await createHours(token, { startMinute: at(13), endMinute: at(14) });
+
+    expect(otherPhone.status).toBe(201);
+    expect(sharedPhone.status).toBe(409);
+    expect(everyPhone.status).toBe(409);
+    expect(problemBody(everyPhone).type).toBe(`${PROBLEM}/ai-hours-overlap`);
+  });
+
+  it('refuses no phone, phones as well as every phone, and another clinic’s phone', async () => {
+    const mine = await signedInPhone('hoursOwner');
+    const theirs = await signedInPhone('otherOwner');
+    const window = { startMinute: at(9), endMinute: at(10) };
+
+    const none = await createHours(token, { ...window, allPhones: false, phoneIds: [] });
+    const both = await createHours(token, {
+      ...window,
+      allPhones: true,
+      phoneIds: [mine.deviceId],
+    });
+    const foreign = await createHours(token, {
+      ...window,
+      allPhones: false,
+      phoneIds: [mine.deviceId, theirs.deviceId],
+    });
+
+    expect(none.status).toBe(400);
+    expect(problemBody(none).detail).toBe('Choose at least one phone.');
+    expect(both.status).toBe(400);
+    expect(foreign.status).toBe(404);
+    expect(problemBody(foreign).detail).toBe('One of those phones was not found.');
+  });
+
+  it('moves hours from every phone to chosen phones, and records that the phones changed', async () => {
+    const reception = await signedInPhone('hoursOwner', { label: 'Reception' });
+    const lab = await signedInPhone('hoursOwner', { label: 'Lab' });
+    const created = jsonBody<ClinicAiHours>(
+      await createHours(token, { startMinute: at(9), endMinute: at(10) }).expect(201),
+    );
+
+    const moved = await request(app)
+      .patch(`/api/v1/ai-hours/${created.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ version: 1, allPhones: false, phoneIds: [lab.deviceId] });
+
+    expect(moved.status).toBe(200);
+    expect(jsonBody<ClinicAiHours>(moved)).toMatchObject({
+      version: 2,
+      allPhones: false,
+      phones: [{ id: lab.deviceId, label: 'Lab' }],
+    });
+    expect((await phoneHours(reception.deviceToken)).items).toEqual([]);
+    expect((await phoneHours(lab.deviceToken)).items).toHaveLength(1);
+
+    const audited = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findFirstOrThrow({
+        where: { action: 'ai_hours.updated', entityId: created.id },
+        select: { metadata: true },
+      }),
+    );
+    expect(audited.metadata).toMatchObject({ changedFields: ['phones'] });
+
+    // And back to every phone, which clears the phones it named.
+    const back = await request(app)
+      .patch(`/api/v1/ai-hours/${created.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ version: 2, allPhones: true });
+    expect(jsonBody<ClinicAiHours>(back)).toMatchObject({ allPhones: true, phones: [] });
+    expect((await phoneHours(reception.deviceToken)).items).toHaveLength(1);
+  });
+
+  it('are not sent for a SIM no longer in the phone', async () => {
+    const phone = await signedInPhone('hoursOwner', { sims: [JIO, VI] });
+    await createHours(token, { startMinute: at(9), endMinute: at(10) }).expect(201);
+    await request(app)
+      .put('/api/v1/devices/me')
+      .set('X-Device-Token', phone.deviceToken)
+      .send({ device: DEVICE, sims: [JIO] })
+      .expect(200);
+
+    expect((await phoneHours(phone.deviceToken)).items.map((item) => item.simSlot)).toEqual([2]);
+  });
+
+  it('lists the clinic’s hours for the dashboard, with the clinic time zone', async () => {
+    const window = jsonBody<ClinicAiHours>(
+      await createHours(token, { startMinute: at(9), endMinute: at(10) }).expect(201),
+    );
+
+    const listed = jsonBody<{ timezone: string; items: ClinicAiHours[] }>(
+      await request(app)
+        .get('/api/v1/ai-hours')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200),
+    );
+
+    expect(listed.timezone).toBe('Asia/Kolkata');
+    expect(listed.items.map((item) => item.id)).toEqual([window.id]);
+  });
+
+  it('refuses hours that overlap others, and allows hours that only touch', async () => {
+    await createHours(token, { startMinute: at(15), endMinute: at(18), name: 'Afternoon' }).expect(
+      201,
+    );
+
+    const overlapping = await createHours(token, { startMinute: at(17), endMinute: at(19) });
+    const touching = await createHours(token, { startMinute: at(18), endMinute: at(20) });
 
     expect(overlapping.status).toBe(409);
     expect(problemBody(overlapping).type).toBe(`${PROBLEM}/ai-hours-overlap`);
-    expect(problemBody(overlapping).detail).toBe('These hours overlap "Afternoon" on this SIM.');
+    expect(problemBody(overlapping).detail).toBe('These hours overlap "Afternoon".');
     expect(touching.status).toBe(201);
-    expect(otherSim.status).toBe(201);
   });
 
   it('refuses hours past midnight that run into the next day’s hours', async () => {
-    const phone = await signedInPhone();
     // Tuesday 01:00 to 03:00.
-    await createHours(phone.deviceToken, {
-      daysMask: 2,
-      startMinute: at(1),
-      endMinute: at(3),
-    }).expect(201);
+    await createHours(token, { daysMask: 2, startMinute: at(1), endMinute: at(3) }).expect(201);
 
     // Monday 20:00 to Tuesday 02:00.
-    const overnight = await createHours(phone.deviceToken, {
+    const overnight = await createHours(token, {
       daysMask: 1,
       startMinute: at(20),
       endMinute: at(2),
@@ -615,9 +906,8 @@ describe('AI hours from the phone', () => {
   });
 
   it('lets disabled hours overlap, and refuses enabling them while they would', async () => {
-    const phone = await signedInPhone();
-    await createHours(phone.deviceToken, { startMinute: at(9), endMinute: at(12) }).expect(201);
-    const disabled = await createHours(phone.deviceToken, {
+    await createHours(token, { startMinute: at(9), endMinute: at(12) }).expect(201);
+    const disabled = await createHours(token, {
       startMinute: at(10),
       endMinute: at(11),
       enabled: false,
@@ -625,8 +915,8 @@ describe('AI hours from the phone', () => {
     expect(disabled.status).toBe(201);
 
     const enable = await request(app)
-      .patch(`/api/v1/devices/me/ai-hours/${jsonBody<AiHours>(disabled).id}`)
-      .set('X-Device-Token', phone.deviceToken)
+      .patch(`/api/v1/ai-hours/${jsonBody<ClinicAiHours>(disabled).id}`)
+      .set('Authorization', `Bearer ${token}`)
       .send({ version: 1, enabled: true });
 
     expect(enable.status).toBe(409);
@@ -634,52 +924,28 @@ describe('AI hours from the phone', () => {
   });
 
   it('refuses a start equal to the end', async () => {
-    const phone = await signedInPhone();
-    const response = await createHours(phone.deviceToken, { startMinute: at(9), endMinute: at(9) });
+    const response = await createHours(token, { startMinute: at(9), endMinute: at(9) });
 
     expect(response.status).toBe(400);
   });
 
-  it('refuses a SIM slot the phone does not have, and a SIM no longer in the phone', async () => {
-    const phone = await signedInPhone('owner', { sims: [JIO, VI] });
-    await request(app)
-      .put('/api/v1/devices/me')
-      .set('X-Device-Token', phone.deviceToken)
-      .send({ device: DEVICE, sims: [JIO] });
-
-    const missing = await createHours(phone.deviceToken, {
-      simSlot: 3,
-      startMinute: at(9),
-      endMinute: at(10),
-    });
-    const removed = await createHours(phone.deviceToken, {
-      simSlot: 1,
-      startMinute: at(9),
-      endMinute: at(10),
-    });
-
-    expect(missing.status).toBe(404);
-    expect(removed.status).toBe(409);
-  });
-
   it('edits at the current version, and refuses an edit at a stale one', async () => {
-    const phone = await signedInPhone();
-    const created = jsonBody<AiHours>(
-      await createHours(phone.deviceToken, { startMinute: at(9), endMinute: at(10) }).expect(201),
+    const created = jsonBody<ClinicAiHours>(
+      await createHours(token, { startMinute: at(9), endMinute: at(10) }).expect(201),
     );
-    const path = `/api/v1/devices/me/ai-hours/${created.id}`;
+    const path = `/api/v1/ai-hours/${created.id}`;
 
     const edited = await request(app)
       .patch(path)
-      .set('X-Device-Token', phone.deviceToken)
+      .set('Authorization', `Bearer ${token}`)
       .send({ version: 1, endMinute: at(11), name: 'Morning' });
     const stale = await request(app)
       .patch(path)
-      .set('X-Device-Token', phone.deviceToken)
+      .set('Authorization', `Bearer ${token}`)
       .send({ version: 1, endMinute: at(12) });
 
     expect(edited.status).toBe(200);
-    expect(jsonBody<AiHours>(edited)).toMatchObject({
+    expect(jsonBody<ClinicAiHours>(edited)).toMatchObject({
       version: 2,
       endMinute: at(11),
       name: 'Morning',
@@ -690,75 +956,117 @@ describe('AI hours from the phone', () => {
     const audited = await asPlatform(ownerClient(), (tx) =>
       tx.auditLog.findFirstOrThrow({
         where: { action: 'ai_hours.updated', entityId: created.id },
-        select: { metadata: true },
+        select: { entityType: true, actorUserId: true, metadata: true },
       }),
     );
-    expect(audited.metadata).toMatchObject({
-      from: 'DEVICE',
-      changedFields: ['endMinute', 'name'],
+    expect(audited).toMatchObject({
+      entityType: 'clinic_ai_hours',
+      actorUserId: person('hoursOwner').id,
+      metadata: { from: 'DASHBOARD', changedFields: ['endMinute', 'name'] },
     });
   });
 
-  it('deletes at the current version only', async () => {
-    const phone = await signedInPhone();
-    const created = jsonBody<AiHours>(
-      await createHours(phone.deviceToken, { startMinute: at(9), endMinute: at(10) }).expect(201),
+  it('deletes at the current version only, and the phones stop getting the hours', async () => {
+    const phone = await signedInPhone('hoursOwner');
+    const created = jsonBody<ClinicAiHours>(
+      await createHours(token, { startMinute: at(9), endMinute: at(10) }).expect(201),
     );
-    const path = `/api/v1/devices/me/ai-hours/${created.id}`;
+    const path = `/api/v1/ai-hours/${created.id}`;
 
     const stale = await request(app)
       .delete(`${path}?version=7`)
-      .set('X-Device-Token', phone.deviceToken);
+      .set('Authorization', `Bearer ${token}`);
     const deleted = await request(app)
       .delete(`${path}?version=1`)
-      .set('X-Device-Token', phone.deviceToken);
+      .set('Authorization', `Bearer ${token}`);
     const again = await request(app)
       .delete(`${path}?version=1`)
-      .set('X-Device-Token', phone.deviceToken);
+      .set('Authorization', `Bearer ${token}`);
 
     expect(stale.status).toBe(409);
     expect(deleted.status).toBe(204);
     expect(again.status).toBe(404);
-  });
-
-  it('never lets one phone reach another phone’s hours', async () => {
-    const mine = await signedInPhone();
-    const theirs = await signedInPhone();
-    const theirHours = jsonBody<AiHours>(
-      await createHours(theirs.deviceToken, { startMinute: at(9), endMinute: at(10) }).expect(201),
-    );
-
-    const edit = await request(app)
-      .patch(`/api/v1/devices/me/ai-hours/${theirHours.id}`)
-      .set('X-Device-Token', mine.deviceToken)
-      .send({ version: 1, enabled: false });
-    const remove = await request(app)
-      .delete(`/api/v1/devices/me/ai-hours/${theirHours.id}?version=1`)
-      .set('X-Device-Token', mine.deviceToken);
-    const reuseId = await createHours(mine.deviceToken, {
-      id: theirHours.id,
-      startMinute: at(9),
-      endMinute: at(10),
-    });
-    const list = await request(app)
-      .get('/api/v1/devices/me/ai-hours')
-      .set('X-Device-Token', mine.deviceToken);
-
-    expect(edit.status).toBe(404);
-    expect(remove.status).toBe(404);
-    expect(reuseId.status).toBe(409);
-    expect(jsonBody<{ items: AiHours[] }>(list).items).toEqual([]);
+    expect((await phoneHours(phone.deviceToken)).items).toEqual([]);
   });
 
   it('saves exactly one of two overlapping windows sent at the same moment', async () => {
-    const phone = await signedInPhone();
-
     const results = await Promise.all([
-      createHours(phone.deviceToken, { startMinute: at(9), endMinute: at(11) }),
-      createHours(phone.deviceToken, { startMinute: at(10), endMinute: at(12) }),
+      createHours(token, { startMinute: at(9), endMinute: at(11) }),
+      createHours(token, { startMinute: at(10), endMinute: at(12) }),
     ]);
 
     expect(results.map((response) => response.status).sort()).toEqual([201, 409]);
+  });
+
+  it('keeps each clinic’s hours to itself, and answers 404 for another clinic’s', async () => {
+    const ours = jsonBody<ClinicAiHours>(
+      await createHours(token, { startMinute: at(9), endMinute: at(10) }).expect(201),
+    );
+    const otherToken = await userToken('otherOwner');
+    const theirPhone = await signedInPhone('otherOwner');
+
+    const theirList = jsonBody<{ items: ClinicAiHours[] }>(
+      await request(app)
+        .get('/api/v1/ai-hours')
+        .set('Authorization', `Bearer ${otherToken}`)
+        .expect(200),
+    );
+    const edit = await request(app)
+      .patch(`/api/v1/ai-hours/${ours.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ version: 1, enabled: false });
+    const remove = await request(app)
+      .delete(`/api/v1/ai-hours/${ours.id}?version=1`)
+      .set('Authorization', `Bearer ${otherToken}`);
+
+    expect(theirList.items.some((item) => item.id === ours.id)).toBe(false);
+    expect(edit.status).toBe(404);
+    expect(remove.status).toBe(404);
+    expect(
+      (await phoneHours(theirPhone.deviceToken)).items.some((item) => item.startMinute === at(9)),
+    ).toBe(false);
+  });
+
+  it('refuses the manager, who may not reach the phones', async () => {
+    const managerToken = await userToken('hoursManager');
+
+    const list = await request(app)
+      .get('/api/v1/ai-hours')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const create = await createHours(managerToken, { startMinute: at(9), endMinute: at(10) });
+
+    expect(list.status).toBe(403);
+    expect(create.status).toBe(403);
+  });
+
+  it('cannot be changed from the phone, which is told where they are set', async () => {
+    const phone = await signedInPhone('hoursOwner');
+    const id = uuidV7();
+    const device = { 'X-Device-Token': phone.deviceToken };
+
+    const responses = [
+      await request(app)
+        .post('/api/v1/devices/me/ai-hours')
+        .set(device)
+        .send({ id, simSlot: 2, daysMask: 1, startMinute: at(9), endMinute: at(10) }),
+      await request(app)
+        .patch(`/api/v1/devices/me/ai-hours/${id}`)
+        .set(device)
+        .send({ version: 1, enabled: false }),
+      await request(app).delete(`/api/v1/devices/me/ai-hours/${id}?version=1`).set(device),
+    ];
+
+    for (const response of responses) {
+      expect(response.status).toBe(403);
+      expect(problemBody(response).detail).toBe('AI hours are set on the clinic dashboard.');
+    }
+
+    // A refused token is still told it is signed out first, which is what the app acts on.
+    const signedOut = await request(app)
+      .post('/api/v1/devices/me/ai-hours')
+      .set('X-Device-Token', 'not-a-real-token')
+      .send({});
+    expect(signedOut.status).toBe(401);
   });
 });
 
@@ -804,82 +1112,8 @@ describe('the dashboard', () => {
     expect(second.items[0]?.id).not.toBe(first.items[0]?.id);
   });
 
-  it('adds hours to a SIM, which the phone then sees as set from the dashboard', async () => {
-    const phone = await signedInPhone();
-    const token = await userToken('owner');
-    const detail = jsonBody<DeviceDetail>(
-      await request(app)
-        .get(`/api/v1/devices/${phone.deviceId}`)
-        .set('Authorization', `Bearer ${token}`),
-    );
-    const simId = detail.sims[0]?.id ?? '';
-
-    const created = await request(app)
-      .post(`/api/v1/devices/${phone.deviceId}/ai-hours`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ simId, daysMask: 96, startMinute: at(13), endMinute: at(14), name: 'Weekend lunch' });
-
-    expect(created.status).toBe(201);
-    expect(jsonBody<AiHours>(created)).toMatchObject({
-      simSlot: 2,
-      createdFrom: { source: 'DASHBOARD', userName: 'Devices owner' },
-    });
-
-    const seen = jsonBody<{ items: AiHours[] }>(
-      await request(app)
-        .get('/api/v1/devices/me/ai-hours')
-        .set('X-Device-Token', phone.deviceToken),
-    );
-    expect(seen.items.map((item) => item.name)).toEqual(['Weekend lunch']);
-
-    // The phone edits it, and the row now says it was last changed on the phone.
-    const edited = await request(app)
-      .patch(`/api/v1/devices/me/ai-hours/${jsonBody<AiHours>(created).id}`)
-      .set('X-Device-Token', phone.deviceToken)
-      .send({ version: 1, endMinute: at(15) });
-    expect(jsonBody<AiHours>(edited)).toMatchObject({
-      createdFrom: { source: 'DASHBOARD', userName: 'Devices owner' },
-      updatedFrom: { source: 'DEVICE', userName: null },
-    });
-
-    // And the dashboard's copy at version 1 is now stale.
-    const stale = await request(app)
-      .patch(`/api/v1/devices/${phone.deviceId}/ai-hours/${jsonBody<AiHours>(created).id}`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ version: 1, enabled: false });
-    expect(stale.status).toBe(409);
-
-    const deleted = await request(app)
-      .delete(
-        `/api/v1/devices/${phone.deviceId}/ai-hours/${jsonBody<AiHours>(created).id}?version=2`,
-      )
-      .set('Authorization', `Bearer ${token}`);
-    expect(deleted.status).toBe(204);
-  });
-
-  it('refuses a SIM of another phone', async () => {
-    const phone = await signedInPhone();
-    const another = await signedInPhone();
-    const token = await userToken('owner');
-    const anotherSim = jsonBody<DeviceDetail>(
-      await request(app)
-        .get(`/api/v1/devices/${another.deviceId}`)
-        .set('Authorization', `Bearer ${token}`),
-    ).sims[0]?.id;
-
-    const response = await request(app)
-      .post(`/api/v1/devices/${phone.deviceId}/ai-hours`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ simId: anotherSim, daysMask: 1, startMinute: at(9), endMinute: at(10) });
-
-    expect(response.status).toBe(404);
-  });
-
   it('answers 404 for another clinic’s phone on every route', async () => {
     const theirs = await signedInPhone('otherOwner');
-    const theirHours = jsonBody<AiHours>(
-      await createHours(theirs.deviceToken, { startMinute: at(9), endMinute: at(10) }).expect(201),
-    );
     const token = await userToken('owner');
     const auth = { Authorization: `Bearer ${token}` };
     const base = `/api/v1/devices/${theirs.deviceId}`;
@@ -887,22 +1121,11 @@ describe('the dashboard', () => {
     const statuses = [
       (await request(app).get(base).set(auth)).status,
       (await request(app).post(`${base}/sign-out`).set(auth)).status,
-      (
-        await request(app)
-          .post(`${base}/ai-hours`)
-          .set(auth)
-          .send({ simId: theirHours.simId, daysMask: 1, startMinute: at(11), endMinute: at(12) })
-      ).status,
-      (
-        await request(app)
-          .patch(`${base}/ai-hours/${theirHours.id}`)
-          .set(auth)
-          .send({ version: 1, enabled: false })
-      ).status,
-      (await request(app).delete(`${base}/ai-hours/${theirHours.id}?version=1`).set(auth)).status,
+      (await request(app).put(`${base}/call-routing`).set(auth).send({ callRouting: 'ALWAYS_AI' }))
+        .status,
     ];
 
-    expect(statuses).toEqual([404, 404, 404, 404, 404]);
+    expect(statuses).toEqual([404, 404, 404]);
 
     // And the phone is untouched.
     const still = await request(app)
@@ -954,21 +1177,91 @@ describe('the dashboard', () => {
     });
   });
 
-  it('keeps a signed-out phone’s hours, which come back when it signs in again', async () => {
+  it('sets how a phone routes calls, which the phone reads and follows', async () => {
+    const phone = await signedInPhone();
+    const token = await userToken('owner');
+    const routing = (value: string): request.Test =>
+      request(app)
+        .put(`/api/v1/devices/${phone.deviceId}/call-routing`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ callRouting: value });
+    const phoneRouting = async (): Promise<string> =>
+      jsonBody<{ callRouting: string }>(
+        await request(app)
+          .get('/api/v1/devices/me/ai-hours')
+          .set('X-Device-Token', phone.deviceToken)
+          .expect(200),
+      ).callRouting;
+
+    // A new phone follows the AI hours until the owner says otherwise.
+    expect(await phoneRouting()).toBe('AI_HOURS');
+
+    const set = await routing('ALWAYS_AI');
+    expect(set.status).toBe(200);
+    expect(jsonBody<DeviceDetail>(set)).toMatchObject({ callRouting: 'ALWAYS_AI' });
+    expect(jsonBody<{ callRoutingUpdatedAt: string | null }>(set).callRoutingUpdatedAt).not.toBe(
+      null,
+    );
+    expect(await phoneRouting()).toBe('ALWAYS_AI');
+
+    await routing('RECEPTION').expect(200);
+    const state = await request(app)
+      .put('/api/v1/devices/me')
+      .set('X-Device-Token', phone.deviceToken)
+      .send({ device: DEVICE, sims: [JIO] });
+    expect(state.status).toBe(200);
+    expect(jsonBody<{ callRouting: string }>(state).callRouting).toBe('RECEPTION');
+
+    // The same value again changes nothing and records nothing.
+    await routing('RECEPTION').expect(200);
+    const audited = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findMany({
+        where: { action: 'device.call_routing_changed', entityId: phone.deviceId },
+        select: { actorUserId: true, metadata: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    );
+    expect(audited).toEqual([
+      { actorUserId: person('owner').id, metadata: { from: 'AI_HOURS', to: 'ALWAYS_AI' } },
+      { actorUserId: person('owner').id, metadata: { from: 'ALWAYS_AI', to: 'RECEPTION' } },
+    ]);
+  });
+
+  it('refuses an unknown routing, the manager, and the phone itself', async () => {
+    const phone = await signedInPhone();
+    const owner = await userToken('owner');
+    const manager = await userToken('manager');
+    const path = `/api/v1/devices/${phone.deviceId}/call-routing`;
+
+    const unknown = await request(app)
+      .put(path)
+      .set('Authorization', `Bearer ${owner}`)
+      .send({ callRouting: 'SOMETIMES' });
+    const byManager = await request(app)
+      .put(path)
+      .set('Authorization', `Bearer ${manager}`)
+      .send({ callRouting: 'ALWAYS_AI' });
+    const byPhone = await request(app)
+      .put(path)
+      .set('X-Device-Token', phone.deviceToken)
+      .send({ callRouting: 'ALWAYS_AI' });
+
+    expect(unknown.status).toBe(400);
+    expect(byManager.status).toBe(403);
+    expect(byPhone.status).toBe(401);
+  });
+
+  it('gives a phone signed in again its same record, which follows the clinic’s hours', async () => {
     const installId = newInstallId();
     const phone = await signedInPhone('owner', { installId });
-    await createHours(phone.deviceToken, { startMinute: at(9), endMinute: at(10) }).expect(201);
     await request(app)
       .post('/api/v1/devices/me/sign-out')
       .set('X-Device-Token', phone.deviceToken)
       .expect(204);
 
     const back = await signedInPhone('owner', { installId });
-    const list = jsonBody<{ items: AiHours[] }>(
-      await request(app).get('/api/v1/devices/me/ai-hours').set('X-Device-Token', back.deviceToken),
-    );
 
     expect(back.deviceId).toBe(phone.deviceId);
-    expect(list.items).toHaveLength(1);
+    expect((await phoneHours(back.deviceToken)).timezone).toBe('Asia/Kolkata');
   });
 });

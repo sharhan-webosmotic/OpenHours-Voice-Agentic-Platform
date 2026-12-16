@@ -6,22 +6,21 @@ import {
   WEEKDAYS,
   aiHoursFieldsSchema,
 } from '@clinicai/shared';
-import type { AiHoursView, DeviceSim } from '@clinicai/api-client';
+import type { AiHoursView } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
-import { SelectField } from '../../components/ui/Input';
 import { Overlay } from '../../components/ui/Overlay';
 import { TimePicker } from '../../components/ui/TimePicker';
 import { Toggle } from '../../components/ui/Toggle';
 import { cn } from '../../components/ui/cn';
 import { useToast } from '../../components/ui/Toast';
 import { applyServerErrors, errorMessage, toProblemDetails } from '../../lib/problem';
+import { PhoneChoice } from './PhoneChoice';
 import { useCreateAiHoursMutation, useUpdateAiHoursMutation } from './api';
 import {
   SHORT_DAY,
   WEEKDAYS_MASK,
-  describeSim,
   describeWindow,
   fromClock,
   hasDay,
@@ -30,7 +29,7 @@ import {
   toggleDay,
 } from './aiHours';
 
-/** The 409 a write gets when the row changed on the phone since this screen read it. */
+/** The 409 a write gets when someone else changed the hours since this screen read them. */
 const isStale = (error: unknown): boolean =>
   toProblemDetails(error)?.type.endsWith('/stale-version') === true;
 
@@ -53,24 +52,17 @@ const dayChoice = (selected: boolean): string =>
   );
 
 /**
- * Add or edit one window of AI hours on a SIM (D-034). The phone and this dialog edit the
- * same row: an edit sends the version it was opened on, and when the phone changed the row
- * in the meantime the server refuses, this closes, and the list re-reads what is there now.
+ * Add or edit one window of the clinic's AI hours (D-041): its days and times, and which
+ * phones follow it, every phone or the ones chosen. An edit sends the version it was opened on, and when someone else changed
+ * the hours in the meantime the server refuses, this closes, and the list re-reads what is
+ * there now.
  */
 export const AiHoursDialog = ({
-  deviceId,
   timeZone,
-  sims,
-  simId,
   aiHours,
   onClose,
 }: {
-  readonly deviceId: string;
   readonly timeZone: string;
-  /** The SIMs still in the phone, which are the ones hours can be moved to. */
-  readonly sims: readonly DeviceSim[];
-  /** The SIM a new row is added to, or the SIM the edited row is on. */
-  readonly simId: string;
   readonly aiHours?: AiHoursView | undefined;
   readonly onClose: () => void;
 }) => {
@@ -78,7 +70,10 @@ export const AiHoursDialog = ({
   const [start, setStart] = useState(aiHours === undefined ? '' : toClock(aiHours.startMinute));
   const [end, setEnd] = useState(aiHours === undefined ? '' : toClock(aiHours.endMinute));
   const [enabled, setEnabled] = useState(aiHours?.enabled ?? true);
-  const [chosenSim, setChosenSim] = useState(simId);
+  const [allPhones, setAllPhones] = useState(aiHours?.allPhones ?? true);
+  const [phoneIds, setPhoneIds] = useState<readonly string[]>(
+    aiHours?.phones.map((phone) => phone.id) ?? [],
+  );
   const [formError, setFormError] = useState<string>();
   const daysId = useId();
   const [create] = useCreateAiHoursMutation();
@@ -108,6 +103,10 @@ export const AiHoursDialog = ({
       setFormError('Choose at least one day.');
       return;
     }
+    if (!allPhones && phoneIds.length === 0) {
+      setFormError('Choose at least one phone, or choose all phones.');
+      return;
+    }
 
     const parsed = aiHoursFieldsSchema.safeParse({
       name,
@@ -120,28 +119,29 @@ export const AiHoursDialog = ({
       setFormError(parsed.error.issues[0]?.message ?? 'Check the hours and try again.');
       return;
     }
-    const fields = { ...parsed.data, name: parsed.data.name ?? null, enabled };
+    const fields = {
+      ...parsed.data,
+      name: parsed.data.name ?? null,
+      enabled,
+      allPhones,
+      phoneIds: allPhones ? [] : phoneIds,
+    };
 
     try {
       if (aiHours === undefined) {
-        await create({ deviceId, input: { ...fields, simId: chosenSim } }).unwrap();
+        await create(fields).unwrap();
         toast.success('AI hours added');
       } else {
         await update({
-          deviceId,
           aiHoursId: aiHours.id,
-          input: {
-            ...fields,
-            version: aiHours.version,
-            ...(chosenSim === aiHours.simId ? {} : { simId: chosenSim }),
-          },
+          input: { ...fields, version: aiHours.version },
         }).unwrap();
         toast.success('AI hours updated');
       }
       onClose();
     } catch (error) {
       if (isStale(error)) {
-        toast.error(errorMessage(error, 'These AI hours changed on the phone. Try again.'));
+        toast.error(errorMessage(error, 'These AI hours were changed by someone else. Try again.'));
         onClose();
         return;
       }
@@ -153,7 +153,7 @@ export const AiHoursDialog = ({
   return (
     <Overlay
       title={aiHours === undefined ? 'Add AI hours' : 'Edit AI hours'}
-      subtitle="When the AI receptionist answers this SIM's calls. Times are in the clinic's time zone."
+      subtitle="When the AI receptionist answers, and on which phones. Times are in the clinic's time zone."
       onClose={onClose}
       footer={
         <>
@@ -233,14 +233,14 @@ export const AiHoursDialog = ({
           </p>
         )}
 
-        {sims.length > 1 && (
-          <SelectField
-            label="SIM"
-            value={chosenSim}
-            onChange={setChosenSim}
-            options={sims.map((sim) => ({ value: sim.id, label: describeSim(sim) }))}
-          />
-        )}
+        <PhoneChoice
+          allPhones={allPhones}
+          phoneIds={phoneIds}
+          onChange={(nextAll, nextIds) => {
+            setAllPhones(nextAll);
+            setPhoneIds(nextIds);
+          }}
+        />
 
         <label className="flex items-center gap-3 text-default text-sm">
           <Toggle checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
