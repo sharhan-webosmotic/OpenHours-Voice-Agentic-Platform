@@ -26,8 +26,12 @@ const showsStaleData = (error: unknown): boolean => {
 
 const TAG = [{ type: 'AiHours' as const, id: 'LIST' }];
 
+/**
+ * A change re-reads the hours, and the clinic too: the dashboard's Live or Offline badge reads
+ * the AI hours from the clinic, so without it the badge stayed wrong until the next re-read.
+ */
 const afterWrite = (_result: unknown, error: unknown) =>
-  error === undefined || showsStaleData(error) ? TAG : [];
+  error === undefined || showsStaleData(error) ? [...TAG, 'Clinic' as const] : [];
 
 export const aiHoursApi = api.injectEndpoints({
   endpoints: (build) => ({

@@ -200,6 +200,8 @@ export const appointmentsApi = api.injectEndpoints({
       invalidatesTags: (_result, _error, { appointmentId }) => [
         { type: 'Appointment', id: appointmentId },
         { type: 'Appointment', id: 'LIST' },
+        // The dashboard's revenue figures count the corrected bill.
+        { type: 'Agenda', id: 'RANGE' },
       ],
     }),
 
