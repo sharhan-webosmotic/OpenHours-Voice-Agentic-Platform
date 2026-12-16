@@ -18,6 +18,7 @@ import { errorMessage } from '../../lib/problem';
 import { clinicDay, formatTime, formatTime24 } from '../../lib/clinicTime';
 import { useAgendaQuery, useAppointmentsQuery } from './api';
 import { statusBadge, statusLabel } from './status';
+import { useLive } from '../../lib/live';
 
 /**
  * The calendar views of the appointments screen: month, week and day, from the clinic's
@@ -188,8 +189,9 @@ export const MonthView = ({
   hours,
 }: ViewProps) => {
   const monthStart = `${anchor.slice(0, 7)}-01`;
-  const month = useAgendaQuery({ range: 'month', on: monthStart });
-  const day = useAgendaQuery({ range: 'day', on: anchor });
+  const live = useLive();
+  const month = useAgendaQuery({ range: 'month', on: monthStart }, live);
+  const day = useAgendaQuery({ range: 'day', on: anchor }, live);
 
   const byDay = useMemo(
     () => groupByDay(month.data?.appointments ?? [], timeZone),
@@ -363,11 +365,14 @@ export const WeekView = ({ anchor, today, timeZone, onOpen, onBook }: ViewProps)
   const sunday = weekStart(anchor);
   const days = Array.from({ length: 7 }, (_, index) => addDays(sunday, index));
 
-  const week = useAppointmentsQuery({
-    from: startOfClinicDay(sunday, timeZone).toISOString(),
-    to: startOfClinicDay(addDays(sunday, 7), timeZone).toISOString(),
-    limit: 100,
-  });
+  const week = useAppointmentsQuery(
+    {
+      from: startOfClinicDay(sunday, timeZone).toISOString(),
+      to: startOfClinicDay(addDays(sunday, 7), timeZone).toISOString(),
+      limit: 100,
+    },
+    useLive(),
+  );
 
   const byDay = useMemo(() => groupByDay(week.data?.items ?? [], timeZone), [week.data, timeZone]);
 
@@ -488,7 +493,7 @@ export const DayView = ({
 }: ViewProps & {
   readonly doctorName: string | undefined;
 }) => {
-  const day = useAgendaQuery({ range: 'day', on: anchor });
+  const day = useAgendaQuery({ range: 'day', on: anchor }, useLive());
   const appointments = day.data?.appointments ?? [];
 
   const segments = hours.find((row) => row.weekday === weekdayOf(anchor))?.segments ?? [];

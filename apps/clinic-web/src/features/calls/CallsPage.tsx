@@ -39,6 +39,7 @@ import {
   statusBadge,
   statusLabel,
 } from './status';
+import { useLive } from '../../lib/live';
 
 /**
  * Call History, from `docs/prototype/laptop-14-calls-list.png`.
@@ -191,8 +192,9 @@ const CallerTag = ({ known }: { readonly known: boolean | null }) => {
 };
 
 export const CallsPage = () => {
-  // Re-read, so the agent's Live or Offline line follows AI hours a phone changes (2026-12-16).
-  const { data: clinic, isLoading: clinicLoading } = useClinic({ pollingInterval: 30_000 });
+  // Re-read, so new calls and the agent's Live or Offline line appear without a reload.
+  const live = useLive();
+  const { data: clinic, isLoading: clinicLoading } = useClinic(live);
   const now = useNow();
   const timeZone = clinic?.organisation.timezone ?? 'UTC';
 
@@ -265,7 +267,7 @@ export const CallsPage = () => {
       ...(cursors.at(-1) === undefined ? {} : { cursor: cursors.at(-1) }),
       limit: 25,
     },
-    { skip: clinicLoading },
+    { skip: clinicLoading, ...live },
   );
 
   const filtered = debounced !== '' || day !== '' || direction !== '' || outcome !== '';
