@@ -102,7 +102,7 @@ describe('the Android download', () => {
     expect(await screen.findByText('No phone signed in yet')).toBeInTheDocument();
 
     await userEvent.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'AI hours' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'AI agent' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText('No AI hours yet')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'AI hours' })).toBeInTheDocument();
   });

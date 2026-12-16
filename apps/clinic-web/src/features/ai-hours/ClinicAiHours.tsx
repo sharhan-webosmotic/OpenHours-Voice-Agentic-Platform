@@ -16,6 +16,7 @@ import { AiHoursDialog } from './AiHoursDialog';
 import { AiHoursRow, aiHoursTitle, byWeekOrder, describePhones } from './AiHoursRow';
 import { CallRoutingCard } from './CallRoutingCard';
 import { useAiHoursQuery, useDeleteAiHoursMutation } from './api';
+import { useLive } from '../../lib/live';
 
 /**
  * The AI hours tab of the Mobile App page (D-042): the clinic's AI hours, each for every phone
@@ -76,7 +77,7 @@ const DeleteAiHours = ({
 
 /** How many phones and SIMs follow the hours, so the owner sees what a change reaches. */
 const FollowedBy = () => {
-  const { data } = useDevicesQuery({});
+  const { data } = useDevicesQuery({}, useLive());
   if (data === undefined) {
     return null;
   }
@@ -97,7 +98,7 @@ const FollowedBy = () => {
 };
 
 export const ClinicAiHours = () => {
-  const { data, isLoading, isError, error, refetch } = useAiHoursQuery();
+  const { data, isLoading, isError, error, refetch } = useAiHoursQuery(undefined, useLive());
   const canEdit = useCan('forwarding_schedules', 'write');
   const canDelete = useCan('forwarding_schedules', 'delete');
   const [editing, setEditing] = useState<Editing>();

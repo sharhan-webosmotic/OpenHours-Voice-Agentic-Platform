@@ -15,6 +15,7 @@ import { phoneTitle } from '../phones/SimCard';
 import { ListPager, usePage } from '../phones/ListPager';
 import { phoneModel } from '../phones/phoneDetails';
 import { useDevicesQuery, useSetCallRoutingMutation } from '../phones/api';
+import { useLive } from '../../lib/live';
 
 /**
  * What each routing is called: `short` on the switch, where three must fit beside a phone's
@@ -110,7 +111,7 @@ const RoutingChoice = ({
  * change it. Signed-out phones are listed too, and follow their setting once signed in again.
  */
 export const CallRoutingCard = () => {
-  const { data, isLoading, isError, error, refetch } = useDevicesQuery({});
+  const { data, isLoading, isError, error, refetch } = useDevicesQuery({}, useLive());
   const canEdit = useCan('devices', 'write');
   const headingId = useId();
   // Signed in first, as the Clinic phones tab lists them.

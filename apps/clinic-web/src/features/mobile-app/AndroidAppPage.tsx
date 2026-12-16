@@ -10,6 +10,7 @@ import { ClinicPhones } from '../phones/ClinicPhones';
 import { useDevicesQuery } from '../phones/api';
 import { MobileAppTabs, isTab, panelId, tabId, type TabId } from './MobileAppTabs';
 import { useAndroidApkUrlMutation } from './api';
+import { useLive } from '../../lib/live';
 
 /** Sends the browser to the signed link, which the storage serves as the APK itself. */
 const followLink = (url: string): void => {
@@ -27,7 +28,7 @@ const STEPS = [
   },
   {
     title: 'Sign in on the clinic phone',
-    body: 'Sign in with the clinic owner’s email and password. The phone then appears in the Clinic phones tab and follows the hours set in the AI hours tab.',
+    body: 'Sign in with the clinic owner’s email and password. The phone then appears in the Clinic phones tab and follows the hours set in the AI agent tab.',
   },
   {
     title: 'Make a test call',
@@ -119,7 +120,7 @@ export const AndroidAppPage = ({
   const toast = useToast();
   const canSeePhones = useCan('devices', 'read');
   const [params, setParams] = useSearchParams();
-  const { data: phones } = useDevicesQuery({}, { skip: !canSeePhones });
+  const { data: phones } = useDevicesQuery({}, { skip: !canSeePhones, ...useLive() });
   const requested = params.get('tab');
   const tab: TabId = isTab(requested) ? requested : 'phones';
 

@@ -5,7 +5,7 @@ import { cn } from '../../components/ui/cn';
 export const TABS = [
   { id: 'install', label: 'Install the app', Icon: Download },
   { id: 'phones', label: 'Clinic phones', Icon: Smartphone },
-  { id: 'hours', label: 'AI hours', Icon: Clock },
+  { id: 'hours', label: 'AI agent', Icon: Clock },
 ] as const;
 
 export type TabId = (typeof TABS)[number]['id'];
