@@ -88,7 +88,7 @@ describe('a leaked session-scoped app.platform cannot widen a tenant transaction
 
     await poisoned.query('BEGIN');
     // Exactly what withTenant issues, on a connection that is already escalated.
-    await poisoned.query(TENANT_SCOPE_SQL, [orgA.organisationId]);
+    await poisoned.query(TENANT_SCOPE_SQL, [orgA.organisationId, '']);
 
     // The row count did not move: the transaction is back to one organisation.
     expect(await countPatients()).toBe(1);
@@ -115,7 +115,7 @@ describe('a leaked session-scoped app.platform cannot widen a tenant transaction
     await poisoned.query(`SELECT set_config('app.org_id', $1, false)`, [orgB.organisationId]);
 
     await poisoned.query('BEGIN');
-    await poisoned.query(PLATFORM_SCOPE_SQL);
+    await poisoned.query(PLATFORM_SCOPE_SQL, ['']);
 
     expect(await countPatients()).toBe(2);
     const orgSetting = await poisoned.query<{ value: string }>(

@@ -61,9 +61,44 @@ export type TenantDb = Parameters<Parameters<typeof scopedClient.$transaction>[0
  * inside its own transaction, because a client-settable GUC cannot be the authority.
  * The real fix is tracked in docs/ROADMAP.md and must land before go-live.
  */
-export const TENANT_SCOPE_SQL = `SELECT set_config('app.org_id', $1, true), set_config('app.platform', '', true)`;
+export const TENANT_SCOPE_SQL = `SELECT set_config('app.org_id', $1, true), set_config('app.platform', '', true), set_config('app.actor', $2, true)`;
 
-export const PLATFORM_SCOPE_SQL = `SELECT set_config('app.platform', 'on', true), set_config('app.org_id', '', true)`;
+export const PLATFORM_SCOPE_SQL = `SELECT set_config('app.platform', 'on', true), set_config('app.org_id', '', true), set_config('app.actor', $1, true)`;
+
+/**
+ * Who is acting, for the change history trigger (D-041, prisma/sql/010).
+ *
+ * Set in the SAME statement as the scope, so it costs no round trip, and transaction-local
+ * like it, so it can never reach another request's transaction on a pooled connection. Ids,
+ * the role, the address and the user agent only: the same values every audit row carries.
+ * Empty outside a request, which the trigger records as SYSTEM.
+ */
+export const actorSetting = (): string => {
+  const context = getContext();
+  if (context === undefined) {
+    return '';
+  }
+
+  const kind =
+    context.deviceId !== undefined
+      ? 'DEVICE'
+      : context.role === 'VOICE_AGENT'
+        ? 'VOICE_AGENT'
+        : context.userId !== undefined
+          ? 'USER'
+          : 'SYSTEM';
+
+  // Undefined fields are left out by JSON.stringify, and read as NULL by the trigger.
+  return JSON.stringify({
+    kind,
+    userId: context.userId,
+    role: context.role,
+    deviceId: context.deviceId,
+    requestId: context.requestId,
+    ip: context.ipAddress,
+    userAgent: context.userAgent,
+  });
+};
 
 export type TenantContext = {
   readonly organisationId: string;
@@ -85,7 +120,7 @@ export const withTenant = async <T>(
   runInScope({ kind: 'tenant', organisationId: context.organisationId }, () =>
     withCommittedEvents(() =>
       scopedClient.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe(TENANT_SCOPE_SQL, context.organisationId);
+        await tx.$executeRawUnsafe(TENANT_SCOPE_SQL, context.organisationId, actorSetting());
         return fn(tx);
       }),
     ),
@@ -117,7 +152,7 @@ const recordScopeUse = async (reason: string): Promise<void> => {
     // Platform scope again: this is its own transaction, and `set_config(..., true)` is
     // transaction-local, so the setting from the caller's transaction does not reach here.
     // Without it, row-level security refuses an audit row that belongs to no organisation.
-    await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
+    await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL, actorSetting());
 
     const context = getContext();
     await tx.auditLog.create({
@@ -152,7 +187,7 @@ export const asSystem = async <T>(reason: string, fn: (db: TenantDb) => Promise<
 
     return withCommittedEvents(() =>
       scopedClient.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
+        await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL, actorSetting());
         return fn(tx);
       }),
     );
@@ -184,7 +219,7 @@ export const asAuthenticator = async <T>(
   runInScope({ kind: 'platform', reason }, () =>
     withCommittedEvents(() =>
       scopedClient.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
+        await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL, actorSetting());
         return fn(tx);
       }),
     ),
@@ -220,7 +255,7 @@ export const asOrganisationSystem = async <T>(
 
     return withCommittedEvents(() =>
       scopedClient.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL);
+        await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL, actorSetting());
         return fn(tx);
       }),
     );
