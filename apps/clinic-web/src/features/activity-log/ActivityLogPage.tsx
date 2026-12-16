@@ -13,6 +13,7 @@ import { useClinic } from '../clinic/api';
 import { ActivityEntry } from './ActivityEntry';
 import { useChangeHistoryQuery } from './api';
 import { SECTION_OPTIONS } from './describe';
+import { useLive } from '../../lib/live';
 
 /**
  * The Activity log (D-044): every record added, changed or removed in the clinic, newest
@@ -58,6 +59,8 @@ export const ActivityLogPage = () => {
     setCursors([undefined]);
   };
 
+  // The newest page re-reads on its own (lib/live.ts); an older page holds still while read.
+  const live = useLive();
   const { data, isLoading, isFetching, isError, error, refetch } = useChangeHistoryQuery(
     {
       ...(from === '' ? {} : { from }),
@@ -71,7 +74,7 @@ export const ActivityLogPage = () => {
       skip: clinicLoading,
       // New activity appears without a reload while the newest page is open. An older page
       // holds still, so it does not move under the reader.
-      ...(cursors.length === 1 ? { pollingInterval: 30_000, skipPollingIfUnfocused: true } : {}),
+      ...(cursors.length === 1 ? live : {}),
     },
   );
 

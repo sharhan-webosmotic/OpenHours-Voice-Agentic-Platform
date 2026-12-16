@@ -11,6 +11,7 @@ import { ageOn, formatDate, formatDateOfBirth, formatTime } from '../../lib/clin
 import { formatPhone } from '../../lib/phone';
 import { statusBadge, statusLabel } from '../appointments/status';
 import { usePatientSummaryQuery } from './api';
+import { useLive } from '../../lib/live';
 
 /**
  * The pieces of the patient directory that are more than a table cell, from the patients
@@ -37,7 +38,7 @@ import { usePatientSummaryQuery } from './api';
  * number the API does not return.
  */
 export const DirectoryHeader = ({ tools }: { readonly tools: ReactNode }) => {
-  const { data } = usePatientSummaryQuery();
+  const { data } = usePatientSummaryQuery(undefined, useLive());
 
   return (
     <Card

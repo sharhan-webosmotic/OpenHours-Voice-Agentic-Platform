@@ -14,6 +14,7 @@ import { ImportPatientsDialog } from './ImportPatientsDialog';
 import { PatientForm } from './PatientForm';
 import { usePatientsQuery } from './api';
 import { DIRECTORY_COLUMNS, DirectoryHeader, PatientRow } from './directory';
+import { useLive } from '../../lib/live';
 
 /**
  * The patient list, built from `docs/prototype/laptop-08-patients-list.png`.
@@ -70,11 +71,14 @@ export const PatientsPage = () => {
 
   const cursor = cursors[cursors.length - 1];
 
-  const { data, isLoading, isFetching, isError, error, refetch } = usePatientsQuery({
-    q: debounced === '' ? undefined : debounced,
-    cursor,
-    limit: PAGE_SIZE,
-  });
+  const { data, isLoading, isFetching, isError, error, refetch } = usePatientsQuery(
+    {
+      q: debounced === '' ? undefined : debounced,
+      cursor,
+      limit: PAGE_SIZE,
+    },
+    useLive(),
+  );
 
   return (
     <>
