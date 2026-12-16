@@ -228,7 +228,7 @@ export const SimCard = ({
           <p className="m-0 flex items-start gap-2 rounded-lg bg-warning-surface px-3 py-2 text-warning text-xs">
             <TriangleAlert size={14} aria-hidden="true" className="mt-px shrink-0" />
             Calls on this SIM reach the AI receptionist only after call forwarding is set up and
-            tested in the CallFlow app on this phone.
+            tested in the ClinicAI app on this phone.
           </p>
         )}
 

@@ -76,6 +76,8 @@ export const MAX_PAGE_SIZE = 100;
 export type ClinicDetail = repository.ClinicConfiguration & {
   readonly readiness: ClinicReadiness;
   readonly voiceAgent: VoiceAgentStatus;
+  /** The AI hours that forward calls to the agent; the dashboard decides Live or Offline. */
+  readonly aiHours: readonly repository.AnsweringAiHours[];
 };
 
 /** The one place the agent's state is worked out; every screen reads the result. */
@@ -239,6 +241,8 @@ export const getClinic = async (
       );
     }
 
+    const aiHours = await repository.findAnsweringAiHours(db, organisationId);
+
     /**
      * Audited because the page shows the state of the clinic's Sarvam secrets (whether each
      * exists and when it was set) beside its whole configuration. Ids only: which clinic was
@@ -256,6 +260,7 @@ export const getClinic = async (
       ...configuration,
       readiness: readinessFor(configuration),
       voiceAgent: agentStatusOf(configuration),
+      aiHours,
     };
   });
 };

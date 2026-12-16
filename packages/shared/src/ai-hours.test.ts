@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AI_HOURS_ALL_DAYS,
   AI_HOURS_DAY_BITS,
+  aiHoursActiveAt,
   aiHoursChangesSchema,
   aiHoursFieldsSchema,
   aiHoursOverlap,
@@ -108,5 +109,38 @@ describe('aiHoursFieldsSchema', () => {
 
   it('lets an edit send any subset of the fields', () => {
     expect(aiHoursChangesSchema.parse({ enabled: false })).toEqual({ enabled: false });
+  });
+});
+
+describe('aiHoursActiveAt', () => {
+  const KOLKATA = 'Asia/Kolkata';
+  const WEDNESDAY = AI_HOURS_DAY_BITS.WEDNESDAY;
+  // 2026-12-16 is a Wednesday. Kolkata is UTC+5:30, so 09:00Z is 14:30 there.
+  const afternoon = window(WEDNESDAY, at(14), at(16));
+
+  it('is active inside a window on its day, on the clinic clock', () => {
+    expect(aiHoursActiveAt([afternoon], new Date('2026-12-16T09:00:00Z'), KOLKATA)).toBe(true);
+  });
+
+  it('is not active before the start, at the end, or after it', () => {
+    expect(aiHoursActiveAt([afternoon], new Date('2026-12-16T08:00:00Z'), KOLKATA)).toBe(false);
+    expect(aiHoursActiveAt([afternoon], new Date('2026-12-16T10:30:00Z'), KOLKATA)).toBe(false);
+    expect(aiHoursActiveAt([afternoon], new Date('2026-12-16T11:00:00Z'), KOLKATA)).toBe(false);
+  });
+
+  it('is not active on a day the window does not name', () => {
+    // Thursday 17 December, 14:30 in Kolkata.
+    expect(aiHoursActiveAt([afternoon], new Date('2026-12-17T09:00:00Z'), KOLKATA)).toBe(false);
+  });
+
+  it('carries a window past midnight into the next day, even from Sunday into Monday', () => {
+    const overnight = window(SUNDAY, at(22), at(1));
+    // Monday 21 December, 00:30 and 01:30 in Kolkata.
+    expect(aiHoursActiveAt([overnight], new Date('2026-12-20T19:00:00Z'), KOLKATA)).toBe(true);
+    expect(aiHoursActiveAt([overnight], new Date('2026-12-20T20:00:00Z'), KOLKATA)).toBe(false);
+  });
+
+  it('is never active with no windows', () => {
+    expect(aiHoursActiveAt([], new Date('2026-12-16T09:00:00Z'), KOLKATA)).toBe(false);
   });
 });

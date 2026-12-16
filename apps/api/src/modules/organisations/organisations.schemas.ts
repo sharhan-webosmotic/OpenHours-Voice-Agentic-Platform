@@ -190,6 +190,14 @@ export const clinicDetailResponseSchema = z.object({
     state: z.enum(VOICE_AGENT_STATES),
     missing: z.array(z.enum(VOICE_AGENT_REQUIREMENTS)),
   }),
+  /** AI hours on a tested SIM of a signed-in phone: when calls actually reach the agent. */
+  aiHours: z.array(
+    z.object({
+      daysMask: z.number().int(),
+      startMinute: z.number().int(),
+      endMinute: z.number().int(),
+    }),
+  ),
 });
 
 export const createdOrganisationResponseSchema = z.object({

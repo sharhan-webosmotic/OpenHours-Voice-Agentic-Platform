@@ -13,10 +13,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { OverviewRange, OverviewResult } from '@clinicai/api-client';
-import type { VoiceAgentStatus } from '@clinicai/shared';
 import { cn } from '../../components/ui/cn';
 import { formatMoney } from '../../lib/clinicTime';
-import { VOICE_AGENT_BADGE, voiceAgentSentence } from '../../lib/voiceAgentState';
+import type { ShownAgent } from '../../lib/voiceAgentState';
 import { Sparkline } from './charts';
 
 /**
@@ -249,19 +248,19 @@ export const AiRevenueCard = ({ totals }: { readonly totals: OverviewResult['aiR
  * worked, with completed, pending and cancelled beside it (the calendar's own words, 2026-11-27)
  * and the next patient under them.
  *
- * "Live" is the server's verdict on the agent. The reference's "Call Forwarding active" is
- * NOT drawn: forwarding is the Android app, which is built last and does not exist.
+ * "Live" means the agent is set up AND it is inside the clinic's AI hours right now; outside
+ * them it reads "Offline", because the phone keeps the calls at the clinic (2026-12-16).
  */
 export const HeroCard = ({
   timeZone,
-  voiceAgent,
+  agent,
   today,
   now,
   revenue,
 }: {
   readonly timeZone: string;
-  /** The server's verdict on the agent, from the clinic. Undefined while it loads. */
-  readonly voiceAgent: VoiceAgentStatus | undefined;
+  /** The agent as shown now, from the clinic. Undefined while it loads. */
+  readonly agent: ShownAgent | undefined;
   readonly today: TodayCounts | undefined;
   readonly now: Date;
   readonly revenue: ReactNode;
@@ -272,7 +271,7 @@ export const HeroCard = ({
     day: 'numeric',
     month: 'long',
   }).format(now);
-  const state = voiceAgent?.state;
+  const state = agent?.state;
   const hasRevenue = revenue !== null;
 
   return (
@@ -317,13 +316,11 @@ export const HeroCard = ({
                       : 'bg-inverse/50',
                 )}
               />
-              {voiceAgent === undefined ? '…' : VOICE_AGENT_BADGE[voiceAgent.state].label}
+              {agent === undefined ? '…' : agent.label}
             </span>
           </div>
           <p className="m-0 max-w-[440px] pt-1 text-inverse/75 text-sm fit-short:text-xs">
-            {voiceAgent === undefined
-              ? 'Checking on your AI receptionist…'
-              : voiceAgentSentence(voiceAgent)}
+            {agent === undefined ? 'Checking on your AI receptionist…' : agent.sentence}
           </p>
         </div>
 

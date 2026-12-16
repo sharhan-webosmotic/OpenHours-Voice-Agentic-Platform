@@ -354,19 +354,19 @@ export const AppShell = ({
             {/* `aria-label` because there are two navigation landmarks on some pages. */}
             <nav aria-label="Main" className="flex min-h-0 flex-col gap-5 overflow-y-auto pt-2">
               {groupsOf(menu).map((group, index) => (
-                <div key={group.label} className="flex flex-col gap-1">
-                  {rail ? (
-                    index > 0 && (
-                      <span
-                        aria-hidden="true"
-                        className="mx-2 mb-1 border-border-chrome border-t"
-                      />
-                    )
-                  ) : (
-                    <span className="whitespace-nowrap px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
-                      {group.label}
-                    </span>
-                  )}
+                <div key={group.label ?? 'main'} className="flex flex-col gap-1">
+                  {rail
+                    ? index > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="mx-2 mb-1 border-border-chrome border-t"
+                        />
+                      )
+                    : group.label !== null && (
+                        <span className="whitespace-nowrap px-3 pb-1 font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.8px]">
+                          {group.label}
+                        </span>
+                      )}
                   {group.items.map((item) => (
                     <NavLink
                       key={item.path}
@@ -443,7 +443,9 @@ export const AppShell = ({
 
 /**
  * The menu in two groups: the day's work, then how the clinic is set up. By path, so the
- * permission matrix still decides what appears and this only decides where.
+ * permission matrix still decides what appears and this only decides where. The day's work
+ * has no heading (removed on the clinic's request, 2026-12-16): it is the menu's first group,
+ * so it needs no name, and "Clinic" still marks where the setup pages start.
  */
 const SETUP_PATHS: ReadonlySet<string> = new Set([
   '/services',
@@ -455,9 +457,9 @@ const SETUP_PATHS: ReadonlySet<string> = new Set([
 
 const groupsOf = (
   menu: readonly NavItem[],
-): readonly { readonly label: string; readonly items: readonly NavItem[] }[] =>
+): readonly { readonly label: string | null; readonly items: readonly NavItem[] }[] =>
   [
-    { label: 'Workspace', items: menu.filter((item) => !SETUP_PATHS.has(item.path)) },
+    { label: null, items: menu.filter((item) => !SETUP_PATHS.has(item.path)) },
     { label: 'Clinic', items: menu.filter((item) => SETUP_PATHS.has(item.path)) },
   ].filter((group) => group.items.length > 0);
 

@@ -374,7 +374,9 @@ describe('the reports page', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
     });
-    expect(screen.getByText('The PDF is exactly the report previewed below.')).toBeInTheDocument();
+    // The explanatory lines were removed on the clinic's request (2026-12-16).
+    expect(screen.queryByText(/exactly the report previewed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/in the period/)).not.toBeInTheDocument();
   });
 
   it('previews a quick period as soon as it is chosen, and shows it as chosen', async () => {

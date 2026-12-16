@@ -40,6 +40,12 @@ export const MEDICINE_SERVICE_ID = '0199ff00-0000-7000-8000-00000000f446';
 export const SERVICE_ID = '0199ff00-0000-7000-8000-00000000f444';
 export const APPOINTMENT_ID = '0199ff00-0000-7000-8000-000000010555';
 
+/** AI hours that cover every minute of the week, so a set-up agent reads Live at any time. */
+export const ALWAYS_ON_AI_HOURS = [
+  { daysMask: 127, startMinute: 0, endMinute: 720 },
+  { daysMask: 127, startMinute: 720, endMinute: 0 },
+] as const;
+
 export const clinic: ClinicDetailView = {
   organisation: {
     id: ORGANISATION_ID,
@@ -147,6 +153,8 @@ export const clinic: ClinicDetailView = {
     state: 'NOT_CONFIGURED',
     missing: ['SARVAM_APP', 'SARVAM_DEPLOYMENT', 'AGENT_NUMBER', 'TOOL_SECRET', 'WEBHOOK_SECRET'],
   },
+  // No phone forwards calls yet.
+  aiHours: [],
   readiness: {
     ready: true,
     satisfiedCount: 10,

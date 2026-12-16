@@ -217,7 +217,7 @@ const PhoneHeader = ({
         value={
           [
             phone.androidVersion === null ? null : `Android ${phone.androidVersion}`,
-            phone.appVersion === null ? null : `CallFlow ${phone.appVersion}`,
+            phone.appVersion === null ? null : `ClinicAI ${phone.appVersion}`,
           ]
             .filter((part) => part !== null)
             .join(' · ') || 'Not reported'
@@ -261,7 +261,7 @@ const PhoneDetail = ({ deviceId }: { readonly deviceId: string }) => {
       {sims.length === 0 ? (
         <EmptyState
           title="No SIM reported"
-          body="The phone has not reported a SIM yet. Open CallFlow on the phone and allow it to read the SIM cards."
+          body="The phone has not reported a SIM yet. Open the ClinicAI app on the phone and allow it to read the SIM cards."
         />
       ) : (
         <div
@@ -322,7 +322,7 @@ const PhonesBody = ({ onInstall }: { readonly onInstall: (() => void) | undefine
     return (
       <EmptyState
         title="No phone signed in yet"
-        body="Install CallFlow on the clinic's Android phone, then sign in on it with the clinic owner's email and password. It appears here once it has signed in."
+        body="Install the ClinicAI app on the clinic's Android phone, then sign in on it with the clinic owner's email and password. It appears here once it has signed in."
         action={
           onInstall === undefined ? undefined : (
             <Button onClick={onInstall}>
