@@ -67,6 +67,16 @@ const applyAll = async (): Promise<void> => {
       }
     }
 
+    /**
+     * On EVERY run, not once: a table added by a migration after 010 was applied needs its
+     * change history trigger too (D-041), and the files above never run twice. Adds only the
+     * triggers that are missing, so a run with nothing new takes no lock.
+     */
+    const { rows } = await client.query<{ attached: number }>(
+      'SELECT history.attach_change_triggers() AS attached',
+    );
+    out(`change history triggers added: ${String(rows[0]?.attached ?? 0)}`);
+
     // Local and test databases need app_user to be able to connect. The password comes
     // from the environment, never from the SQL, and this is skipped when it is absent so
     // production credentials stay under an operator's control.
