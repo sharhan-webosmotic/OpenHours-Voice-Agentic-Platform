@@ -1199,6 +1199,14 @@ overview's card and its trend, the card's link (`?attention=flagged`), and the C
 Answered, Missed) in place of the status list and the separate flag filter. The row's badge is
 unchanged: "Needs attention" for a flagged call, how it ended for an unanswered one.
 
+**Amended 2026-12-18: the overview shows totals.** The clinic asked for it. The "Needs
+Attention" and "Awaiting confirmation" cards count everything in that state now, on any date,
+whatever range is chosen: every call needing attention, and every appointment still SCHEDULED,
+past visits included. Under each is how many of that total came in today. The period selector
+still drives the cards' trend lines. "Awaiting confirmation" opens the Appointments list of every
+SCHEDULED visit, and "Needs Attention" opens the Calls filter with no date. Because a call is
+never cleared, the Needs Attention total only grows until a "handled" state exists.
+
 **Why:** a call the agent cannot handle is one reception has to return, and the agent is the only
 party that knows it at the end of the call. A flag the clinic cannot clear avoids a permission
 change, and the date filter keeps the list workable.

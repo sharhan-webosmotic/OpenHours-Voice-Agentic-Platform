@@ -1188,7 +1188,7 @@ describe('the lists the overview cards open (2026-11-27)', () => {
         !request.path.includes('/agenda'),
     );
 
-  it('awaiting confirmation: every visit still scheduled from now, on any date', async () => {
+  it('awaiting confirmation: every visit still scheduled, on any date, past ones too', async () => {
     const stub = signedIn();
     renderWith(<AppointmentsPage />, stub, ['/appointments?scope=awaiting']);
 
@@ -1198,8 +1198,8 @@ describe('the lists the overview cards open (2026-11-27)', () => {
     });
     const path = listRequest(stub)?.path ?? '';
     expect(path).toContain('status=SCHEDULED');
-    expect(path).toContain('from=');
-    // No end: an unconfirmed visit next month still needs confirming.
+    // No start and no end: a visit not yet confirmed counts whenever it is (2026-12-18).
+    expect(path).not.toMatch(/[?&]from=/);
     expect(path).not.toMatch(/[?&]to=/);
   });
 

@@ -1,4 +1,5 @@
 import type { TenantDb } from '../../db/tenant-client.js';
+import { UNANSWERED_CALL_STATUSES } from '../calls/calls.repository.js';
 
 /**
  * The only place in the analytics module that touches Prisma (apps/api/CLAUDE.md).
@@ -132,22 +133,54 @@ export const callsBetween = async (
   }));
 };
 
-/** Upcoming appointments still awaiting confirmation, with when each request arrived. */
+/**
+ * Every appointment still awaiting confirmation, on any date, with when each request arrived.
+ * The card is a count of what is in that state now (2026-12-18), not of a period.
+ */
 export const pendingRequests = async (
   db: TenantDb,
   organisationId: string,
-  now: Date,
   doctorId: string | undefined,
 ): Promise<readonly { readonly createdAt: Date }[]> =>
   db.appointment.findMany({
     where: {
       organisationId,
       status: 'SCHEDULED',
-      startAt: { gte: now },
       ...(doctorId === undefined ? {} : { doctorId }),
     },
     select: { createdAt: true },
     take: ROW_CAP,
+  });
+
+/**
+ * How many calls need attention now, on any date (2026-12-18): the agent flagged them, or they
+ * ended unanswered. The same set as the Calls page's "Needs attention" filter (D-037). With
+ * `within`, only those that began in `[from, to)`, which is how "+N today" is counted.
+ */
+export const countCallsNeedingAttention = async (
+  db: TenantDb,
+  organisationId: string,
+  doctorId: string | undefined,
+  within?: { readonly from: Date; readonly to: Date },
+): Promise<number> =>
+  db.call.count({
+    where: {
+      organisationId,
+      AND: [
+        { OR: [{ needsAttention: true }, { status: { in: [...UNANSWERED_CALL_STATUSES] } }] },
+        ...(within === undefined
+          ? []
+          : [
+              {
+                OR: [
+                  { startedAt: { gte: within.from, lt: within.to } },
+                  { startedAt: null, createdAt: { gte: within.from, lt: within.to } },
+                ],
+              },
+            ]),
+      ],
+      ...(doctorId === undefined ? {} : { appointment: { doctorId } }),
+    },
   });
 
 /**

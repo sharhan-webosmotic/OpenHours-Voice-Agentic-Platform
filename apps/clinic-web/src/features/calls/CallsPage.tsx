@@ -200,7 +200,7 @@ export const CallsPage = () => {
 
   /**
    * The overview's cards open this page already filtered (2026-11-27): "Calls Answered" with
-   * `?day=&direction=INBOUND&status=COMPLETED`, "Needs Attention" with `?day=&attention=flagged`.
+   * `?day=&direction=INBOUND&status=COMPLETED`, "Needs Attention" with `?attention=flagged`, on any date.
    * Read once as the filters' starting values, each checked, so a hand-edited link that names
    * no real value is ignored rather than sent.
    */

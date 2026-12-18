@@ -289,7 +289,7 @@ export const overviewWeek: OverviewResult = {
     callsAnswered: { value: 6, previous: 4 },
     aiBookings: { value: 3, previous: 0 },
     bookingRequests: { value: 2, today: 1 },
-    needsAttention: { value: 1, previous: 2 },
+    needsAttention: { value: 4, today: 1 },
   },
   daily: [
     '2026-10-28',
