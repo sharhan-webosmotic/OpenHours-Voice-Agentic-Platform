@@ -9,6 +9,9 @@ import { withCommittedEvents } from './committed-events.js';
 import { logSlowQuery, poolErrorLogging } from './observability.js';
 import { buildTenantExtension } from './tenant-extension.js';
 import { runInScope } from './tenant-scope.js';
+import { transactionOptions, type TransactionLimits } from './transaction-limits.js';
+
+export type { TransactionLimits } from './transaction-limits.js';
 
 /**
  * The first of the two isolation locks: the application lock.
@@ -132,13 +135,14 @@ export type TenantContext = {
 export const withTenant = async <T>(
   context: TenantContext,
   fn: (db: TenantDb) => Promise<T>,
+  limits?: TransactionLimits,
 ): Promise<T> =>
   runInScope({ kind: 'tenant', organisationId: context.organisationId }, () =>
     withCommittedEvents(() =>
       scopedClient.$transaction(async (tx) => {
         await tx.$executeRawUnsafe(TENANT_SCOPE_SQL, context.organisationId, actorSetting());
         return fn(tx);
-      }),
+      }, transactionOptions(limits)),
     ),
   );
 
@@ -263,6 +267,7 @@ export const asOrganisationSystem = async <T>(
   reason: string,
   organisationId: string,
   fn: (db: TenantDb) => Promise<T>,
+  limits?: TransactionLimits,
 ): Promise<T> =>
   runInScope({ kind: 'platform-organisation', reason, organisationId }, async () => {
     await recordScopeUse(`${reason} (organisation ${organisationId})`);
@@ -273,7 +278,7 @@ export const asOrganisationSystem = async <T>(
       scopedClient.$transaction(async (tx) => {
         await tx.$executeRawUnsafe(PLATFORM_SCOPE_SQL, actorSetting());
         return fn(tx);
-      }),
+      }, transactionOptions(limits)),
     );
   });
 

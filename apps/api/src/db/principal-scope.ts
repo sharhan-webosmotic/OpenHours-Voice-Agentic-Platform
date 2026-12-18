@@ -1,6 +1,12 @@
 import { isPlatformRole, type Role } from '@clinicai/shared';
 import { NotFoundError, UnauthorizedError } from '../common/errors.js';
-import { asOrganisationSystem, asSystem, withTenant, type TenantDb } from './tenant-client.js';
+import {
+  asOrganisationSystem,
+  asSystem,
+  withTenant,
+  type TenantDb,
+  type TransactionLimits,
+} from './tenant-client.js';
 
 /**
  * Runs `fn` under whichever database scope the principal's role actually has.
@@ -44,9 +50,10 @@ export const withOrganisationScope = async <T>(
   organisationId: string,
   reason: string,
   fn: (db: TenantDb) => Promise<T>,
+  limits?: TransactionLimits,
 ): Promise<T> => {
   if (isPlatformRole(principal.role)) {
-    return asOrganisationSystem(reason, organisationId, fn);
+    return asOrganisationSystem(reason, organisationId, fn, limits);
   }
 
   if (principal.organisationId !== organisationId) {
@@ -63,7 +70,7 @@ export const withOrganisationScope = async <T>(
     );
   }
 
-  return withTenant({ organisationId }, fn);
+  return withTenant({ organisationId }, fn, limits);
 };
 
 export const withPrincipalScope = async <T>(

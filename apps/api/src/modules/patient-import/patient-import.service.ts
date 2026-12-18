@@ -4,7 +4,7 @@ import { organisationInScope } from '../../common/organisation-scope.js';
 import { requirePermission, type Principal } from '../../common/permissions.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
 import { record } from '../audit/audit.service.js';
-import { createWithin } from '../patients/patients.service.js';
+import { clinicToday, createWithin } from '../patients/patients.service.js';
 import { buildTemplate, parseWorkbook, type ParsedRow } from './patient-import.parse.js';
 import * as repository from './patient-import.repository.js';
 
@@ -21,6 +21,17 @@ import * as repository from './patient-import.repository.js';
  * patient already registered or an earlier row of the file. The same phone with another name
  * is NOT a duplicate: families share a number, and the clinic registers each of them.
  */
+
+/**
+ * How long the import's one transaction may run: 60 seconds, against Prisma's default of 5.
+ *
+ * Every patient goes through `createWithin`, so a full file of 1,000 rows is a few thousand
+ * statements. On 2026-12-18 such a file took 5,002 ms and the default limit rolled the whole
+ * file back with a 500, after a rehearsal of the same size had taken 4.6 s. The work is
+ * bounded by the file's own cap of 1,000 rows, so a limit far above what that needs is safe:
+ * only something genuinely wrong, such as a lock held elsewhere, would reach it.
+ */
+export const IMPORT_TRANSACTION_TIMEOUT_MS = 60_000;
 
 export type ImportSkip = {
   readonly row: number;
@@ -66,55 +77,63 @@ export const importPatients = async (
     .filter((row): row is ImportProblem => !row.ok)
     .map((row) => ({ row: row.row, errors: row.errors }));
 
-  return withOrganisationScope(principal, organisationId, 'patients.import', async (db) => {
-    const registered = await repository.registeredOnPhones(db, organisationId, [
-      ...new Set(valid.map((row) => row.input.phone)),
-    ]);
-    const seen = new Set(registered.map((patient) => keyOf(patient.phone, patient.fullName)));
-    const inFile = new Set<string>();
+  return withOrganisationScope(
+    principal,
+    organisationId,
+    'patients.import',
+    async (db) => {
+      const registered = await repository.registeredOnPhones(db, organisationId, [
+        ...new Set(valid.map((row) => row.input.phone)),
+      ]);
+      const seen = new Set(registered.map((patient) => keyOf(patient.phone, patient.fullName)));
+      const inFile = new Set<string>();
 
-    const skipped: ImportSkip[] = [];
-    const toCreate: { readonly row: number; readonly input: PatientInput }[] = [];
-    for (const row of valid) {
-      const key = keyOf(row.input.phone, row.input.fullName);
-      if (seen.has(key)) {
-        skipped.push({ row: row.row, reason: 'ALREADY_REGISTERED' });
-      } else if (inFile.has(key)) {
-        skipped.push({ row: row.row, reason: 'DUPLICATE_IN_FILE' });
-      } else {
-        inFile.add(key);
-        toCreate.push(row);
+      const skipped: ImportSkip[] = [];
+      const toCreate: { readonly row: number; readonly input: PatientInput }[] = [];
+      for (const row of valid) {
+        const key = keyOf(row.input.phone, row.input.fullName);
+        if (seen.has(key)) {
+          skipped.push({ row: row.row, reason: 'ALREADY_REGISTERED' });
+        } else if (inFile.has(key)) {
+          skipped.push({ row: row.row, reason: 'DUPLICATE_IN_FILE' });
+        } else {
+          inFile.add(key);
+          toCreate.push(row);
+        }
       }
-    }
 
-    if (!dryRun) {
-      for (const row of toCreate) {
-        await createWithin(db, principal, organisationId, row.input);
+      if (!dryRun && toCreate.length > 0) {
+        // Read once for the file, not once per row: it is the same day for every patient.
+        const today = await clinicToday(db, organisationId);
+        for (const row of toCreate) {
+          await createWithin(db, principal, organisationId, row.input, today);
+        }
       }
-    }
 
-    await record(db, {
-      action: 'patient.imported',
-      entityType: 'patient',
-      // Counts only: which rows and how many, never a value from one.
-      metadata: {
+      await record(db, {
+        action: 'patient.imported',
+        entityType: 'patient',
+        // Counts only: which rows and how many, never a value from one.
+        metadata: {
+          dryRun,
+          rowCount: rows.length,
+          createdCount: dryRun ? 0 : toCreate.length,
+          skippedCount: skipped.length,
+          invalidCount: invalid.length,
+        },
+      });
+
+      return {
         dryRun,
-        rowCount: rows.length,
-        createdCount: dryRun ? 0 : toCreate.length,
-        skippedCount: skipped.length,
-        invalidCount: invalid.length,
-      },
-    });
-
-    return {
-      dryRun,
-      totalRows: rows.length,
-      toCreate: toCreate.length,
-      created: dryRun ? 0 : toCreate.length,
-      skipped,
-      invalid,
-    };
-  });
+        totalRows: rows.length,
+        toCreate: toCreate.length,
+        created: dryRun ? 0 : toCreate.length,
+        skipped,
+        invalid,
+      };
+    },
+    { timeoutMs: IMPORT_TRANSACTION_TIMEOUT_MS },
+  );
 };
 
 /** The template, as the file itself: small and the same for every clinic. */

@@ -132,8 +132,14 @@ export type PatientDetail = PatientView & {
  */
 const toDay = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
 
-/** The clinic's own date today, which decides whether a patient is still a minor. */
-const clinicToday = async (db: TenantDb, organisationId: string): Promise<string> =>
+/**
+ * The clinic's own date today, which decides whether a patient is still a minor.
+ *
+ * Exported for the patient import, which reads it ONCE for a whole file and hands it to every
+ * `createWithin`. Read per row, it was one query of 1,000 inside a transaction that has to
+ * finish within its time limit (D-030).
+ */
+export const clinicToday = async (db: TenantDb, organisationId: string): Promise<string> =>
   clinicDayOf(new Date(), await organisationTimeZone(db, organisationId));
 
 type GuardianState = {
@@ -437,6 +443,8 @@ export const createWithin = async (
   principal: Principal,
   organisationId: string,
   input: PatientInput,
+  /** The clinic's date today, from `clinicToday`, when the caller already holds it. */
+  today?: string,
 ): Promise<{ readonly patientId: string }> => {
   requirePermission('patients', 'write', principal);
 
@@ -446,7 +454,7 @@ export const createWithin = async (
   refuseGuardianGaps(
     { dateOfBirth: input.dateOfBirth, guardianName, guardianRelationship, consented },
     input.dateOfBirth !== null,
-    await clinicToday(db, organisationId),
+    today ?? (await clinicToday(db, organisationId)),
   );
 
   const patientId = await repository.create(db, organisationId, {

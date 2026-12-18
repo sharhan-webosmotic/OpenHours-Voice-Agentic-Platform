@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
 import request from 'supertest';
+import { PATIENT_IMPORT_MAX_ROWS } from '@clinicai/shared';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/common/passwords.js';
 import { uuidV7 } from '../src/common/uuid.js';
@@ -159,6 +161,54 @@ describe('importing patients', () => {
     expect(audited?.metadata).toMatchObject({ dryRun: false, createdCount: 1 });
     expect(JSON.stringify(audited?.metadata)).not.toContain('Audit Synthetic Import');
     expect(JSON.stringify(audited?.metadata)).not.toContain('9811100040');
+  }, 120_000);
+
+  it('imports a full file of 1,000 patients in one transaction (2026-12-18)', async () => {
+    // A full file once ran 5,002 ms against the 5-second default and was rolled back whole.
+    // The import now has its own limit, and reads the clinic's date once, not once per row.
+    const rows = Array.from(
+      { length: PATIENT_IMPORT_MAX_ROWS },
+      (_, i) => [`Bulk Synthetic ${String(i).padStart(4, '0')}`, String(9812000000 + i)] as const,
+    );
+
+    const response = await importPatients(
+      app,
+      await tokenFor('owner'),
+      await patientWorkbook(rows),
+      false,
+    );
+
+    expect(response.status).toBe(201);
+    expect(jsonBody<Summary>(response)).toMatchObject({
+      totalRows: PATIENT_IMPORT_MAX_ROWS,
+      created: PATIENT_IMPORT_MAX_ROWS,
+      skipped: [],
+      invalid: [],
+    });
+    expect(await countNamed('Bulk Synthetic')).toBe(PATIENT_IMPORT_MAX_ROWS);
+  }, 180_000);
+
+  it('still refuses a patient under 18 with no guardian, and saves none of the file', async () => {
+    // The clinic's date is now read once per file: the minor check must still use it.
+    const tenYearsAgo = new Date();
+    tenYearsAgo.setUTCFullYear(tenYearsAgo.getUTCFullYear() - 10);
+    const minor = [
+      String(tenYearsAgo.getUTCDate()).padStart(2, '0'),
+      String(tenYearsAgo.getUTCMonth() + 1).padStart(2, '0'),
+      String(tenYearsAgo.getUTCFullYear()),
+    ].join('/');
+
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet('Patients');
+    sheet.addRow(['Full name', 'Phone', 'Date of birth']);
+    sheet.addRow(['Minor Synthetic Adult', '9811100050', '14/05/1990']);
+    sheet.addRow(['Minor Synthetic Child', '9811100051', minor]);
+    const file = Buffer.from(await book.xlsx.writeBuffer());
+
+    const response = await importPatients(app, await tokenFor('owner'), file, false);
+
+    expect(response.status).toBe(400);
+    expect(await countNamed('Minor Synthetic')).toBe(0);
   }, 120_000);
 });
 
