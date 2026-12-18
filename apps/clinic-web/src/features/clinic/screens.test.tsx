@@ -1084,10 +1084,13 @@ describe('the overview', () => {
     const bookings = screen.getByRole('heading', { name: 'AI Bookings' }).closest('section');
     const attention = screen.getByRole('heading', { name: 'Needs Attention' }).closest('section');
 
-    // 6 against 4 is +50%; 1 against 2 is −50%.
+    // 6 against 4 is +50%.
     expect(within(calls as HTMLElement).getByText('6')).toBeInTheDocument();
     expect(within(calls as HTMLElement).getByText('+50%')).toBeInTheDocument();
-    expect(within(attention as HTMLElement).getByText('−50%')).toBeInTheDocument();
+    // Needs Attention is a total on any date, with how many of it came in today.
+    expect(within(attention as HTMLElement).getByText('4')).toBeInTheDocument();
+    expect(within(attention as HTMLElement).getByText('+1 today')).toBeInTheDocument();
+    expect(within(attention as HTMLElement).queryByText(/vs /)).toBe(null);
 
     /**
      * 3 against 0 has no percentage, and "New" is what it says rather than "+Infinity%" or
@@ -1224,9 +1227,7 @@ describe('the overview', () => {
       /^\/appointments\?scope=ai&madeOn=\d{4}-\d{2}-\d{2}$/,
     );
     expect(await linkOf('Awaiting confirmation')).toBe('/appointments?scope=awaiting');
-    expect(await linkOf('Needs Attention')).toMatch(
-      /^\/calls\?day=\d{4}-\d{2}-\d{2}&attention=flagged$/,
-    );
+    expect(await linkOf('Needs Attention')).toMatch(/^\/calls\?attention=flagged$/);
     expect(screen.queryByRole('heading', { name: 'Booking Requests' })).not.toBeInTheDocument();
   });
 

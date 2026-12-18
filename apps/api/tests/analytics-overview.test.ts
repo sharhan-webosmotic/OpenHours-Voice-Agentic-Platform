@@ -226,20 +226,29 @@ describe('the overview, last 7 days', () => {
   });
 
   // The same calls the Calls page's "Needs attention" filter lists (D-037, amended 2026-12-11).
-  it('counts the unanswered calls and the ones the agent flagged as needing attention', async () => {
+  it('counts every call needing attention on any date, unanswered or flagged, and those today', async () => {
     const result = await overview(owner, undefined, '7d', NOW);
 
-    // This week: missed 30 Oct, failed 1 Nov, and the answered call flagged on 2 Nov = 3.
-    // Last week: three missed = 3.
-    expect(result.kpis.needsAttention).toEqual({ value: 3, previous: 3 });
+    // A total, not the range (2026-12-18). This week: missed 30 Oct, failed 1 Nov and the
+    // answered call flagged on 2 Nov. Before it: three missed. 6, and none on 3 Nov.
+    expect(result.kpis.needsAttention).toEqual({ value: 6, today: 0 });
+    // The range changes the chart, never the total.
+    expect((await overview(owner, undefined, 'today', NOW)).kpis.needsAttention.value).toBe(6);
   });
 
-  it('counts requests still awaiting confirmation, and those that arrived today', async () => {
+  it('counts only the calls of the clinic day it is as today, not later ones', async () => {
+    // On 1 Nov the failed call is today. The flagged call of 2 Nov is later and is not.
+    const onFirst = await overview(owner, undefined, '7d', at('2026-11-01', 20));
+
+    expect(onFirst.kpis.needsAttention.today).toBe(1);
+  });
+
+  it('counts every request still awaiting confirmation, past ones too, and those today', async () => {
     const result = await overview(owner, undefined, '7d', NOW);
 
-    // SCHEDULED and upcoming: the 1 Nov and 3 Nov bookings = 2, of which 3 Nov is today = 1.
-    // The fixture's own appointment is in the past and does not count.
-    expect(result.kpis.bookingRequests).toEqual({ value: 2, today: 1 });
+    // SCHEDULED on any date (2026-12-18): the 1 Nov and 3 Nov bookings and the fixture's own
+    // past appointment = 3. Of those, the 3 Nov booking arrived today = 1.
+    expect(result.kpis.bookingRequests).toEqual({ value: 3, today: 1 });
   });
 
   it('totals current bills for completed AI visits by clinic day, including rescheduled visits', async () => {

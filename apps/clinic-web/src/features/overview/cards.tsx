@@ -475,6 +475,25 @@ export const Change = ({
   );
 };
 
+/** "+3 today": how many of a card's total came in today, for the cards that show a total. */
+const AddedToday = ({
+  count,
+  what,
+}: {
+  readonly count: number | undefined;
+  readonly what: string;
+}) =>
+  count === undefined ? (
+    <span>&nbsp;</span>
+  ) : (
+    <>
+      <span className="inline-flex h-5 items-center rounded-full bg-success-surface px-1.5 font-semibold text-success">
+        +{count} today
+      </span>
+      <span className="text-muted">{what}</span>
+    </>
+  );
+
 export const KpiRow = ({
   overview,
   range,
@@ -512,18 +531,7 @@ export const KpiRow = ({
         icon={Inbox}
         tone="orange"
         value={overview?.kpis.bookingRequests.value}
-        detail={
-          overview === undefined ? (
-            <span>&nbsp;</span>
-          ) : (
-            <>
-              <span className="inline-flex h-5 items-center rounded-full bg-success-surface px-1.5 font-semibold text-success">
-                +{overview.kpis.bookingRequests.today} today
-              </span>
-              <span className="text-muted">booked today</span>
-            </>
-          )
-        }
+        detail={<AddedToday count={overview?.kpis.bookingRequests.today} what="booked today" />}
         trend={daily.map((day) => day.bookingRequests)}
         to="/appointments?scope=awaiting"
       />
@@ -532,9 +540,9 @@ export const KpiRow = ({
         icon={TriangleAlert}
         tone="red"
         value={overview?.kpis.needsAttention.value}
-        detail={<Change metric={overview?.kpis.needsAttention} range={range} />}
+        detail={<AddedToday count={overview?.kpis.needsAttention.today} what="came in today" />}
         trend={daily.map((day) => day.needsAttention)}
-        to={`/calls?day=${today}&attention=flagged`}
+        to="/calls?attention=flagged"
       />
     </div>
   );

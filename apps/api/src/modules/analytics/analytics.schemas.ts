@@ -50,13 +50,16 @@ export const overviewResponseSchema = z.object({
   kpis: z.object({
     callsAnswered: metric,
     aiBookings: metric,
-    /** Upcoming appointments still awaiting confirmation, and how many arrived today. */
+    /** Appointments still awaiting confirmation on any date, and how many arrived today. */
     bookingRequests: z.object({
       value: z.number().int().nonnegative(),
       today: z.number().int().nonnegative(),
     }),
-    /** Calls that ended without being answered: missed, abandoned or failed. */
-    needsAttention: metric,
+    /** Calls needing attention on any date (flagged, or unanswered), and how many today. */
+    needsAttention: z.object({
+      value: z.number().int().nonnegative(),
+      today: z.number().int().nonnegative(),
+    }),
   }),
   daily: z.array(
     z.object({

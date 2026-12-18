@@ -167,8 +167,8 @@ export const AppointmentsPage = () => {
 
   /**
    * A LIST THE OVERVIEW'S CARDS OPEN (2026-11-27), kept in the URL so a refresh keeps it.
-   * `scope=awaiting` is "Awaiting confirmation": every visit still SCHEDULED from now on, on any
-   * date. `scope=ai&madeOn=` is "AI Bookings": what the agent booked on that day, whenever the
+   * `scope=awaiting` is "Awaiting confirmation": every visit still SCHEDULED, on any date, past
+   * ones too (2026-12-18). `scope=ai&madeOn=` is "AI Bookings": what the agent booked on that day, whenever the
    * visit is. Each counts the same rows as its card.
    */
   const scopeParam = params.get('scope');
@@ -179,8 +179,6 @@ export const AppointmentsPage = () => {
       : scopeParam === 'ai' && isClinicDay(madeOnParam)
         ? { kind: 'ai', madeOn: madeOnParam }
         : undefined;
-  // "From now" is fixed when the list opens: a fresh instant per render would be a new query.
-  const [openedAt] = useState(() => new Date().toISOString());
 
   const clearScope = (): void => {
     const next = new URLSearchParams(params);
@@ -285,12 +283,7 @@ export const AppointmentsPage = () => {
       ...(bookedBy === '' ? {} : { source: bookedBy as 'VOICE_AGENT' | 'DASHBOARD' }),
       ...(doctorFilter === '' ? {} : { doctorId: doctorFilter }),
       sort,
-      ...(scope?.kind === 'awaiting'
-        ? {
-            status: ['SCHEDULED' as const],
-            ...(period === undefined ? { from: openedAt } : {}),
-          }
-        : {}),
+      ...(scope?.kind === 'awaiting' ? { status: ['SCHEDULED' as const] } : {}),
       ...(scope?.kind === 'ai'
         ? {
             bookedBy: 'AI' as const,
@@ -534,7 +527,7 @@ export const AppointmentsPage = () => {
             <ScopeBar
               label={
                 scope.kind === 'awaiting'
-                  ? 'Awaiting confirmation: upcoming visits not yet confirmed, on any date'
+                  ? 'Awaiting confirmation: visits not yet confirmed, on any date'
                   : `AI bookings: made by the AI receptionist ${
                       scope.madeOn === today
                         ? 'today'

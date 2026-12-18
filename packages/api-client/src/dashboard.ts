@@ -748,7 +748,7 @@ export type OverviewResult = {
     readonly callsAnswered: OverviewMetric;
     readonly aiBookings: OverviewMetric;
     readonly bookingRequests: { readonly value: number; readonly today: number };
-    readonly needsAttention: OverviewMetric;
+    readonly needsAttention: { readonly value: number; readonly today: number };
   };
   readonly daily: readonly {
     readonly day: string;

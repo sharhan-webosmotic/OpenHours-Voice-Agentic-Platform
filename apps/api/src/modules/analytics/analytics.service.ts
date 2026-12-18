@@ -30,11 +30,12 @@ import type { AiRevenue, OverviewRange } from './analytics.schemas.js';
  *
  *   Calls Answered      inbound calls that completed, by when they began
  *   AI Bookings         appointments the agent booked, by when the booking was MADE
- *   Booking Requests    upcoming appointments still awaiting confirmation, which is what
- *                       "awaiting review" can mean on a platform with no review queue
+ *   Booking Requests    appointments still awaiting confirmation, on any date: what is in
+ *                       that state now, not a count of the range (2026-12-18)
  *   Needs Attention     calls the agent flagged as ones it could not handle, and calls that
  *                       ended unanswered (missed, abandoned or failed). Each is a patient
- *                       somebody should ring back. One meaning with the Calls filter (D-037)
+ *                       somebody should ring back. One meaning with the Calls filter (D-037).
+ *                       Like Booking Requests, a count of every such call, not of the range
  *
  *   AI Revenue          bills recorded on completed AI bookings, by the visit day
  *
@@ -130,7 +131,7 @@ export type Overview = {
     readonly callsAnswered: { readonly value: number; readonly previous: number };
     readonly aiBookings: { readonly value: number; readonly previous: number };
     readonly bookingRequests: { readonly value: number; readonly today: number };
-    readonly needsAttention: { readonly value: number; readonly previous: number };
+    readonly needsAttention: { readonly value: number; readonly today: number };
   };
   readonly daily: readonly {
     readonly day: string;
@@ -205,30 +206,38 @@ export const overview = async (
           MATCHES_NO_DOCTOR)
         : undefined;
 
-    const [appointments, previousAppointments, calls, previousCalls, pending, agent, aiRevenue] =
-      await Promise.all([
-        repository.appointmentsCreated(db, organisationId, window.from, window.to, doctorId),
-        repository.appointmentsCreated(
-          db,
-          organisationId,
-          window.previousFrom,
-          window.previousTo,
-          doctorId,
-        ),
-        repository.callsBetween(db, organisationId, window.from, window.to, doctorId),
-        repository.callsBetween(
-          db,
-          organisationId,
-          window.previousFrom,
-          window.previousTo,
-          doctorId,
-        ),
-        repository.pendingRequests(db, organisationId, now, doctorId),
-        repository.agentSnapshot(db, organisationId),
-        permissionScope(principal.role, 'visit_charges', 'read') === false
-          ? undefined
-          : aiRevenueFor(db, organisationId, doctorId, today, timeZone),
-      ]);
+    const [
+      appointments,
+      previousAppointments,
+      calls,
+      previousCalls,
+      pending,
+      attention,
+      attentionToday,
+      agent,
+      aiRevenue,
+    ] = await Promise.all([
+      repository.appointmentsCreated(db, organisationId, window.from, window.to, doctorId),
+      repository.appointmentsCreated(
+        db,
+        organisationId,
+        window.previousFrom,
+        window.previousTo,
+        doctorId,
+      ),
+      repository.callsBetween(db, organisationId, window.from, window.to, doctorId),
+      repository.callsBetween(db, organisationId, window.previousFrom, window.previousTo, doctorId),
+      repository.pendingRequests(db, organisationId, doctorId),
+      repository.countCallsNeedingAttention(db, organisationId, doctorId),
+      repository.countCallsNeedingAttention(db, organisationId, doctorId, {
+        from: startOfClinicDay(today, timeZone),
+        to: endOfClinicDay(today, timeZone),
+      }),
+      repository.agentSnapshot(db, organisationId),
+      permissionScope(principal.role, 'visit_charges', 'read') === false
+        ? undefined
+        : aiRevenueFor(db, organisationId, doctorId, today, timeZone),
+    ]);
 
     const aiBookings = appointments.filter(isAiBooking);
     const previousAiBookings = previousAppointments.filter(isAiBooking);
@@ -276,10 +285,7 @@ export const overview = async (
           value: pending.length,
           today: pending.filter((row) => clinicDayOf(row.createdAt, timeZone) === today).length,
         },
-        needsAttention: {
-          value: calls.filter(needsAttention).length,
-          previous: previousCalls.filter(needsAttention).length,
-        },
+        needsAttention: { value: attention, today: attentionToday },
       },
       daily,
       outcomes,
