@@ -987,6 +987,14 @@ name is added, because families share a number (as the patient phone index alrea
 
 **Dependency:** exceljs, pinned at 4.4.0, reads and writes the workbook on the API.
 
+**Amended 2026-12-18: the import's transaction has its own time limit of 60 seconds.** Every
+other transaction keeps Prisma's default of 5 seconds. A full file of 1,000 patients took 5,002 ms
+and the default rolled it back whole with a 500, because every patient goes through `createWithin`,
+a few thousand statements in all. The limit is passed only by the import (`withTenant` and
+`asOrganisationSystem` take it as an option) and is safe because the work is capped by the file's
+own 1,000 rows. The import also reads the clinic's date once per file instead of once per row. One
+transaction per file, all or nothing, and one audited `createWithin` per patient are unchanged.
+
 ## D-031 A visit is billed when it is closed: its services, an amount where needed, and how it was paid
 
 Decided 2026-12-01 with the clinic, for the pilot.
