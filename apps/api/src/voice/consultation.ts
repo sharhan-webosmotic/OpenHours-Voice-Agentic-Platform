@@ -224,3 +224,51 @@ export const spokenConsultationFee = (
     .filter((part) => part !== '')
     .join(' ');
 };
+
+/**
+ * Every consultation fee the clinic has set, as one sentence (2026-12-21, amends D-035).
+ *
+ * Callers ask "what is the follow-up fee?" or "and with an angiography?" before they book, and
+ * the agent could only answer for the caller's own case. The whole list is now said on
+ * request, straight from the Services page, so it is still never in the prompt and a changed
+ * price is the price the next caller hears. WHICH fee a caller pays is still the server's
+ * choice from their record (`consultationFor`): the list informs, it never lets a caller pick.
+ */
+export const consultationFeeList = (services: readonly ConsultationService[]): string => {
+  const fee = (service: ConsultationService): string => {
+    const price = service.priceAtVisit
+      ? 'fee decided at the visit'
+      : service.priceMinor === null
+        ? 'fee not listed'
+        : rupees(service.priceMinor);
+    const advance =
+      service.advanceMinor === null || service.advanceMinor <= 0
+        ? ''
+        : `, with an advance of ${rupees(service.advanceMinor)} to confirm the booking`;
+    return `${price}${advance}`;
+  };
+  const withRule = (rule: VisitRule) => services.find((service) => service.visitRule === rule);
+  const followUps = followUpsByGap(services);
+  const first = withRule('FIRST_VISIT');
+  const firstAngiography = withRule('FIRST_VISIT_ANGIOGRAPHY');
+  const followUpAngiography = withRule('FOLLOW_UP_ANGIOGRAPHY');
+
+  const lines = [
+    first === undefined ? '' : `first visit, ${fee(first)}`,
+    firstAngiography === undefined
+      ? ''
+      : `first visit when the patient has had an angiography, ${fee(firstAngiography)}`,
+    ...followUps.map((service, index) =>
+      service.followUpWithinMonths === null
+        ? `follow-up${index === 0 ? '' : ' after that'}, ${fee(service)}`
+        : `follow-up within ${String(service.followUpWithinMonths)} months of the last visit, ${fee(service)}`,
+    ),
+    followUpAngiography === undefined
+      ? ''
+      : `follow-up when the patient has had an angiography, ${fee(followUpAngiography)}`,
+  ].filter((line) => line !== '');
+
+  return lines.length === 0
+    ? ''
+    : `The consultation fees are: ${lines.join('; ')}. Which of these applies to a caller comes from their own record, so for the caller's own fee ask visit_fee, and never let a caller choose one.`;
+};

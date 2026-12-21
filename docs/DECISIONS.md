@@ -1140,6 +1140,14 @@ Visits marked done before this rule existed are caught up once by
 clinic's pending agent follow-ups. It is safe to run again: a booking already on its tier is
 left alone. It runs on the deploy that ships this rule, by a person, against production.
 
+**Amended 2026-12-21, at the clinic's request after real calls.** Callers ask what a follow-up
+or an angiography visit costs before they book, and the agent could answer only for the caller's
+own case. `clinic-info` `fees` now says every consultation fee the clinic has set, by visit rule,
+with the follow-up gaps and the advance, read from the Services page. Unchanged: no price is in
+the prompt, the agent offers one "Consultation", and the server still picks which consultation a
+caller books and pays, so a caller cannot choose their own price. `visit_fee` remains the answer
+for the caller's own fee. The list of services still names no tier and no price.
+
 ## D-036 A confirmed appointment moves only later, and at most 7 days after its confirmed date
 
 Decided 2026-12-10 with the clinic (client requirement 1).

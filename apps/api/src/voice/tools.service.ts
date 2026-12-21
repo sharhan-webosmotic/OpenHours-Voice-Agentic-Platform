@@ -13,6 +13,7 @@ import { OutsideConfirmedWindowError, SlotUnavailableError } from '../common/err
 import { logger } from '../common/logger.js';
 import { requirePermission } from '../common/permissions.js';
 import {
+  consultationFeeList,
   consultationFor,
   rupees,
   spokenConsultationFee,
@@ -21,6 +22,7 @@ import {
 } from './consultation.js';
 import { isSameSpokenName } from './name-match.js';
 import { resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
+import { doctorWeek, exactTimes } from './spoken-schedule.js';
 import { organisationInScope } from '../common/organisation-scope.js';
 import { lockDoctorTimeline } from '../db/advisory-lock.js';
 import { withOrganisationScope } from '../db/principal-scope.js';
@@ -570,10 +572,6 @@ const offeredBy = (doctors: readonly DoctorRow[], choice: ServiceChoice): string
   return able.length === 0 ? ', with no doctor at the moment' : `, with ${listed(able)}`;
 };
 
-/** Said with the fees instead of a consultation price, which depends on the caller. */
-const CONSULTATION_FEE_DEPENDS =
-  'The consultation fee depends on whether this is a first visit or a follow-up, and I can check it for you.';
-
 /**
  * THIS CALLER'S consultation fee, from their own line and the clinic's Services page (client
  * requirements, 2026-12-10). Nothing about it is in the prompt, so a price the clinic changes is
@@ -662,7 +660,22 @@ export const clinicInfo = async (
             return `${titleCase(weekday)}: ${
               segments === undefined ? 'closed' : spokenHours(segments)
             }`;
-          }).join('; ') + '.';
+          }).join('; ') +
+          '.' +
+          /**
+           * The clinic's hours are not the doctor's (2026-12-21): a clinic open until 2 PM
+           * for tests was read as the doctor sitting until 2 PM. Each doctor's own week is
+           * said after the clinic's, by name when there is more than one.
+           */
+          clinic.doctors
+            .slice(0, 5)
+            .map((doctor) =>
+              doctorWeek(
+                doctor.workingHours,
+                clinic.doctors.length === 1 ? 'The doctor' : doctor.fullName,
+              ),
+            )
+            .join('');
 
     /**
      * The consultations are one entry, never their tiers (client requirements, 2026-12-10): which
@@ -693,7 +706,7 @@ export const clinicInfo = async (
     const feesMessage =
       [
         others.length === 0 ? '' : `The fees are: ${spokenFees(others)}.`,
-        consultations.length === 0 ? '' : CONSULTATION_FEE_DEPENDS,
+        consultationFeeList(consultations),
       ]
         .filter((part) => part !== '')
         .join(' ') || 'I do not have the clinic’s fees to hand.';
@@ -1350,6 +1363,8 @@ export const checkAvailability = async (
     now,
   );
   const on = spokenDay(chosen.day);
+  // The doctor's whole week, so one day's answer also says what is possible on any day.
+  const week = doctorWeek(chosen.picked.doctor.workingHours);
   const isToday = chosen.day === chosen.today;
   const when = isToday ? `Today, ${on}, at ${spokenTime(chosen.clock)},` : `On ${on}`;
 
@@ -1394,7 +1409,10 @@ export const checkAvailability = async (
         ? `Nothing is free for the rest of today, ${on}. Would another day suit you?`
         : undefined;
 
-    return success(emptyToday ?? `${on}: ${message}`, {
+    // Not when the hours were never collected: then nothing about the week is known.
+    const weekToo = result.reason === 'HOURS_NOT_COLLECTED' ? '' : week;
+
+    return success(`${emptyToday ?? `${on}: ${message}`}${weekToo}`, {
       date: chosen.day,
       day: on,
       today: chosen.today,
@@ -1405,7 +1423,7 @@ export const checkAvailability = async (
   }
 
   return success(
-    `${when} there are free times ${freeStretches(result.slots).join(', and ')}. Offer only these. Which time would you like?`,
+    `${when} there are free times ${freeStretches(result.slots).join(', and ')}.${exactTimes(result.slots.map((slot) => slot.label))}${week} Offer only these. Which time would you like?`,
     {
       date: result.date,
       day: on,

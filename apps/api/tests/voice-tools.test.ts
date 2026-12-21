@@ -242,6 +242,26 @@ describe('the day the caller named', () => {
     expect(envelope.message).toContain(slots.at(-1)?.spoken);
   });
 
+  it('says the doctor’s own working week with the day’s free times (2026-12-21)', async () => {
+    // A caller wanted "11 or 12 o'clock" and the agent checked six days in a row, because one
+    // day's reply said nothing about the week. Every reply now says when the doctor sits.
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(await tool('check-availability', secret).send({ date: when.date }));
+
+    expect(envelope.message).toMatch(
+      / The doctor sees patients only at these times: [A-Z][a-z]+day(, | to )[^.]*\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M[^.]*\. A time outside these is not possible on any day\. Offer only these\. Which time would you like\?$/,
+    );
+  });
+
+  it('says the doctor’s working week after the clinic’s hours, which are not the same thing', async () => {
+    const envelope = envelopeOf(await tool('clinic-info', secret).send({ topic: 'hours' }));
+
+    expect(envelope.message).toMatch(/^Monday: /);
+    expect(envelope.message).toMatch(
+      / sees patients only at these times: .*\. A time outside these is not possible on any day\./,
+    );
+  });
+
   it('hands the agent each time as a label and as it is said, and nothing in UTC', async () => {
     // On 2026-11-24 the agent read the UTC instants beside the labels and offered a caller
     // "11 AM and 2 PM" for a day whose free times were 17:00 to 19:45.
@@ -2147,18 +2167,26 @@ describe('a consultation the server chooses (client requirements, 2026-12-10)', 
       }),
     );
 
-  it('offers the consultations as one choice, never their tiers or prices', async () => {
+  it('offers the consultations as one choice in the list of services, never their tiers', async () => {
     const services = await info({ topic: 'services' });
 
     expect(services).toContain('Consultation, for a first visit or a follow-up');
     expect(services).toContain('ECG');
     expect(services).not.toContain('18 months');
 
+    expect(services).not.toContain('₹');
+  });
+
+  it('says every consultation fee when asked for the fees (2026-12-21, amends D-035)', async () => {
+    // Callers ask what a follow-up or an angiography visit costs before they book. The whole
+    // list is said from the Services page, and which one a caller pays is still the server's.
     const fees = await info({ topic: 'fees' });
+
     expect(fees).toContain('ECG, ₹500');
-    expect(fees).toContain('depends on whether this is a first visit or a follow-up');
-    expect(fees).not.toContain('₹6,000');
-    expect(fees).not.toContain('₹3,700');
+    expect(fees).toContain('The consultation fees are: first visit, ₹6,000');
+    expect(fees).toContain('₹3,700');
+    expect(fees).toMatch(/follow-up within \d+ months of the last visit, ₹/);
+    expect(fees).toContain('never let a caller choose one');
   });
 
   it('quotes a new caller the first visit, both ways, with its advance', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  consultationFeeList,
   consultationFor,
   FEE_TO_CONFIRM,
   rupees,
@@ -176,5 +177,44 @@ describe('rupees', () => {
   it('reads paise as rupees, with paise only when there are some', () => {
     expect(rupees(600_000)).toBe('₹6,000');
     expect(rupees(125_050)).toBe('₹1,250.50');
+  });
+});
+
+describe('every consultation fee, said as a list', () => {
+  const service = (
+    visitRule: ConsultationService['visitRule'],
+    priceMinor: number | null,
+    followUpWithinMonths: number | null = null,
+    advanceMinor: number | null = null,
+  ): ConsultationService => ({
+    id: `${visitRule}-${String(followUpWithinMonths)}`,
+    name: visitRule,
+    priceMinor,
+    priceAtVisit: false,
+    advanceMinor,
+    visitRule,
+    followUpWithinMonths,
+  });
+
+  it('says each visit rule with its fee, follow-ups from the shortest gap, and the advance', () => {
+    const list = consultationFeeList([
+      service('FOLLOW_UP', 600000),
+      service('FOLLOW_UP_ANGIOGRAPHY', 700000),
+      service('FOLLOW_UP', 420000, 48),
+      service('FIRST_VISIT', 600000, null, 60000),
+      service('FOLLOW_UP', 370000, 18),
+      service('FIRST_VISIT_ANGIOGRAPHY', 700000),
+    ]);
+
+    expect(list).toBe(
+      "The consultation fees are: first visit, ₹6,000, with an advance of ₹600 to confirm the booking; first visit when the patient has had an angiography, ₹7,000; follow-up within 18 months of the last visit, ₹3,700; follow-up within 48 months of the last visit, ₹4,200; follow-up after that, ₹6,000; follow-up when the patient has had an angiography, ₹7,000. Which of these applies to a caller comes from their own record, so for the caller's own fee ask visit_fee, and never let a caller choose one.",
+    );
+  });
+
+  it('never says a price that is not set, and says nothing for a clinic with no consultations', () => {
+    expect(consultationFeeList([service('FIRST_VISIT', null)])).toContain(
+      'first visit, fee not listed',
+    );
+    expect(consultationFeeList([])).toBe('');
   });
 });
