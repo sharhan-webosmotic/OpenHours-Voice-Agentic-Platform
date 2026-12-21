@@ -2038,6 +2038,7 @@ describe('a consultation the server chooses (client requirements, 2026-12-10)', 
   const service: Record<string, string> = {};
   /** A patient whose last completed visit was about six months ago. */
   const returningPhone = '+919812355501';
+  const sharedPhone = '+919812355577';
 
   beforeAll(async () => {
     await asPlatform(ownerClient(), async (tx) => {
@@ -2124,6 +2125,13 @@ describe('a consultation the server chooses (client requirements, 2026-12-10)', 
         service[row.key] = id;
       }
 
+      // Two relatives on one number: a line the agent cannot tell apart without a name.
+      for (const fullName of ['Shared Line Asha', 'Shared Line Ravi']) {
+        await tx.patient.create({
+          data: { id: uuidV7(), organisationId, fullName, phone: sharedPhone },
+        });
+      }
+
       const returning = uuidV7();
       await tx.patient.create({
         data: {
@@ -2192,6 +2200,25 @@ describe('a consultation the server chooses (client requirements, 2026-12-10)', 
   it('quotes a new caller the first visit, both ways, with its advance', async () => {
     expect(await info({ topic: 'visit_fee', callerNumber: '+919812355599' })).toContain(
       'The consultation fee is ₹6,000, or ₹7,000 with an angiography. An advance of ₹600 is paid to confirm the booking.',
+    );
+  });
+
+  it('quotes the first visit to a new caller on a number relatives already share (2026-12-21)', async () => {
+    // Asked for a name instead, the agent told the caller it could not give the charges.
+    const said = await info({
+      topic: 'visit_fee',
+      callerNumber: sharedPhone,
+      newPatient: 'yes',
+      angiography: 'no',
+    });
+
+    expect(said).toContain('The consultation fee is ₹6,000.');
+    expect(said).not.toContain('full name');
+  });
+
+  it('still asks for the name on a shared number when the caller did not say they are new', async () => {
+    expect(await info({ topic: 'visit_fee', callerNumber: sharedPhone })).toContain(
+      'Could I take the full name of the patient, please?',
     );
   });
 

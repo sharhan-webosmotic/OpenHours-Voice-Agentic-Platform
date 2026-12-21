@@ -428,7 +428,8 @@ const NO_CONSULTATION =
  *
  * Anybody in the records is a follow-up, imported patients included, and the gap is from their
  * last COMPLETED visit. A line with records whose name matched none of them is asked, exactly as
- * a booking asks, because the answer decides the consultation.
+ * a booking asks, because the answer decides the consultation. A caller who said they are new is
+ * a first visit whatever the line holds.
  */
 const visitHistoryOf = async (
   db: TenantDb,
@@ -442,7 +443,11 @@ const visitHistoryOf = async (
     return { ok: true, value: { kind: 'first' } };
   }
   if (patient.kind === 'several') {
-    return { ok: false, ask: 'Could I take the full name of the patient, please?' };
+    // A caller who says they are new is a first visit, however many relatives share the line
+    // (2026-12-21): asked for a name instead, the agent told a new caller it had no fee to give.
+    return newPatient === true
+      ? { ok: true, value: { kind: 'first' } }
+      : { ok: false, ask: 'Could I take the full name of the patient, please?' };
   }
   if (patient.kind === 'none') {
     return patient.lineHasPatients && newPatient !== true
