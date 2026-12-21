@@ -13,6 +13,7 @@ import { OutsideConfirmedWindowError, SlotUnavailableError } from '../common/err
 import { logger } from '../common/logger.js';
 import { requirePermission } from '../common/permissions.js';
 import {
+  consultationFeeList,
   consultationFor,
   rupees,
   spokenConsultationFee,
@@ -21,6 +22,7 @@ import {
 } from './consultation.js';
 import { isSameSpokenName } from './name-match.js';
 import { resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
+import { doctorWeek, exactTimes } from './spoken-schedule.js';
 import { organisationInScope } from '../common/organisation-scope.js';
 import { lockDoctorTimeline } from '../db/advisory-lock.js';
 import { withOrganisationScope } from '../db/principal-scope.js';
@@ -426,7 +428,8 @@ const NO_CONSULTATION =
  *
  * Anybody in the records is a follow-up, imported patients included, and the gap is from their
  * last COMPLETED visit. A line with records whose name matched none of them is asked, exactly as
- * a booking asks, because the answer decides the consultation.
+ * a booking asks, because the answer decides the consultation. A caller who said they are new is
+ * a first visit whatever the line holds.
  */
 const visitHistoryOf = async (
   db: TenantDb,
@@ -440,7 +443,11 @@ const visitHistoryOf = async (
     return { ok: true, value: { kind: 'first' } };
   }
   if (patient.kind === 'several') {
-    return { ok: false, ask: 'Could I take the full name of the patient, please?' };
+    // A caller who says they are new is a first visit, however many relatives share the line
+    // (2026-12-21): asked for a name instead, the agent told a new caller it had no fee to give.
+    return newPatient === true
+      ? { ok: true, value: { kind: 'first' } }
+      : { ok: false, ask: 'Could I take the full name of the patient, please?' };
   }
   if (patient.kind === 'none') {
     return patient.lineHasPatients && newPatient !== true
@@ -570,10 +577,6 @@ const offeredBy = (doctors: readonly DoctorRow[], choice: ServiceChoice): string
   return able.length === 0 ? ', with no doctor at the moment' : `, with ${listed(able)}`;
 };
 
-/** Said with the fees instead of a consultation price, which depends on the caller. */
-const CONSULTATION_FEE_DEPENDS =
-  'The consultation fee depends on whether this is a first visit or a follow-up, and I can check it for you.';
-
 /**
  * THIS CALLER'S consultation fee, from their own line and the clinic's Services page (client
  * requirements, 2026-12-10). Nothing about it is in the prompt, so a price the clinic changes is
@@ -662,7 +665,22 @@ export const clinicInfo = async (
             return `${titleCase(weekday)}: ${
               segments === undefined ? 'closed' : spokenHours(segments)
             }`;
-          }).join('; ') + '.';
+          }).join('; ') +
+          '.' +
+          /**
+           * The clinic's hours are not the doctor's (2026-12-21): a clinic open until 2 PM
+           * for tests was read as the doctor sitting until 2 PM. Each doctor's own week is
+           * said after the clinic's, by name when there is more than one.
+           */
+          clinic.doctors
+            .slice(0, 5)
+            .map((doctor) =>
+              doctorWeek(
+                doctor.workingHours,
+                clinic.doctors.length === 1 ? 'The doctor' : doctor.fullName,
+              ),
+            )
+            .join('');
 
     /**
      * The consultations are one entry, never their tiers (client requirements, 2026-12-10): which
@@ -693,7 +711,7 @@ export const clinicInfo = async (
     const feesMessage =
       [
         others.length === 0 ? '' : `The fees are: ${spokenFees(others)}.`,
-        consultations.length === 0 ? '' : CONSULTATION_FEE_DEPENDS,
+        consultationFeeList(consultations),
       ]
         .filter((part) => part !== '')
         .join(' ') || 'I do not have the clinic’s fees to hand.';
@@ -1018,6 +1036,31 @@ const unnamed = (needsName: boolean): LookupData => ({
   patientContext: '',
 });
 
+/** A number with more records than this is never read out: it is not one family's phone. */
+const LINE_NAMES_MAX = 4;
+
+/**
+ * The names on a shared number, for the agent to ask which of them the call is about
+ * (2026-12-21, amends D-025, approved by the clinic).
+ *
+ * A caller on a family's number used to be treated as a stranger: with several records and no
+ * name, nothing was handed over, so the agent greeted nobody and booked a new patient. The
+ * names are now given when the line holds two to `LINE_NAMES_MAX` records and none is chosen.
+ * A line with more is left unnamed: the imported register has numbers shared by up to nine
+ * unrelated patients (a relative's, a staff member's), and reading those out would tell a
+ * caller who else is a patient here.
+ */
+const lineNames = (rows: readonly LinePatient[]): readonly string[] =>
+  rows.length < 2 || rows.length > LINE_NAMES_MAX
+    ? []
+    : // In name order, so the same line is always said the same way.
+      rows.map((row) => row.fullName).sort((a, b) => a.localeCompare(b));
+
+const lineNamesContext = (names: readonly string[]): string =>
+  names.length === 0
+    ? ''
+    : `Patients registered on this number: ${names.join('; ')}. The caller has not said which of them this call is about.`;
+
 const findCaller = async (
   identity: VoiceAgentIdentity,
   body: LookupPatientBody,
@@ -1065,15 +1108,17 @@ const findCaller = async (
     const theirs = bookings.filter((b) => b.patientId === ownerId);
     /**
      * THE STORED NAME AND THE SUMMARY, IN `data` ONLY (D-025, both amendments). Given to the
-     * agent when exactly one record on the caller's own line matches, and null and "" in
-     * every other case, so a family's line never yields who else is on it or what they are
-     * seen for. The spoken `message` says neither. The visit history is read only then.
+     * agent when exactly one record on the caller's own line matches. Otherwise the name is
+     * null, and the summary is "" or, on a small shared line, only the names on it
+     * (`lineNames`): never what anyone on it is seen for. The visit history is read only
+     * for the one matched record.
      */
     const owner = rows.find((row) => row.id === ownerId);
     const fullName = owner?.fullName ?? null;
+    const names = owner === undefined ? lineNames(rows) : [];
     const patientContext =
       owner === undefined
-        ? ''
+        ? lineNamesContext(names)
         : patientContextOf(
             owner.fullName,
             await repository.visitHistory(db, organisationId, owner.id),
@@ -1122,8 +1167,13 @@ const findCaller = async (
     }
 
     if (match.kind === 'several') {
-      // Deliberately does NOT list the names, for the same reason.
-      return success('Could I take the full name of the patient, please?', unnamed(true));
+      // A small family's names are listed so the agent can ask which one (see `lineNames`).
+      return names.length === 0
+        ? success('Could I take the full name of the patient, please?', unnamed(true))
+        : success(
+            `This number has these patients registered: ${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}. Ask which of them this call is about, or whether it is for someone new.`,
+            { ...unnamed(true), patientContext },
+          );
     }
 
     if (match.kind === 'none') {
@@ -1350,6 +1400,8 @@ export const checkAvailability = async (
     now,
   );
   const on = spokenDay(chosen.day);
+  // The doctor's whole week, so one day's answer also says what is possible on any day.
+  const week = doctorWeek(chosen.picked.doctor.workingHours);
   const isToday = chosen.day === chosen.today;
   const when = isToday ? `Today, ${on}, at ${spokenTime(chosen.clock)},` : `On ${on}`;
 
@@ -1394,7 +1446,10 @@ export const checkAvailability = async (
         ? `Nothing is free for the rest of today, ${on}. Would another day suit you?`
         : undefined;
 
-    return success(emptyToday ?? `${on}: ${message}`, {
+    // Not when the hours were never collected: then nothing about the week is known.
+    const weekToo = result.reason === 'HOURS_NOT_COLLECTED' ? '' : week;
+
+    return success(`${emptyToday ?? `${on}: ${message}`}${weekToo}`, {
       date: chosen.day,
       day: on,
       today: chosen.today,
@@ -1405,7 +1460,7 @@ export const checkAvailability = async (
   }
 
   return success(
-    `${when} there are free times ${freeStretches(result.slots).join(', and ')}. Offer only these. Which time would you like?`,
+    `${when} there are free times ${freeStretches(result.slots).join(', and ')}.${exactTimes(result.slots.map((slot) => slot.label))}${week} Offer only these. Which time would you like?`,
     {
       date: result.date,
       day: on,
