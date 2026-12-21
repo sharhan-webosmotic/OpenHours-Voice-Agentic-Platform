@@ -818,6 +818,18 @@ clinic's confirmation)" or "(confirmed)"), so a caller asking for a new appointm
 still waiting is told about that one first, instead of being offered times for a second
 (client feedback, 2026-12-11). Only the record's own bookings carry it.
 
+**Amended 2026-12-21, approved by the clinic after real calls.** A caller on a number shared by
+several records was treated as a stranger: nothing was handed over, so the agent greeted nobody
+and booked a new patient. `lookup_patient` now gives the agent the names on the caller's own
+line when it holds two to four records and none is chosen, in its `message` and as
+`data.patientContext` ("Patients registered on this number: ..."), so the agent can ask which
+of them the call is about and then look that one up by name. Only the names: no visit, count,
+service or booking of anybody is added, and `fullName` stays `null` until one record is matched.
+A line with five or more records is still never read out, because the imported register has
+numbers shared by up to nine unrelated patients (a relative's or a staff member's number).
+What this discloses, accepted: whoever calls from that number hears the names of the patients
+registered on it. This replaces "a family's line still never yields a list of who is on it".
+
 ## D-026 Patients per slot is enforced by the server, and the desk may book any time
 
 Decided 2026-11-30 with the clinic, for the pilot. Supersedes the database's no-overlap rule

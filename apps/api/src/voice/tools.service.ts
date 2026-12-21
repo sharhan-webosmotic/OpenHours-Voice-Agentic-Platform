@@ -1036,6 +1036,31 @@ const unnamed = (needsName: boolean): LookupData => ({
   patientContext: '',
 });
 
+/** A number with more records than this is never read out: it is not one family's phone. */
+const LINE_NAMES_MAX = 4;
+
+/**
+ * The names on a shared number, for the agent to ask which of them the call is about
+ * (2026-12-21, amends D-025, approved by the clinic).
+ *
+ * A caller on a family's number used to be treated as a stranger: with several records and no
+ * name, nothing was handed over, so the agent greeted nobody and booked a new patient. The
+ * names are now given when the line holds two to `LINE_NAMES_MAX` records and none is chosen.
+ * A line with more is left unnamed: the imported register has numbers shared by up to nine
+ * unrelated patients (a relative's, a staff member's), and reading those out would tell a
+ * caller who else is a patient here.
+ */
+const lineNames = (rows: readonly LinePatient[]): readonly string[] =>
+  rows.length < 2 || rows.length > LINE_NAMES_MAX
+    ? []
+    : // In name order, so the same line is always said the same way.
+      rows.map((row) => row.fullName).sort((a, b) => a.localeCompare(b));
+
+const lineNamesContext = (names: readonly string[]): string =>
+  names.length === 0
+    ? ''
+    : `Patients registered on this number: ${names.join('; ')}. The caller has not said which of them this call is about.`;
+
 const findCaller = async (
   identity: VoiceAgentIdentity,
   body: LookupPatientBody,
@@ -1083,15 +1108,17 @@ const findCaller = async (
     const theirs = bookings.filter((b) => b.patientId === ownerId);
     /**
      * THE STORED NAME AND THE SUMMARY, IN `data` ONLY (D-025, both amendments). Given to the
-     * agent when exactly one record on the caller's own line matches, and null and "" in
-     * every other case, so a family's line never yields who else is on it or what they are
-     * seen for. The spoken `message` says neither. The visit history is read only then.
+     * agent when exactly one record on the caller's own line matches. Otherwise the name is
+     * null, and the summary is "" or, on a small shared line, only the names on it
+     * (`lineNames`): never what anyone on it is seen for. The visit history is read only
+     * for the one matched record.
      */
     const owner = rows.find((row) => row.id === ownerId);
     const fullName = owner?.fullName ?? null;
+    const names = owner === undefined ? lineNames(rows) : [];
     const patientContext =
       owner === undefined
-        ? ''
+        ? lineNamesContext(names)
         : patientContextOf(
             owner.fullName,
             await repository.visitHistory(db, organisationId, owner.id),
@@ -1140,8 +1167,13 @@ const findCaller = async (
     }
 
     if (match.kind === 'several') {
-      // Deliberately does NOT list the names, for the same reason.
-      return success('Could I take the full name of the patient, please?', unnamed(true));
+      // A small family's names are listed so the agent can ask which one (see `lineNames`).
+      return names.length === 0
+        ? success('Could I take the full name of the patient, please?', unnamed(true))
+        : success(
+            `This number has these patients registered: ${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}. Ask which of them this call is about, or whether it is for someone new.`,
+            { ...unnamed(true), patientContext },
+          );
     }
 
     if (match.kind === 'none') {

@@ -631,16 +631,20 @@ describe('booking by voice', () => {
     const response = await tool('lookup-patient', secret).send({ callerNumber: phone });
     const envelope = envelopeOf(response);
 
-    // No name in `data` either: which of the family to name is exactly what is not known.
+    // Nobody is chosen: no single name is handed over as the caller's.
     expect(envelope.data).toMatchObject({ found: false, needsName: true, fullName: null });
-    expect(JSON.stringify(response.body)).not.toContain('Shared Number');
     /**
-     * AND IT DOES NOT READ THE NAMES OUT. Several records on one number is usually a
-     * family, and whoever is holding the phone has not been authorised to learn who else
-     * lives there. The agent asks; it does not offer a menu of names.
+     * THE NAMES ON A SMALL SHARED LINE ARE GIVEN (2026-12-21, amends D-025, approved by the
+     * clinic). A caller on a family's number was treated as a stranger and booked as a new
+     * patient. The agent now asks which of them the call is about.
      */
-    expect(envelope.message).not.toContain('Shared Number One');
-    expect(envelope.message).not.toContain('Shared Number Two');
+    expect(envelope.message).toBe(
+      'This number has these patients registered: Shared Number One and Shared Number Two. Ask which of them this call is about, or whether it is for someone new.',
+    );
+    expect(envelope.data).toMatchObject({
+      patientContext:
+        'Patients registered on this number: Shared Number One; Shared Number Two. The caller has not said which of them this call is about.',
+    });
 
     const booked = await tool('book', secret).send({
       callerNumber: phone,
@@ -1955,7 +1959,7 @@ describe('what the agent is told about a returning caller (D-025, second amendme
     });
   });
 
-  it('tells nothing about anybody on a family line until one record is named', async () => {
+  it('tells only the names on a family line until one record is named', async () => {
     const line = '+919812300892';
     const fathers = await patientOn(line, 'Ramesh Iyer');
     await patientOn(line, 'Divya Iyer');
@@ -1965,7 +1969,14 @@ describe('what the agent is told about a returning caller (D-025, second amendme
 
     const unnamed = await lookup({ callerNumber: line });
 
-    expect(unnamed.data).toMatchObject({ found: false, fullName: null, patientContext: '' });
+    // Only the names on the line, never a visit, a count or what anybody is seen for.
+    expect(unnamed.data).toMatchObject({
+      found: false,
+      fullName: null,
+      patientContext:
+        'Patients registered on this number: Divya Iyer; Ramesh Iyer. The caller has not said which of them this call is about.',
+    });
+    expect(String(unnamed.data?.['patientContext'])).not.toContain('Past visits');
     // The father's booking is read back by day and time, never by what it is for.
     expect(unnamed.data?.['upcoming']).toEqual([
       expect.objectContaining({ date: when.date, service: null }),
@@ -1985,7 +1996,7 @@ describe('what the agent is told about a returning caller (D-025, second amendme
     expect(JSON.stringify(daughter.data)).not.toContain('Consultation');
   });
 
-  it('several records and no bookings: no name and no summary', async () => {
+  it('several records and no bookings: the names, and no summary of anybody', async () => {
     const line = '+919812300893';
     await patientOn(line, 'Arun Nair');
     await patientOn(line, 'Latha Nair');
@@ -1996,8 +2007,28 @@ describe('what the agent is told about a returning caller (D-025, second amendme
       found: false,
       needsName: true,
       fullName: null,
+      patientContext:
+        'Patients registered on this number: Arun Nair; Latha Nair. The caller has not said which of them this call is about.',
+    });
+  });
+
+  it('a number with more than four records is never read out: it is not one family’s phone', async () => {
+    // The imported register has numbers shared by up to nine unrelated patients.
+    const line = '+919812300896';
+    for (const name of ['Crowd One', 'Crowd Two', 'Crowd Three', 'Crowd Four', 'Crowd Five']) {
+      await patientOn(line, name);
+    }
+
+    const envelope = await lookup({ callerNumber: line });
+
+    expect(envelope.message).toBe('Could I take the full name of the patient, please?');
+    expect(envelope.data).toEqual({
+      found: false,
+      needsName: true,
+      fullName: null,
       patientContext: '',
     });
+    expect(JSON.stringify(envelope)).not.toContain('Crowd');
   });
 
   it('an unknown line, a withheld line and an empty body all get an empty summary', async () => {
