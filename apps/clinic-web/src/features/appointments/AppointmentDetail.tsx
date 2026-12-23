@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Bot, ChevronRight, FileText, UserRound } from 'lucide-react';
+import { Bot, ChevronRight, FileText, PencilLine, UserRound } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { CallRecording } from '../calls/CallRecording';
 import { canTransition } from '@clinicai/shared';
@@ -147,12 +147,15 @@ export const AppointmentDetail = ({
    */
   const footer = !offersCancel ? (
     offersCorrection ? (
+      // The same look as "Edit charges" above it: a quiet outlined action, not a primary one.
       <Button
-        kind="ghost"
+        kind="secondary"
+        size="sm"
         onClick={() => {
           setCorrecting(true);
         }}
       >
+        <PencilLine size={14} aria-hidden="true" />
         Correct this visit
       </Button>
     ) : undefined
