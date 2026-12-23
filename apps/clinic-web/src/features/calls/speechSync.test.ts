@@ -143,6 +143,40 @@ describe('laying the transcript along the speaking time', () => {
     expect(timeline.map((span) => Math.round(span.start))).toEqual([1, 4, 6, 9, 12]);
   });
 
+  // A real call (2026-12-23): the caller's "hello" was too short to be a block of its own.
+  it('in stereo, keeps the greeting first when a quick "hello" leaves the agent one long block', () => {
+    const caller = audio(30, [
+      [5, 5.3],
+      [16, 19],
+    ]);
+    const agent = audio(30, [
+      [1, 4.8],
+      [5.5, 15],
+      [20, 26],
+    ]);
+    const timeline = speechTimeline(
+      [
+        { role: 'AGENT', text: 'Namaste, welcome to the heart care clinic of Doctor Sudhir.' },
+        { role: 'CALLER', text: 'Hello.' },
+        {
+          role: 'AGENT',
+          text: 'I am the clinic assistant. This call is recorded. How can I help you?',
+        },
+        { role: 'CALLER', text: 'I want to meet the doctor.' },
+        { role: 'AGENT', text: 'Of course. Is this your first visit?' },
+      ],
+      findSpeech([caller, agent], RATE),
+    );
+    const starts = timeline.map((span) => span.start);
+
+    expect(Math.round(starts[0] ?? -1)).toBe(1);
+    expect(starts[1]).toBeGreaterThan(3);
+    expect(starts[2]).toBeGreaterThan(starts[1] ?? 0);
+    expect(starts[2]).toBeLessThan(16);
+    expect(Math.round(starts[3] ?? 0)).toBe(16);
+    expect(Math.round(starts[4] ?? 0)).toBe(20);
+  });
+
   it('gives nothing for a recording with no speech, so the estimate is used', () => {
     expect(
       speechTimeline([{ role: 'AGENT', text: 'Hi' }], findSpeech([audio(5, [])], RATE)),
