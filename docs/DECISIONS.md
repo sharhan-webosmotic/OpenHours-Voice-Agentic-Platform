@@ -1535,7 +1535,28 @@ changes only the fields it is sent.
 to confirm. Moves keep the reschedule rules because the clinic set those rules, and an edit that
 went round them would undo D-036.
 
-**Next, approved and not built yet:** the owner correcting a completed or not-visited visit, with
-a reason, and moving an appointment to another patient. That changes the stance in
-`packages/shared/src/appointment.ts` that a terminal status is a record that is not rewritten, so
-it will amend this decision when it lands.
+**Amended 2026-12-23: the owner corrects a visit after the fact.** The clinic asked that a
+completed appointment be editable too. The owner, and only the owner (`appointment_corrections:
+write`, a matrix row of its own), may correct an appointment through
+`POST /appointments/:id/correction`:
+
+- **A completed or not-visited visit** is corrected in place: its time, doctor, service, note and
+  answers. No slot, capacity or window rule applies, because the visit already happened. A past
+  visit may name a doctor who has since left. The bill is not touched (D-031): a new service
+  changes no money, and the bill is corrected on its own.
+- **The patient of any appointment that is not cancelled** can be changed. The visit's
+  prescription and follow-ups move to the same patient in the same transaction, so one visit's
+  records are never split across two people. The dashboard asks the owner to confirm the move by
+  both patients' names.
+- **An upcoming appointment's time, doctor or service** is never corrected here: that is Edit,
+  with its rules. A cancelled appointment is not corrected at all: it is rebooked.
+- **A reason is required** (3 to 500 characters) and is stored on the appointment with the time
+  of the correction (`correction_reason`, `corrected_at`, an additive migration), shown in the
+  details panel. It is said to be not patient data, like a cancellation reason, and is masked for
+  platform roles. The audit row names the fields and never the values or the reason. Every value
+  before and after is in the change history (D-041).
+
+**This changes the stance** in `packages/shared/src/appointment.ts` that a terminal status is a
+record that is not rewritten. The STATUS still is: a correction never changes a status, and no
+transition out of COMPLETED, CANCELLED or NO_SHOW exists. What can now be corrected is the record's
+other fields, by one role, with a reason, and with the old values kept.
