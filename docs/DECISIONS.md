@@ -1509,3 +1509,33 @@ check that matters (`docs/BACKLOG.md`, B1).
 
 **Why:** the team chose to run the product on its own infrastructure, which keeps patient data
 on a machine the company controls.
+
+## D-046 An upcoming appointment can be edited: its details in place, a move as a reschedule
+
+Decided 2026-12-23 with the clinic, which asked that every detail of an appointment be editable.
+
+**What:** reception and the owner can edit an upcoming appointment (Pending or Confirmed) from
+"Edit or reschedule": its doctor, service, date and time, its note, and its booking answers
+(blood report, other reports, angiography). It is one request, `PATCH /appointments/:id`, which
+changes only the fields it is sent.
+
+- **The note and the answers change in place**, on the same appointment.
+- **A new time, doctor or service is a move**, and goes through the reschedule rules unchanged:
+  a free slot, patients per slot (D-026), and the confirmed window (D-036, still in force for
+  edits). Like a reschedule it makes a new appointment and cancels the old one, in one
+  transaction, so the history keeps both. An edit that moves and changes the note writes the new
+  note on the new appointment, in the same transaction, so a refused move changes nothing.
+- **Only an upcoming appointment** is edited this way. A completed, not-visited or cancelled one
+  is refused with a 409.
+- **The audit row names the fields that changed**, never their values (root rule 5). The values
+  are in the change history (D-041).
+- The permission is the one booking uses, `appointments: write`, with a doctor's `own` scope.
+
+**Why:** a phone booking is often taken with a detail wrong, and reception fixes it when they call
+to confirm. Moves keep the reschedule rules because the clinic set those rules, and an edit that
+went round them would undo D-036.
+
+**Next, approved and not built yet:** the owner correcting a completed or not-visited visit, with
+a reason, and moving an appointment to another patient. That changes the stance in
+`packages/shared/src/appointment.ts` that a terminal status is a record that is not rewritten, so
+it will amend this decision when it lands.
