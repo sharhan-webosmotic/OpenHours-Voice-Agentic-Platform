@@ -20,6 +20,7 @@ import type {
   CompleteVisitInput,
   VisitChargesInput,
   CancelAppointmentInput,
+  CorrectAppointmentInput,
   CreateAppointmentInput,
   EditAppointmentInput,
   RescheduleAppointmentInput,
@@ -133,6 +134,27 @@ export const appointmentsApi = api.injectEndpoints({
         { type: 'Appointment', id: 'LIST' },
         { type: 'Agenda', id: 'RANGE' },
         { type: 'Availability', id: 'DAY' },
+        { type: 'Patient', id: 'LIST' },
+      ],
+    }),
+
+    /**
+     * The owner's correction after the fact (D-046, amended). In place, so the appointment keeps
+     * its id; a new patient moves its prescription and follow-ups, so their lists refresh too.
+     */
+    correct: build.mutation<
+      { readonly appointmentId: string },
+      { readonly appointmentId: string; readonly input: CorrectAppointmentInput }
+    >({
+      query: ({ appointmentId, input }) => ({
+        path: `${DASHBOARD_PATHS.appointment(appointmentId)}/correction`,
+        method: 'POST',
+        body: input,
+      }),
+      invalidatesTags: (_result, _error, { appointmentId }) => [
+        { type: 'Appointment', id: appointmentId },
+        { type: 'Appointment', id: 'LIST' },
+        { type: 'Agenda', id: 'RANGE' },
         { type: 'Patient', id: 'LIST' },
       ],
     }),
@@ -258,6 +280,7 @@ export const {
   useBookMutation,
   useRescheduleMutation,
   useEditMutation,
+  useCorrectMutation,
   useCancelMutation,
   useChangeStatusMutation,
   useUploadPrescriptionMutation,

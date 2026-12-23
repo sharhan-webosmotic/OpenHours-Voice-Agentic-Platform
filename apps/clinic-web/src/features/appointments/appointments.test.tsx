@@ -1874,6 +1874,80 @@ describe('editing an appointment’s details (D-046)', () => {
   });
 });
 
+describe('the owner correcting a visit after the fact (D-046, amended)', () => {
+  const visited = { ...appointment, status: 'COMPLETED' as const, notes: null };
+
+  const openPanel = (role: 'CLINIC_OWNER' | 'STAFF') => {
+    const stub = signedIn(
+      {
+        ...baseRoutes,
+        [`POST /api/v1/appointments/${APPOINTMENT_ID}/correction`]: {
+          status: 200,
+          body: { appointmentId: APPOINTMENT_ID },
+        },
+      },
+      role,
+    );
+    renderWith(
+      <AppointmentDetail
+        appointment={visited}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      stub,
+    );
+    return stub;
+  };
+
+  it('is offered to the owner on a completed visit, and not to reception', async () => {
+    openPanel('STAFF');
+    await screen.findByText('Assigned doctor');
+    expect(screen.queryByRole('button', { name: 'Correct this visit' })).toBeNull();
+  });
+
+  it('needs a reason before anything is sent', async () => {
+    const stub = openPanel('CLINIC_OWNER');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Correct this visit' }));
+    await userEvent.type(await screen.findByLabelText('Notes (optional)'), 'Came with family');
+    await userEvent.click(screen.getByRole('button', { name: 'Save correction' }));
+
+    expect(await screen.findByText('Give a short reason for the correction.')).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.path.endsWith('/correction'))).toBe(false);
+  });
+
+  it('sends only what changed, with the reason, and says it was corrected', async () => {
+    const stub = openPanel('CLINIC_OWNER');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Correct this visit' }));
+    await userEvent.type(await screen.findByLabelText('Notes (optional)'), 'Came with family');
+    await userEvent.type(screen.getByLabelText('Reason for the correction'), 'Note was missed');
+    await userEvent.click(screen.getByRole('button', { name: 'Save correction' }));
+
+    expect(await toasts().findByText('Appointment corrected')).toHaveTextContent(/^Done:/);
+    const sent = stub.calls.requests.find((request) => request.path.endsWith('/correction'));
+    expect(sent?.body).toEqual({ notes: 'Came with family', reason: 'Note was missed' });
+  });
+
+  it('shows when and why a visit was corrected', async () => {
+    renderWith(
+      <AppointmentDetail
+        appointment={{
+          ...visited,
+          correction: { at: '2026-11-17T06:00:00.000Z', reason: 'Booked under the wrong name' },
+        }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onReschedule={() => undefined}
+      />,
+      signedIn(),
+    );
+
+    expect(await screen.findByText(/Booked under the wrong name/)).toBeInTheDocument();
+  });
+});
+
 describe('moving a confirmed appointment (client requirements, 2026-12-10)', () => {
   // Only the clock is fixed: timers stay real, so the queries and the clicks still run.
   beforeEach(() => {

@@ -212,6 +212,8 @@ export type AppointmentView = {
   readonly bookedPriceMinor: number | null;
   /** ISO UTC. The start it had when confirmed, which bounds a confirmed move (D-036). */
   readonly confirmedStartAt: string | null;
+  /** The owner's last correction after the fact (D-046, amended): when, and the reason given. */
+  readonly correction: { readonly at: string; readonly reason: string | null } | null;
   /**
    * The caller's answer to the agent's under-18 question (2026-12-15). Null when not asked, and
    * for a platform role's masked read.
