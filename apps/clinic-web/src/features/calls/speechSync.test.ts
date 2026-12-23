@@ -85,6 +85,64 @@ describe('laying the transcript along the speaking time', () => {
     expect(timeline[2]?.start).toBeGreaterThan(8);
   });
 
+  // The real call that found the bug (2026-12-23): a click on the caller's line before the greeting.
+  it('in stereo, is not fooled by a click on the caller’s side before the agent speaks', () => {
+    const caller = audio(30, [
+      [0.8, 0.95],
+      [8, 10],
+      [18, 19],
+    ]);
+    const agent = audio(30, [
+      [1, 7],
+      [11, 17],
+      [20, 28],
+    ]);
+    const timeline = speechTimeline(
+      [
+        { role: 'AGENT', text: 'Namaste, this is the clinic assistant. How can I help you today?' },
+        { role: 'CALLER', text: 'I want an appointment.' },
+        {
+          role: 'AGENT',
+          text: 'Of course. Is the appointment for you or for someone else, please?',
+        },
+        { role: 'CALLER', text: 'For me.' },
+        {
+          role: 'AGENT',
+          text: 'Thank you. The consultation fee is six thousand rupees, with an advance.',
+        },
+      ],
+      findSpeech([caller, agent], RATE),
+    );
+
+    expect(timeline.map((span) => Math.round(span.start))).toEqual([1, 8, 11, 18, 20]);
+  });
+
+  it('in stereo, passes over a "hmm" nobody transcribed, in the middle of the agent speaking', () => {
+    // The caller murmurs at 8 s while the agent talks from 6 to 11: not a line of the transcript.
+    const caller = audio(16, [
+      [4, 5],
+      [8, 8.6],
+      [12, 13],
+    ]);
+    const agent = audio(16, [
+      [1, 3],
+      [6, 7.9],
+      [8.7, 11],
+    ]);
+    const timeline = speechTimeline(
+      [
+        { role: 'AGENT', text: 'Hello there.' },
+        { role: 'CALLER', text: 'Hi, I would like to book.' },
+        { role: 'AGENT', text: 'First half of a long answer.' },
+        { role: 'AGENT', text: 'Second half of the same long answer.' },
+        { role: 'CALLER', text: 'Thanks.' },
+      ],
+      findSpeech([caller, agent], RATE),
+    );
+
+    expect(timeline.map((span) => Math.round(span.start))).toEqual([1, 4, 6, 9, 12]);
+  });
+
   it('gives nothing for a recording with no speech, so the estimate is used', () => {
     expect(
       speechTimeline([{ role: 'AGENT', text: 'Hi' }], findSpeech([audio(5, [])], RATE)),
