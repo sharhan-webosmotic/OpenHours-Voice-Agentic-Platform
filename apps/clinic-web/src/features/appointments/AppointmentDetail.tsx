@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Bot, ChevronRight, FileText, UserRound } from 'lucide-react';
+import { Bot, ChevronRight, FileText, PencilLine, UserRound } from 'lucide-react';
 import type { AppointmentView } from '@clinicai/api-client';
 import { CallRecording } from '../calls/CallRecording';
 import { canTransition } from '@clinicai/shared';
@@ -18,6 +18,7 @@ import { formatPhone } from '../../lib/phone';
 import { useCancelMutation, useChangeStatusMutation, usePrescriptionFileUrlMutation } from './api';
 import { sourceLabel, statusBadge, statusLabel } from './status';
 import { VisitBill } from './VisitBill';
+import { CorrectionForm } from './CorrectionForm';
 import { useClinic } from '../clinic/api';
 import { DoctorStatusBadge } from '../clinic/DoctorStatusBadge';
 import { GuardianPanel, useGuardian } from './GuardianPanel';
@@ -93,6 +94,9 @@ export const AppointmentDetail = ({
 }) => {
   const canWrite = useCan('appointments', 'write');
   const canReadCharges = useCan('visit_charges', 'read');
+  // The owner's correction after the fact (D-046, amended). Cosmetic: the API decides.
+  const canCorrect = useCan('appointment_corrections', 'write');
+  const [correcting, setCorrecting] = useState(false);
   const [cancel, cancelling] = useCancelMutation();
   const [changeStatus, changing] = useChangeStatusMutation();
 
@@ -134,13 +138,28 @@ export const AppointmentDetail = ({
   };
 
   const offersCancel = canWrite && canTransition(appointment.status, 'CANCELLED');
+  const offersCorrection = canCorrect && appointment.status !== 'CANCELLED';
 
   /**
    * The pinned footer: the everyday actions, the destructive one on the far side of the safe
    * one so a hurried click lands on the right thing. While a cancellation is being
    * confirmed, the footer IS that confirmation.
    */
-  const footer = !offersCancel ? undefined : confirming ? (
+  const footer = !offersCancel ? (
+    offersCorrection ? (
+      // The same look as "Edit charges" above it: a quiet outlined action, not a primary one.
+      <Button
+        kind="secondary"
+        size="sm"
+        onClick={() => {
+          setCorrecting(true);
+        }}
+      >
+        <PencilLine size={14} aria-hidden="true" />
+        Correct this visit
+      </Button>
+    ) : undefined
+  ) : confirming ? (
     <>
       <Button
         kind="secondary"
@@ -180,6 +199,17 @@ export const AppointmentDetail = ({
       >
         Cancel appointment
       </button>
+      {offersCorrection && (
+        <Button
+          kind="ghost"
+          disabled={busy}
+          onClick={() => {
+            setCorrecting(true);
+          }}
+        >
+          Change patient
+        </Button>
+      )}
       <Button kind="ghost" disabled={busy} onClick={onReschedule}>
         Edit or reschedule
       </Button>
@@ -219,6 +249,17 @@ export const AppointmentDetail = ({
     ...(appointment.cancellationReason === null
       ? []
       : [['Cancellation reason', appointment.cancellationReason] as const]),
+    // The owner's last correction (D-046, amended): when, and why.
+    ...(appointment.correction === null
+      ? []
+      : [
+          [
+            'Corrected',
+            `${formatLongDate(appointment.correction.at, timeZone)}${
+              appointment.correction.reason === null ? '' : `: ${appointment.correction.reason}`
+            }`,
+          ] as const,
+        ]),
   ];
 
   const guardian = useGuardian(appointment);
@@ -498,6 +539,16 @@ export const AppointmentDetail = ({
           }
           onClose={() => {
             setViewingUrl(undefined);
+          }}
+        />
+      )}
+
+      {correcting && (
+        <CorrectionForm
+          appointment={appointment}
+          timeZone={timeZone}
+          onClose={() => {
+            setCorrecting(false);
           }}
         />
       )}

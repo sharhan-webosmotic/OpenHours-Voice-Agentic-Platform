@@ -52,6 +52,10 @@ export type AppointmentSource = (typeof APPOINTMENT_SOURCES)[number];
  *
  * The two terminal rules are the ones that will be argued with, so the reason is stated: an
  * appointment's status is a record of events, and a record you can rewrite is not a record.
+ *
+ * The STATUS stays terminal. Since 2026-12-23 the owner may correct a terminal visit's other
+ * fields (when, with whom, for what, for whom) with a reason, keeping the old values in the
+ * change history (D-046, amended). No correction changes a status.
  */
 export const APPOINTMENT_TRANSITIONS: Readonly<
   Record<AppointmentStatus, readonly AppointmentStatus[]>
@@ -214,6 +218,75 @@ export const rescheduleAppointmentSchema = z.object({
 });
 
 export type RescheduleAppointmentInput = z.infer<typeof rescheduleAppointmentSchema>;
+
+/** The fields an edit may carry, besides the reason. One of them must be sent. */
+const EDITABLE_FIELDS = [
+  'startAt',
+  'doctorId',
+  'serviceId',
+  'notes',
+  'bloodReport',
+  'otherReports',
+  'angiography',
+] as const;
+
+/**
+ * Editing an upcoming appointment (D-046).
+ *
+ * The note and the booking answers change in place. A new time, doctor or service goes through
+ * the reschedule rules (free slot, patients per slot, the confirmed window of D-036), because it
+ * is a move and keeps a move's history. Every field is optional, and at least one is required:
+ * an edit that changes nothing is a mistake the client should hear about.
+ */
+export const editAppointmentSchema = z
+  .object({
+    startAt: instant.optional(),
+    doctorId: z.uuid().optional(),
+    serviceId: z.uuid().optional(),
+    notes: appointmentNotes.optional(),
+    ...bookingAnswersSchema.shape,
+    reason: rescheduleAppointmentSchema.shape.reason.optional(),
+  })
+  .refine((value) => EDITABLE_FIELDS.some((field) => value[field] !== undefined), {
+    message: 'change at least one field',
+  });
+
+export type EditAppointmentInput = z.infer<typeof editAppointmentSchema>;
+
+/** The longest correction reason stored. The database bounds it too. */
+export const CORRECTION_REASON_MAX = 500;
+
+const CORRECTABLE_FIELDS = [...EDITABLE_FIELDS, 'patientId'] as const;
+
+/**
+ * The owner correcting an appointment after the fact (D-046, amended 2026-12-23).
+ *
+ * A completed or not-visited visit's time, doctor, service, note and answers change IN PLACE, as
+ * a correction of the record, with no slot or window rules: the visit already happened. The
+ * patient can be changed on any appointment that is not cancelled, and the visit's prescription
+ * and follow-ups move with it. The reason is optional (the clinic's choice, 2026-12-23), blank
+ * is none, and it is said to be NOT patient data.
+ */
+export const correctAppointmentSchema = z
+  .object({
+    startAt: instant.optional(),
+    doctorId: z.uuid().optional(),
+    serviceId: z.uuid().optional(),
+    patientId: z.uuid().optional(),
+    notes: appointmentNotes.optional(),
+    ...bookingAnswersSchema.shape,
+    reason: z
+      .preprocess(
+        (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+        z.string().trim().max(CORRECTION_REASON_MAX).nullable(),
+      )
+      .optional(),
+  })
+  .refine((value) => CORRECTABLE_FIELDS.some((field) => value[field] !== undefined), {
+    message: 'change at least one field',
+  });
+
+export type CorrectAppointmentInput = z.infer<typeof correctAppointmentSchema>;
 
 export const cancelAppointmentSchema = z.object({
   /**

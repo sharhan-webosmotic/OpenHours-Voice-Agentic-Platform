@@ -939,6 +939,11 @@ model Appointment {
   /// confirmed appointment moves only from this time to 7 days after its day (D-036). Null until
   /// confirmed, and for rows confirmed before the column existed, which use their own start.
   confirmedStartAt   DateTime?         @map("confirmed_start_at") @db.Timestamptz(6)
+  /// The owner's last correction of this appointment after the fact (D-046, amended): when,
+  /// and the reason they gave. Free text, and NOT patient data by intention, like a
+  /// cancellation reason. Never in an audit payload. Null until corrected.
+  correctedAt        DateTime?         @map("corrected_at") @db.Timestamptz(6)
+  correctionReason   String?           @map("correction_reason")
   /// How the visit was paid for, set with its charges (D-031). Null before the visit is billed.
   paymentMode        PaymentMode?      @map("payment_mode")
   notes              String?

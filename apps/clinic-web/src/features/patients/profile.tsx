@@ -7,7 +7,7 @@ import { MetricRow } from '../../components/ui/Stat';
 import { Badge } from '../../components/ui/Table';
 import { clinicDay, clinicToday, formatLongDate, formatTime } from '../../lib/clinicTime';
 import { AppointmentDetail } from '../appointments/AppointmentDetail';
-import { RescheduleForm } from '../appointments/RescheduleForm';
+import { EditAppointmentForm } from '../appointments/EditAppointmentForm';
 import { useAppointmentQuery } from '../appointments/api';
 import { statusBadge, statusLabel } from '../appointments/status';
 
@@ -203,7 +203,7 @@ export const AppointmentOverlay = ({
   }
 
   return rescheduling ? (
-    <RescheduleForm appointment={data} timeZone={timeZone} onClose={onClose} />
+    <EditAppointmentForm appointment={data} timeZone={timeZone} onClose={onClose} />
   ) : (
     <AppointmentDetail
       appointment={data}

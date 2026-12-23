@@ -222,6 +222,16 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
     STAFF: '-',
     VOICE_AGENT: '-',
   },
+  // D-046, amended: correcting a visit after the fact is the owner's alone.
+  appointment_corrections: {
+    SUPER_ADMIN: '-',
+    INTERNAL_ADMIN: '-',
+    CLINIC_OWNER: 'RW',
+    CLINIC_MANAGER: '-',
+    DOCTOR: '-',
+    STAFF: '-',
+    VOICE_AGENT: '-',
+  },
 };
 
 const parseCell = (cell: string): Grant => {

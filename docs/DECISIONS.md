@@ -1509,3 +1509,55 @@ check that matters (`docs/BACKLOG.md`, B1).
 
 **Why:** the team chose to run the product on its own infrastructure, which keeps patient data
 on a machine the company controls.
+
+## D-046 An upcoming appointment can be edited: its details in place, a move as a reschedule
+
+Decided 2026-12-23 with the clinic, which asked that every detail of an appointment be editable.
+
+**What:** reception and the owner can edit an upcoming appointment (Pending or Confirmed) from
+"Edit or reschedule": its doctor, service, date and time, its note, and its booking answers
+(blood report, other reports, angiography). It is one request, `PATCH /appointments/:id`, which
+changes only the fields it is sent.
+
+- **The note and the answers change in place**, on the same appointment.
+- **A new time, doctor or service is a move**, and goes through the reschedule rules unchanged:
+  a free slot, patients per slot (D-026), and the confirmed window (D-036, still in force for
+  edits). Like a reschedule it makes a new appointment and cancels the old one, in one
+  transaction, so the history keeps both. An edit that moves and changes the note writes the new
+  note on the new appointment, in the same transaction, so a refused move changes nothing.
+- **Only an upcoming appointment** is edited this way. A completed, not-visited or cancelled one
+  is refused with a 409.
+- **The audit row names the fields that changed**, never their values (root rule 5). The values
+  are in the change history (D-041).
+- The permission is the one booking uses, `appointments: write`, with a doctor's `own` scope.
+
+**Why:** a phone booking is often taken with a detail wrong, and reception fixes it when they call
+to confirm. Moves keep the reschedule rules because the clinic set those rules, and an edit that
+went round them would undo D-036.
+
+**Amended 2026-12-23: the owner corrects a visit after the fact.** The clinic asked that a
+completed appointment be editable too. The owner, and only the owner (`appointment_corrections:
+write`, a matrix row of its own), may correct an appointment through
+`POST /appointments/:id/correction`:
+
+- **A completed or not-visited visit** is corrected in place: its time, doctor, service, note and
+  answers. No slot, capacity or window rule applies, because the visit already happened. A past
+  visit may name a doctor who has since left. The bill is not touched (D-031): a new service
+  changes no money, and the bill is corrected on its own.
+- **The patient of any appointment that is not cancelled** can be changed. The visit's
+  prescription and follow-ups move to the same patient in the same transaction, so one visit's
+  records are never split across two people. The dashboard asks the owner to confirm the move by
+  both patients' names.
+- **An upcoming appointment's time, doctor or service** is never corrected here: that is Edit,
+  with its rules. A cancelled appointment is not corrected at all: it is rebooked.
+- **A reason is optional**, up to 500 characters. It was required at first and made optional the
+  same day, at the clinic's request. When given, it is stored on the appointment with the time
+  of the correction (`correction_reason`, `corrected_at`, an additive migration), shown in the
+  details panel. It is said to be not patient data, like a cancellation reason, and is masked for
+  platform roles. The audit row names the fields and never the values or the reason. Every value
+  before and after is in the change history (D-041).
+
+**This changes the stance** in `packages/shared/src/appointment.ts` that a terminal status is a
+record that is not rewritten. The STATUS still is: a correction never changes a status, and no
+transition out of COMPLETED, CANCELLED or NO_SHOW exists. What can now be corrected is the record's
+other fields, by one role, with the old values kept.

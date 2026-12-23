@@ -36,7 +36,7 @@ import { AppointmentDetail } from './AppointmentDetail';
 import { RowOutcome, VisitOutcome } from './VisitOutcome';
 import { PaymentChip } from './Charges';
 import { useBooking } from './BookingProvider';
-import { RescheduleForm } from './RescheduleForm';
+import { EditAppointmentForm } from './EditAppointmentForm';
 import { useAppointmentQuery, useAppointmentsQuery } from './api';
 import { guardianOutstanding, statusBadge, statusLabel } from './status';
 import { DayView, MonthView, WeekView, weekStart } from './views';
@@ -831,7 +831,7 @@ export const AppointmentsPage = () => {
       )}
 
       {rescheduling !== undefined && (
-        <RescheduleForm
+        <EditAppointmentForm
           appointment={rescheduling}
           timeZone={timeZone}
           onClose={() => {

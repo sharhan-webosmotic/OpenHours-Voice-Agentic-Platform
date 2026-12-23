@@ -52,7 +52,31 @@ export type AudioPlayerProps = {
    * that sits inside another card rather than in a section of its own.
    */
   readonly compact?: boolean | undefined;
+  /**
+   * Where playback is, whenever it moves, starts or stops (2026-12-23), for a screen that follows
+   * along, such as a call's transcript.
+   */
+  readonly onProgress?: ((progress: PlaybackProgress) => void) | undefined;
+  /**
+   * A request to play from a moment. A new `seq` asks again for the same moment, so clicking the
+   * same line twice plays from it twice.
+   */
+  readonly seek?: { readonly seconds: number; readonly seq: number } | undefined;
 };
+
+export type PlaybackProgress = {
+  readonly current: number;
+  /** NaN until the browser has read the file's length. */
+  readonly duration: number;
+  readonly playing: boolean;
+};
+
+/** Where an element is, for `onProgress`. */
+const progressOf = (element: HTMLAudioElement): PlaybackProgress => ({
+  current: element.currentTime,
+  duration: element.duration,
+  playing: !element.paused && !element.ended,
+});
 
 export const AudioPlayer = ({
   src,
@@ -60,8 +84,12 @@ export const AudioPlayer = ({
   autoPlay = false,
   onError,
   compact = false,
+  onProgress,
+  seek,
 }: AudioPlayerProps) => {
   const audio = useRef<HTMLAudioElement>(null);
+  /** The link whose length the element has read, so a jump never lands on the previous file. */
+  const loadedSrc = useRef<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(Number.NaN);
@@ -72,6 +100,30 @@ export const AudioPlayer = ({
       startPlaying(audio.current);
     }
   }, [autoPlay, src]);
+
+  useEffect(() => {
+    const element = audio.current;
+    if (seek === undefined || element === null) {
+      return;
+    }
+
+    const go = (): void => {
+      element.currentTime = Math.min(Math.max(seek.seconds, 0), element.duration);
+      setCurrent(element.currentTime);
+      startPlaying(element);
+    };
+
+    // Before this file's length is known a jump has nowhere to land: wait for it. A new link
+    // (a refreshed recording) counts as unknown, or the jump would land on the old file.
+    if (loadedSrc.current === element.getAttribute('src') && Number.isFinite(element.duration)) {
+      go();
+      return;
+    }
+    element.addEventListener('loadedmetadata', go, { once: true });
+    return () => {
+      element.removeEventListener('loadedmetadata', go);
+    };
+  }, [seek]);
 
   const toggle = (): void => {
     const element = audio.current;
@@ -120,20 +172,26 @@ export const AudioPlayer = ({
         ref={audio}
         src={src}
         preload="metadata"
-        onPlay={() => {
+        onPlay={(event) => {
           setPlaying(true);
+          onProgress?.(progressOf(event.currentTarget));
         }}
-        onPause={() => {
+        onPause={(event) => {
           setPlaying(false);
+          onProgress?.(progressOf(event.currentTarget));
         }}
-        onEnded={() => {
+        onEnded={(event) => {
           setPlaying(false);
+          onProgress?.(progressOf(event.currentTarget));
         }}
         onTimeUpdate={(event) => {
           setCurrent(event.currentTarget.currentTime);
+          onProgress?.(progressOf(event.currentTarget));
         }}
         onLoadedMetadata={(event) => {
+          loadedSrc.current = event.currentTarget.getAttribute('src');
           setDuration(event.currentTarget.duration);
+          onProgress?.(progressOf(event.currentTarget));
         }}
         onDurationChange={(event) => {
           setDuration(event.currentTarget.duration);

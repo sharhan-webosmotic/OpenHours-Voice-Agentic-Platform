@@ -725,6 +725,28 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
     },
   ],
   [
+    'PATCH /api/v1/appointments/:appointmentId',
+    async (token) => {
+      const id = await bookAsOwner();
+      const response = await request(app)
+        .patch(`/api/v1/appointments/${id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ notes: 'Driven by the permission guard.' });
+      return response.status;
+    },
+  ],
+  [
+    'POST /api/v1/appointments/:appointmentId/correction',
+    async (token) => {
+      const id = await bookAsOwner();
+      const response = await request(app)
+        .post(`/api/v1/appointments/${id}/correction`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ notes: 'Driven by the permission guard.', reason: 'Permission guard' });
+      return response.status;
+    },
+  ],
+  [
     'POST /api/v1/appointments/:appointmentId/reschedule',
     async (token) => {
       const id = await bookAsOwner();
@@ -924,6 +946,8 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'POST /api/v1/appointments': 'appointments:write',
   'GET /api/v1/appointments/:appointmentId': 'appointments:read',
   'POST /api/v1/appointments/:appointmentId/cancel': 'appointments:write',
+  'PATCH /api/v1/appointments/:appointmentId': 'appointments:write',
+  'POST /api/v1/appointments/:appointmentId/correction': 'appointment_corrections:write',
   'POST /api/v1/appointments/:appointmentId/reschedule': 'appointments:write',
   'POST /api/v1/appointments/:appointmentId/status': 'appointments:write',
   // D-024: closing a visit is governed by the prescription it records.

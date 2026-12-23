@@ -13,7 +13,9 @@ import {
   type AppointmentSource,
   type AppointmentStatus,
   type CancelAppointmentInput,
+  type CorrectAppointmentInput,
   type CreateAppointmentInput,
+  type EditAppointmentInput,
   type PaymentMode,
   type RescheduleAppointmentInput,
 } from '@clinicai/shared';
@@ -157,6 +159,8 @@ export type AppointmentView = {
   readonly bookedPriceMinor: number | null;
   /** ISO UTC. The start it had when confirmed, which bounds a confirmed move (D-036). */
   readonly confirmedStartAt: string | null;
+  /** The owner's last correction after the fact (D-046, amended): when, and the reason given. */
+  readonly correction: { readonly at: string; readonly reason: string | null } | null;
 };
 
 export type AppointmentBilling = {
@@ -237,6 +241,10 @@ const toView = (row: repository.AppointmentListRow, today: string): AppointmentV
   billing: billingOf(row),
   bookedPriceMinor: row.priceMinor,
   confirmedStartAt: row.confirmedStartAt?.toISOString() ?? null,
+  correction:
+    row.correctedAt === null
+      ? null
+      : { at: row.correctedAt.toISOString(), reason: row.correctionReason },
 });
 
 /**
@@ -266,6 +274,8 @@ const maskView = (view: AppointmentView): AppointmentView => ({
   prescription: null,
   followUp: null,
   billing: null,
+  // When stays, so support sees a visit was corrected. Why is free text about it: masked.
+  correction: view.correction === null ? null : { at: view.correction.at, reason: null },
 });
 
 /** How long after a call's end a booking still counts as made on it: the webhook can lag. */
@@ -822,6 +832,8 @@ const rescheduleWithin = async (
   input: RescheduleAppointmentInput,
   now: Date = new Date(),
   actorSource?: AppointmentSource,
+  /** An edit's new note and booking answers, written on the new row (D-046). */
+  details: repository.BookingDetails = {},
 ): Promise<BookingResult> => {
   const scope = requirePermission('appointments', 'write', principal);
   const ownDoctorId = await doctorScope(db, organisationId, principal, scope);
@@ -912,11 +924,13 @@ const rescheduleWithin = async (
        * that stayed on the cancelled one would vanish from every screen that shows the
        * appointment, lost without anybody deleting it.
        */
-      notes: existing.notes,
-      // The booking answers travel with it too, for the same reason (2026-12-10).
-      bloodReport: existing.bloodReport,
-      otherReports: existing.otherReports,
-      angiography: existing.angiography,
+      notes: details.notes === undefined ? existing.notes : details.notes,
+      // The booking answers travel with it too, for the same reason (2026-12-10), unless an
+      // edit is changing them in the same step (D-046).
+      bloodReport: details.bloodReport === undefined ? existing.bloodReport : details.bloodReport,
+      otherReports:
+        details.otherReports === undefined ? existing.otherReports : details.otherReports,
+      angiography: details.angiography === undefined ? existing.angiography : details.angiography,
       /**
        * A move keeps the price it was booked at: it is the same visit at another time. A
        * change of SERVICE is a different visit, so it takes that service's price now.
@@ -959,6 +973,280 @@ const rescheduleWithin = async (
     endAt: offerable.endAt.toISOString(),
     replayed: false,
   };
+};
+
+// ─── Editing an upcoming appointment (D-046) ────────────────────────────────────
+
+export type EditResult = {
+  /** The appointment as it now is. A new id when the edit moved it, as a reschedule does. */
+  readonly appointmentId: string;
+  readonly moved: boolean;
+};
+
+const DETAIL_FIELDS = ['notes', 'bloodReport', 'otherReports', 'angiography'] as const;
+
+/**
+ * Edits an upcoming appointment: its note and booking answers in place, and its time, doctor or
+ * service as a reschedule (D-046).
+ *
+ * A MOVE STAYS A MOVE. A new time, doctor or service goes through `rescheduleWithin`, so it meets
+ * every rule a reschedule meets (a free slot, patients per slot, the confirmed window of D-036)
+ * and keeps a reschedule's history: a new row linked to the cancelled one. The edited note and
+ * answers are written on that new row in the same transaction, so a move and a detail change
+ * never land half done.
+ *
+ * Only an upcoming appointment is edited here. A completed or not-visited one is a record of
+ * what happened, and its correction is a separate, owner-only operation.
+ *
+ * The audit row names the fields that changed and never their values (root CLAUDE.md rule 5).
+ * The values are in the change history, which only the owner reads (D-041).
+ */
+const editWithin = async (
+  db: TenantDb,
+  principal: Principal,
+  organisationId: string,
+  appointmentId: string,
+  input: EditAppointmentInput,
+  now: Date = new Date(),
+): Promise<EditResult> => {
+  const scope = requirePermission('appointments', 'write', principal);
+  const ownDoctorId = await doctorScope(db, organisationId, principal, scope);
+
+  const existing = await repository.findById(db, organisationId, appointmentId);
+
+  if (existing === null || (ownDoctorId !== undefined && existing.doctorId !== ownDoctorId)) {
+    throw new NotFoundError(
+      `appointment ${appointmentId} not reachable`,
+      'That appointment was not found.',
+    );
+  }
+
+  if (!holdsSlot(existing.status)) {
+    throw new ConflictError(
+      `appointment ${appointmentId} is ${existing.status} and cannot be edited`,
+      'Only an upcoming appointment can be edited here.',
+    );
+  }
+
+  const details: repository.BookingDetails = {
+    notes: input.notes,
+    bloodReport: input.bloodReport,
+    otherReports: input.otherReports,
+    angiography: input.angiography,
+  };
+  const changedDetails = DETAIL_FIELDS.filter(
+    (field) => details[field] !== undefined && details[field] !== existing[field],
+  );
+
+  const startAt = input.startAt === undefined ? existing.startAt : new Date(input.startAt);
+  const changedMove = [
+    ...(startAt.getTime() === existing.startAt.getTime() ? [] : ['startAt']),
+    ...(input.doctorId === undefined || input.doctorId === existing.doctorId ? [] : ['doctorId']),
+    ...(input.serviceId === undefined || input.serviceId === existing.serviceId
+      ? []
+      : ['serviceId']),
+  ];
+
+  if (changedMove.length > 0) {
+    const moved = await rescheduleWithin(
+      db,
+      principal,
+      organisationId,
+      appointmentId,
+      {
+        startAt: startAt.toISOString(),
+        ...(input.doctorId === undefined ? {} : { doctorId: input.doctorId }),
+        ...(input.serviceId === undefined ? {} : { serviceId: input.serviceId }),
+        reason: input.reason ?? 'Rescheduled',
+      },
+      now,
+      undefined,
+      details,
+    );
+
+    await record(db, {
+      action: 'appointment.edited',
+      entityType: 'appointment',
+      entityId: moved.appointmentId,
+      metadata: { from: appointmentId, fields: [...changedMove, ...changedDetails] },
+    });
+
+    return { appointmentId: moved.appointmentId, moved: true };
+  }
+
+  // Nothing differs from what is stored: answered as done, with nothing written or audited.
+  if (changedDetails.length === 0) {
+    return { appointmentId, moved: false };
+  }
+
+  const changed = await repository.updateDetails(
+    db,
+    organisationId,
+    appointmentId,
+    existing.status,
+    details,
+  );
+
+  if (changed === 0) {
+    throw new ConflictError(
+      `appointment ${appointmentId} changed status during the edit`,
+      'That appointment was changed by someone else. Reload and try again.',
+    );
+  }
+
+  await record(db, {
+    action: 'appointment.edited',
+    entityType: 'appointment',
+    entityId: appointmentId,
+    metadata: { fields: changedDetails },
+  });
+
+  return { appointmentId, moved: false };
+};
+
+// ─── The owner's correction after the fact (D-046, amended) ─────────────────────
+
+/**
+ * The owner corrects an appointment after the fact: a completed or not-visited visit's time,
+ * doctor, service, note and answers, and the patient of any appointment that is not cancelled.
+ *
+ * IN PLACE, NOT A NEW ROW, and with no slot or window rules. A visit that happened has no free
+ * time to find: the correction says when it really was, with whom, for what. Its bill stays as
+ * charged and is corrected on its own (D-031), so a new service changes no money.
+ *
+ * AN UPCOMING APPOINTMENT IS NOT MOVED HERE. Its time, doctor and service go through Edit, which
+ * keeps the slot rules; only its patient and details are corrected here.
+ *
+ * WHAT IT REWRITES IS KEPT: the change history holds every value before and after (D-041), and
+ * the reason, when one is given, is stored on the appointment. The audit row names the fields, never the values or
+ * the reason (root CLAUDE.md rule 5).
+ */
+const correctWithin = async (
+  db: TenantDb,
+  principal: Principal,
+  organisationId: string,
+  appointmentId: string,
+  input: CorrectAppointmentInput,
+  now: Date = new Date(),
+): Promise<{ readonly appointmentId: string }> => {
+  requirePermission('appointment_corrections', 'write', principal);
+
+  const existing = await repository.findById(db, organisationId, appointmentId);
+
+  if (existing === null) {
+    throw new NotFoundError(
+      `appointment ${appointmentId} not reachable`,
+      'That appointment was not found.',
+    );
+  }
+
+  if (existing.status === 'CANCELLED') {
+    throw new ConflictError(
+      `appointment ${appointmentId} is CANCELLED and cannot be corrected`,
+      'A cancelled appointment cannot be corrected. Book a new one instead.',
+    );
+  }
+
+  const startAt = input.startAt === undefined ? existing.startAt : new Date(input.startAt);
+  const moves =
+    startAt.getTime() !== existing.startAt.getTime() ||
+    (input.doctorId !== undefined && input.doctorId !== existing.doctorId) ||
+    (input.serviceId !== undefined && input.serviceId !== existing.serviceId);
+
+  if (moves && holdsSlot(existing.status)) {
+    throw new ValidationError(
+      `appointment ${appointmentId} is upcoming; a move is an edit`,
+      'An upcoming appointment is moved with Edit, which checks the free times.',
+    );
+  }
+
+  const targets = await repository.correctionTargets(db, organisationId, {
+    patientId: input.patientId,
+    doctorId: input.doctorId,
+    serviceId: input.serviceId,
+  });
+
+  if (input.patientId !== undefined && !targets.patientExists) {
+    throw new ValidationError(
+      `patient ${input.patientId} not in clinic`,
+      'That patient was not found.',
+      [{ field: 'body.patientId', message: 'not a patient of this clinic' }],
+    );
+  }
+  if (input.doctorId !== undefined && !targets.doctorExists) {
+    throw new ValidationError(
+      `doctor ${input.doctorId} not in clinic`,
+      'That doctor was not found.',
+      [{ field: 'body.doctorId', message: 'not a doctor of this clinic' }],
+    );
+  }
+  if (input.serviceId !== undefined && targets.service === null) {
+    throw new ValidationError(
+      `service ${input.serviceId} not in clinic`,
+      'That service was not found.',
+      [{ field: 'body.serviceId', message: 'not a service of this clinic' }],
+    );
+  }
+
+  // The visit keeps its length, unless the service changed, which brings its own.
+  const lengthMs =
+    input.serviceId !== undefined &&
+    input.serviceId !== existing.serviceId &&
+    targets.service !== null
+      ? targets.service.durationMinutes * 60_000
+      : existing.endAt.getTime() - existing.startAt.getTime();
+  const endAt = new Date(startAt.getTime() + lengthMs);
+
+  const differs = <T>(next: T | undefined, current: T): next is T =>
+    next !== undefined && next !== current;
+
+  const fields = [
+    ...(startAt.getTime() === existing.startAt.getTime() ? [] : ['startAt']),
+    ...(differs(input.doctorId, existing.doctorId) ? ['doctorId'] : []),
+    ...(differs(input.serviceId, existing.serviceId) ? ['serviceId'] : []),
+    ...(differs(input.patientId, existing.patientId) ? ['patientId'] : []),
+    ...DETAIL_FIELDS.filter((field) => differs(input[field], existing[field])),
+  ];
+
+  // Nothing differs from what is stored: nothing is written, audited or marked as corrected.
+  if (fields.length === 0) {
+    return { appointmentId };
+  }
+
+  const changed = await repository.applyCorrection(
+    db,
+    organisationId,
+    appointmentId,
+    existing.status,
+    {
+      ...(fields.includes('startAt') || fields.includes('serviceId') ? { startAt, endAt } : {}),
+      ...(fields.includes('doctorId') ? { doctorId: input.doctorId } : {}),
+      ...(fields.includes('serviceId') ? { serviceId: input.serviceId } : {}),
+      ...(fields.includes('patientId') ? { patientId: input.patientId } : {}),
+      notes: input.notes,
+      bloodReport: input.bloodReport,
+      otherReports: input.otherReports,
+      angiography: input.angiography,
+      correctedAt: now,
+      correctionReason: input.reason ?? null,
+    },
+  );
+
+  if (changed === 0) {
+    throw new ConflictError(
+      `appointment ${appointmentId} changed status during the correction`,
+      'That appointment was changed by someone else. Reload and try again.',
+    );
+  }
+
+  await record(db, {
+    action: 'appointment.corrected',
+    entityType: 'appointment',
+    entityId: appointmentId,
+    metadata: { status: existing.status, fields },
+  });
+
+  return { appointmentId };
 };
 
 const cancelWithin = async (
@@ -1379,6 +1667,36 @@ export const reschedule = async (
       now ?? new Date(),
       options.actorSource,
     ),
+  );
+};
+
+export const edit = async (
+  principal: Principal,
+  requestedOrganisationId: string | undefined,
+  appointmentId: string,
+  input: EditAppointmentInput,
+  now?: Date,
+): Promise<EditResult> => {
+  requirePermission('appointments', 'write', principal);
+  const organisationId = organisationInScope(principal, requestedOrganisationId);
+
+  return withOrganisationScope(principal, organisationId, 'appointments.edit', (db) =>
+    editWithin(db, principal, organisationId, appointmentId, input, now ?? new Date()),
+  );
+};
+
+export const correct = async (
+  principal: Principal,
+  requestedOrganisationId: string | undefined,
+  appointmentId: string,
+  input: CorrectAppointmentInput,
+  now?: Date,
+): Promise<{ readonly appointmentId: string }> => {
+  requirePermission('appointment_corrections', 'write', principal);
+  const organisationId = organisationInScope(principal, requestedOrganisationId);
+
+  return withOrganisationScope(principal, organisationId, 'appointments.correct', (db) =>
+    correctWithin(db, principal, organisationId, appointmentId, input, now ?? new Date()),
   );
 };
 

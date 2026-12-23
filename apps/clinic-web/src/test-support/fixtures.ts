@@ -187,6 +187,7 @@ export const appointment: AppointmentView = {
   billing: null,
   bookedPriceMinor: 50000,
   confirmedStartAt: null,
+  correction: null,
   minorStated: null,
   guardian: { needed: false, name: null, relationship: null, consentAt: null },
 };

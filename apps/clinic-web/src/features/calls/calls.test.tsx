@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import { pickDate } from '../../test-support/datePicker';
@@ -103,19 +103,37 @@ describe('the call list', () => {
     });
   });
 
-  it('asks for one clinic day when a date is chosen', async () => {
+  // A From and To range of clinic days (2026-12-23), resolved in the clinic's zone by the API.
+  it('asks for the range of clinic days chosen', async () => {
     const stub = signedIn();
     renderWith(<CallsPage />, stub);
     await screen.findByRole('row', { name: /Test Patient One/ });
 
-    await pickDate(screen.getByLabelText('Date'), '2026-11-02');
+    await pickDate(screen.getByLabelText('From'), '2026-11-02');
+    await pickDate(screen.getByLabelText('To'), '2026-11-05');
+
+    await waitFor(() => {
+      const asked = stub.calls.requests.find(
+        (request) =>
+          request.path.includes('from=2026-11-02') && request.path.includes('to=2026-11-05'),
+      );
+      expect(asked).toBeDefined();
+    });
+  });
+
+  it('leaves the end open when only a start is chosen', async () => {
+    const stub = signedIn();
+    renderWith(<CallsPage />, stub);
+    await screen.findByRole('row', { name: /Test Patient One/ });
+
+    await pickDate(screen.getByLabelText('From'), '2026-11-02');
 
     await waitFor(() => {
       const asked = stub.calls.requests.find((request) => request.path.includes('from=2026-11-02'));
-      // Both bounds are the same day: the API resolves them in the clinic's zone, which is
-      // the only place that knows it.
-      expect(asked?.path).toContain('to=2026-11-02');
+      expect(asked).toBeDefined();
+      expect(asked?.path).not.toContain('to=');
     });
+    expect(screen.getByRole('button', { name: 'Clear dates' })).toBeInTheDocument();
   });
 
   it('distinguishes a clinic with no calls from filters that matched nothing', async () => {
@@ -188,6 +206,104 @@ describe('the call drawer', () => {
     expect(await toasts().findByText('This recording is no longer available.')).toHaveTextContent(
       /^Error:/,
     );
+  });
+
+  // The transcript follows the recording, by estimate (2026-12-23): Sarvam sends no line times.
+  it('marks the line being played, and plays from a line that is clicked', async () => {
+    renderWith(<CallsPage />, signedIn());
+    await openDetails();
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Play recording' }));
+    await within(dialog).findByRole('button', { name: /^(Play|Pause) call recording$/ });
+
+    // jsdom plays nothing, so the element is told its length and position, as a browser would.
+    const audio = dialog.ownerDocument.querySelector('audio');
+    if (audio === null) {
+      throw new Error('no audio element');
+    }
+    let at = 0;
+    Object.defineProperty(audio, 'duration', { configurable: true, get: () => 60 });
+    Object.defineProperty(audio, 'paused', { configurable: true, get: () => false });
+    Object.defineProperty(audio, 'currentTime', {
+      configurable: true,
+      get: () => at,
+      set: (value: number) => {
+        at = value;
+      },
+    });
+    at = 55;
+    fireEvent.loadedMetadata(audio);
+    fireEvent.timeUpdate(audio);
+
+    expect(
+      await within(dialog).findByText('Follows the recording approximately'),
+    ).toBeInTheDocument();
+    const lines = within(dialog).getAllByRole('listitem');
+    expect(lines.at(-1)).toHaveAttribute('aria-current', 'true');
+    expect(lines[0]).not.toHaveAttribute('aria-current');
+
+    await userEvent.click(within(lines[0] as HTMLElement).getByRole('button'));
+    expect(at).toBe(0);
+  });
+
+  // A link that stops working is replaced, not reported (2026-12-23): it lives five minutes.
+  describe('a recording link that stops working', () => {
+    const openPlayer = async () => {
+      const stub = signedIn();
+      renderWith(<CallsPage />, stub);
+      await openDetails();
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Play recording' }));
+      await within(dialog).findByRole('button', { name: /^(Play|Pause) call recording$/ });
+      const audio = dialog.ownerDocument.querySelector('audio');
+      if (audio === null) {
+        throw new Error('no audio element');
+      }
+      const mints = () =>
+        stub.calls.requests.filter((request) => request.path.includes('recording-url')).length;
+      return { dialog, audio, mints };
+    };
+
+    it('fetches a fresh link and carries on, saying nothing', async () => {
+      const { dialog, audio, mints } = await openPlayer();
+      expect(mints()).toBe(1);
+
+      fireEvent.error(audio);
+
+      await waitFor(() => {
+        expect(mints()).toBe(2);
+      });
+      expect(within(dialog).queryByText(/could not be loaded/)).toBeNull();
+    });
+
+    it('says so, with a way to try again, only when a fresh link fails too', async () => {
+      const { dialog, audio, mints } = await openPlayer();
+
+      fireEvent.error(audio);
+      await waitFor(() => {
+        expect(mints()).toBe(2);
+      });
+      fireEvent.error(audio);
+
+      expect(
+        await within(dialog).findByText('The recording could not be loaded right now.'),
+      ).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+      await waitFor(() => {
+        expect(mints()).toBe(3);
+      });
+    });
+  });
+
+  // In the header too (2026-12-23), which stays in view while the transcript scrolls.
+  it('shows when the call was in the header as well as in the overview', async () => {
+    renderWith(<CallsPage />, signedIn());
+    await openDetails();
+    const dialog = await screen.findByRole('dialog');
+
+    const heading = within(dialog).getByRole('heading', { level: 2 });
+    expect(heading.parentElement).toHaveTextContent(/12:00 pm/);
+    expect(within(dialog).getAllByText(/, 12:00 pm$/)).toHaveLength(2);
   });
 
   it('plays a recording only when asked, and says the play is logged', async () => {
@@ -493,7 +609,9 @@ describe('the call list a card opens (2026-11-27)', () => {
       const asked = stub.calls.requests.find((request) =>
         request.path.startsWith('/api/v1/calls?'),
       );
+      // The one day the link names, as both ends of the range.
       expect(asked?.path).toContain('from=2026-11-02');
+      expect(asked?.path).toContain('to=2026-11-02');
       expect(asked?.path).toContain('direction=INBOUND');
       expect(asked?.path).toContain('status=MISSED');
     });

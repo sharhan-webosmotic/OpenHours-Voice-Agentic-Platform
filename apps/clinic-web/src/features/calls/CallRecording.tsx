@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { Alert } from '../../components/ui/Alert';
-import { AudioPlayer } from '../../components/ui/AudioPlayer';
+import {
+  AudioPlayer,
+  type AudioPlayerProps,
+  type PlaybackProgress,
+} from '../../components/ui/AudioPlayer';
 import { Button } from '../../components/ui/Button';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
@@ -23,6 +27,8 @@ export const CallRecording = ({
   hasRecording,
   autoPlay = false,
   compact = false,
+  onProgress,
+  seek,
 }: {
   readonly callId: string;
   readonly hasRecording: boolean;
@@ -30,6 +36,10 @@ export const CallRecording = ({
   readonly autoPlay?: boolean;
   /** One slim line inside another card, such as the appointment's own (2026-11-30). */
   readonly compact?: boolean;
+  /** Where playback is, for a transcript that follows along (2026-12-23). */
+  readonly onProgress?: AudioPlayerProps['onProgress'];
+  /** A request to play from a moment, such as a transcript line that was clicked. */
+  readonly seek?: AudioPlayerProps['seek'];
 }) => {
   const canHearRecording = useCan('recordings', 'read');
   const [mintUrl, minting] = useCallRecordingUrlMutation();
@@ -37,8 +47,41 @@ export const CallRecording = ({
   const [audioUrl, setAudioUrl] = useState<string | undefined>(undefined);
   const [audioError, setAudioError] = useState<string | undefined>(undefined);
 
+  /**
+   * A LINK THAT STOPS WORKING IS REPLACED, NOT REPORTED (2026-12-23).
+   *
+   * The link lives five minutes (PRESIGNED_URL_TTL_SECONDS), and the browser fetches a recording
+   * in pieces as it plays, pauses and skips. So a call listened to for longer than that, or
+   * paused and resumed later, met an expired link and the error "could not be played". Now a
+   * failure fetches one fresh link and carries on from the same second. Only a fresh link that
+   * fails too is shown, with a way to try again. Each fresh link is minted, and so audited, like
+   * the first.
+   *
+   * `retried` allows one refresh per failure: a recording that plays again clears it, so an hour
+   * of listening refreshes as often as it needs to, while a file that never loads stops after one.
+   */
+  const retried = useRef(false);
+  const position = useRef(0);
+  const [seekTo, setSeekTo] = useState<AudioPlayerProps['seek']>(undefined);
+
+  // A line clicked in the transcript, passed on with a sequence of this player's own.
+  useEffect(() => {
+    if (seek !== undefined) {
+      setSeekTo((previous) => ({ seconds: seek.seconds, seq: (previous?.seq ?? 0) + 1 }));
+    }
+  }, [seek]);
+
+  const progressed = (progress: PlaybackProgress): void => {
+    if (progress.playing && progress.current > position.current) {
+      retried.current = false;
+    }
+    position.current = progress.current;
+    onProgress?.(progress);
+  };
+
   const open = (): void => {
     setAudioError(undefined);
+    retried.current = false;
     mintUrl(callId)
       .unwrap()
       .then((result) => {
@@ -46,6 +89,24 @@ export const CallRecording = ({
       })
       .catch((caught: unknown) => {
         toast.error(errorMessage(caught, 'The recording could not be opened.'));
+      });
+  };
+
+  const refresh = (): void => {
+    if (retried.current) {
+      setAudioError('The recording could not be loaded right now.');
+      return;
+    }
+    retried.current = true;
+    const resumeAt = position.current;
+    mintUrl(callId)
+      .unwrap()
+      .then((result) => {
+        setAudioUrl(result.url);
+        setSeekTo((previous) => ({ seconds: resumeAt, seq: (previous?.seq ?? 0) + 1 }));
+      })
+      .catch(() => {
+        setAudioError('The recording could not be loaded right now.');
       });
   };
 
@@ -118,14 +179,21 @@ export const CallRecording = ({
           src={audioUrl}
           label="call recording"
           compact={compact}
+          onProgress={progressed}
+          seek={seekTo}
           autoPlay
-          onError={() => {
-            setAudioError('The recording could not be played. Close this call and try again.');
-          }}
+          onError={refresh}
         />
       )}
 
-      {audioError !== undefined && <Alert kind="danger">{audioError}</Alert>}
+      {audioError !== undefined && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Alert kind="danger">{audioError}</Alert>
+          <Button kind="secondary" size="sm" disabled={minting.isLoading} onClick={open}>
+            Try again
+          </Button>
+        </div>
+      )}
     </>
   );
 };
