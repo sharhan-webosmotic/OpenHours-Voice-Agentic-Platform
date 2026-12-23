@@ -21,7 +21,7 @@ import {
 } from '../../test-support/fixtures';
 import { AppointmentDetail } from './AppointmentDetail';
 import { AppointmentsPage } from './AppointmentsPage';
-import { RescheduleForm } from './RescheduleForm';
+import { EditAppointmentForm } from './EditAppointmentForm';
 import { RowOutcome, VisitOutcome } from './VisitOutcome';
 
 /**
@@ -1700,7 +1700,7 @@ describe('rescheduling', () => {
   const moveTo930 = async (route: { readonly status: number; readonly body?: unknown }) => {
     const moved = vi.fn();
     renderWith(
-      <RescheduleForm
+      <EditAppointmentForm
         appointment={appointment}
         timeZone="Asia/Kolkata"
         onClose={() => undefined}
@@ -1708,19 +1708,19 @@ describe('rescheduling', () => {
       />,
       signedIn({
         ...baseRoutes,
-        [`POST /api/v1/appointments/${APPOINTMENT_ID}/reschedule`]: route,
+        [`PATCH /api/v1/appointments/${APPOINTMENT_ID}`]: route,
       }),
     );
 
     await userEvent.click(await screen.findByRole('button', { name: '9:30 am' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Move appointment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     return moved;
   };
 
   it('says the appointment was rescheduled, without naming the patient (2026-12-03)', async () => {
     const moved = await moveTo930({
-      status: 201,
-      body: { appointmentId: APPOINTMENT_ID, replayed: false },
+      status: 200,
+      body: { appointmentId: APPOINTMENT_ID, moved: true },
     });
 
     const toast = await toasts().findByText('Appointment rescheduled');
@@ -1745,13 +1745,13 @@ describe('rescheduling', () => {
         [`GET /api/v1/organisations/${ORGANISATION_ID}`]: {
           body: { ...clinic, services: [...clinic.services, followUp] },
         },
-        [`POST /api/v1/appointments/${APPOINTMENT_ID}/reschedule`]: {
-          status: 201,
-          body: { appointmentId: APPOINTMENT_ID, replayed: false },
+        [`PATCH /api/v1/appointments/${APPOINTMENT_ID}`]: {
+          status: 200,
+          body: { appointmentId: APPOINTMENT_ID, moved: true },
         },
       });
       renderWith(
-        <RescheduleForm
+        <EditAppointmentForm
           appointment={appointment}
           timeZone="Asia/Kolkata"
           onClose={() => undefined}
@@ -1786,10 +1786,10 @@ describe('rescheduling', () => {
         ).toBe(true);
       });
       await userEvent.click(await screen.findByRole('button', { name: '9:30 am' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Move appointment' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
       await waitFor(() => {
-        const sent = stub.calls.requests.find((request) => request.path.endsWith('/reschedule'));
+        const sent = stub.calls.requests.find((request) => request.method === 'PATCH');
         expect(sent?.body).toMatchObject({ serviceId: FOLLOW_UP_ID });
       });
     });
@@ -1798,10 +1798,10 @@ describe('rescheduling', () => {
       const stub = openWithTwoServices();
 
       await userEvent.click(await screen.findByRole('button', { name: '9:30 am' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Move appointment' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
       await waitFor(() => {
-        const sent = stub.calls.requests.find((request) => request.path.endsWith('/reschedule'));
+        const sent = stub.calls.requests.find((request) => request.method === 'PATCH');
         expect(sent?.body).toBeDefined();
         expect(sent?.body).not.toHaveProperty('serviceId');
       });
@@ -1824,8 +1824,53 @@ describe('rescheduling', () => {
         'That time was just taken by another booking. Please choose another.',
       ),
     ).toHaveTextContent(/^Error:/);
-    expect(screen.getByRole('dialog', { name: 'Reschedule appointment' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit appointment' })).toBeInTheDocument();
     expect(moved).not.toHaveBeenCalled();
+  });
+});
+
+describe('editing an appointment’s details (D-046)', () => {
+  const open = () => {
+    const edited = vi.fn();
+    const stub = signedIn({
+      ...baseRoutes,
+      [`PATCH /api/v1/appointments/${APPOINTMENT_ID}`]: {
+        status: 200,
+        body: { appointmentId: APPOINTMENT_ID, moved: false },
+      },
+    });
+    renderWith(
+      <EditAppointmentForm
+        appointment={{ ...appointment, notes: null, bloodReport: null }}
+        timeZone="Asia/Kolkata"
+        onClose={() => undefined}
+        onMoved={edited}
+      />,
+      stub,
+    );
+    return { stub, edited };
+  };
+
+  it('sends only the note, keeps the time, and says it was updated', async () => {
+    const { stub, edited } = open();
+
+    await userEvent.type(await screen.findByLabelText('Notes (optional)'), 'Bring the old ECG');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(await toasts().findByText('Appointment updated')).toHaveTextContent(/^Done:/);
+    const sent = stub.calls.requests.find((request) => request.method === 'PATCH');
+    expect(sent?.body).toEqual({ notes: 'Bring the old ECG' });
+    expect(edited).not.toHaveBeenCalled();
+  });
+
+  it('says nothing changed, and sends nothing, when nothing was', async () => {
+    const { stub } = open();
+
+    await screen.findByLabelText('Notes (optional)');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(await screen.findByText('Nothing has been changed.')).toBeInTheDocument();
+    expect(stub.calls.requests.some((request) => request.method === 'PATCH')).toBe(false);
   });
 });
 
@@ -1851,7 +1896,7 @@ describe('moving a confirmed appointment (client requirements, 2026-12-10)', () 
   const open = (shown: AppointmentView) => {
     const stub = signedIn(baseRoutes);
     renderWith(
-      <RescheduleForm appointment={shown} timeZone="Asia/Kolkata" onClose={() => undefined} />,
+      <EditAppointmentForm appointment={shown} timeZone="Asia/Kolkata" onClose={() => undefined} />,
       stub,
     );
     return stub;

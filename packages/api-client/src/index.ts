@@ -72,6 +72,7 @@ export {
   type AvailabilityResult,
   type AvailabilitySlot,
   type BookingResult,
+  type AppointmentEditResult,
   type CallDetail,
   type ChangeActorKind,
   type ChangeEntry,

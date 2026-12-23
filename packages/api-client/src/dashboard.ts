@@ -477,6 +477,12 @@ export type BookingResult = {
   readonly replayed: boolean;
 };
 
+/** An edit's answer (D-046): the appointment as it now is, a new one when the edit moved it. */
+export type AppointmentEditResult = {
+  readonly appointmentId: string;
+  readonly moved: boolean;
+};
+
 /**
  * Builds a query string from a filter object, dropping anything absent.
  *

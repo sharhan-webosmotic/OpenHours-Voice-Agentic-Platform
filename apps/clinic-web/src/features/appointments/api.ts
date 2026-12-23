@@ -9,6 +9,7 @@ import {
   type AvailabilityQuery,
   type AvailabilityResult,
   type BookingResult,
+  type AppointmentEditResult,
   type PrescriptionFileUrl,
   type CompletedVisit,
   type PrescriptionUploadResult,
@@ -20,6 +21,7 @@ import type {
   VisitChargesInput,
   CancelAppointmentInput,
   CreateAppointmentInput,
+  EditAppointmentInput,
   RescheduleAppointmentInput,
 } from '@clinicai/shared';
 import { api } from '../../lib/api';
@@ -102,6 +104,28 @@ export const appointmentsApi = api.injectEndpoints({
       query: ({ appointmentId, input }) => ({
         path: DASHBOARD_PATHS.reschedule(appointmentId),
         method: 'POST',
+        body: input,
+      }),
+      invalidatesTags: (_result, _error, { appointmentId }) => [
+        { type: 'Appointment', id: appointmentId },
+        { type: 'Appointment', id: 'LIST' },
+        { type: 'Agenda', id: 'RANGE' },
+        { type: 'Availability', id: 'DAY' },
+        { type: 'Patient', id: 'LIST' },
+      ],
+    }),
+
+    /**
+     * Edits an upcoming appointment (D-046). A move inside it makes a new appointment, so it
+     * invalidates what a reschedule does, and the screen follows the id the answer names.
+     */
+    edit: build.mutation<
+      AppointmentEditResult,
+      { readonly appointmentId: string; readonly input: EditAppointmentInput }
+    >({
+      query: ({ appointmentId, input }) => ({
+        path: DASHBOARD_PATHS.appointment(appointmentId),
+        method: 'PATCH',
         body: input,
       }),
       invalidatesTags: (_result, _error, { appointmentId }) => [
@@ -233,6 +257,7 @@ export const {
   useAvailabilityQuery,
   useBookMutation,
   useRescheduleMutation,
+  useEditMutation,
   useCancelMutation,
   useChangeStatusMutation,
   useUploadPrescriptionMutation,
