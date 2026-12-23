@@ -708,7 +708,7 @@ describe('a platform scope confined to one organisation', () => {
      * Writes are excluded: they are refused for platform roles by the matrix before any scope
      * is opened, and the permission guard proves that separately for all six roles.
      */
-    const writes = new Set(['create', 'update', 'changeStatus', 'retierPending']);
+    const writes = new Set(['create', 'update', 'changeStatus', 'retierPending', 'updateDetails']);
     /**
      * Takes no organisation id on purpose: the one-off catch-up's list of patients across every
      * clinic, read only under its own audited platform scope, each then re-tiered in its clinic's

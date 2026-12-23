@@ -357,6 +357,14 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
         .patch(`/api/v1/appointments/${id}`)
         .set('Authorization', `Bearer ${token}`)
         .send({ notes: 'Driven by the audit guard.' });
+      /**
+       * Then cancelled, so it leaves no extra UPCOMING appointment for the fixture patient: the
+       * voice reschedule and cancel recipes act on that patient's one upcoming appointment.
+       */
+      await request(app)
+        .post(`/api/v1/appointments/${id}/cancel`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ reason: 'Driven by the audit guard.' });
       return { status: response.status, actorUserId: ownerUserId };
     },
   ],
