@@ -8,6 +8,8 @@ import {
   withinConfirmedMoveWindow,
   createAppointmentSchema,
   holdsSlot,
+  editAppointmentSchema,
+  correctAppointmentSchema,
   rescheduleAppointmentSchema,
   type AppointmentStatus,
 } from './appointment.js';
@@ -145,6 +147,54 @@ describe('rescheduleAppointmentSchema', () => {
     expect(parsed.doctorId).toBeUndefined();
     expect(parsed.serviceId).toBeUndefined();
     expect(parsed.reason).toBeNull();
+  });
+});
+
+describe('editAppointmentSchema (D-046)', () => {
+  it('takes the note and booking answers alone, with no move', () => {
+    const parsed = editAppointmentSchema.parse({ notes: '  Bring old ECG ', bloodReport: true });
+
+    expect(parsed.notes).toBe('Bring old ECG');
+    expect(parsed.bloodReport).toBe(true);
+    expect(parsed.startAt).toBeUndefined();
+  });
+
+  it('clears a note sent blank, as every text field on the platform does', () => {
+    expect(editAppointmentSchema.parse({ notes: '   ' }).notes).toBeNull();
+  });
+
+  it('takes a new doctor without a new time', () => {
+    const doctorId = '01930000-0000-7000-8000-000000000201';
+
+    expect(editAppointmentSchema.parse({ doctorId }).doctorId).toBe(doctorId);
+  });
+
+  it('refuses an edit that changes nothing, and a reason on its own', () => {
+    expect(editAppointmentSchema.safeParse({}).success).toBe(false);
+    expect(editAppointmentSchema.safeParse({ reason: 'Patient asked' }).success).toBe(false);
+  });
+});
+
+describe('correctAppointmentSchema (D-046, amended)', () => {
+  const patientId = '01930000-0000-7000-8000-000000000301';
+
+  it('takes a new patient with a reason', () => {
+    const parsed = correctAppointmentSchema.parse({
+      patientId,
+      reason: '  Booked under the wrong name ',
+    });
+
+    expect(parsed.patientId).toBe(patientId);
+    expect(parsed.reason).toBe('Booked under the wrong name');
+  });
+
+  it('refuses a correction with no reason, or one too short to say anything', () => {
+    expect(correctAppointmentSchema.safeParse({ patientId }).success).toBe(false);
+    expect(correctAppointmentSchema.safeParse({ patientId, reason: ' x ' }).success).toBe(false);
+  });
+
+  it('refuses a reason alone, which corrects nothing', () => {
+    expect(correctAppointmentSchema.safeParse({ reason: 'Nothing to fix' }).success).toBe(false);
   });
 });
 

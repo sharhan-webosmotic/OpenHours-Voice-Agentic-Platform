@@ -1,21 +1,45 @@
 # Database backup and restore
 
-> **STATUS: THE BACKUP IS UNPROVEN.** The job is written and its logic is tested, and the
-> dump-and-restore cycle has NOT been run end to end anywhere, because the machine it was
-> written on has no `pg_dump` or `psql`. Until `pnpm db:restore-check` has run somewhere that
-> does, and its output is recorded in this file, treat this as a backup that has never been
-> shown to work. A backup nobody has restored is a hypothesis, and that sentence applies to
-> this one.
->
-> To close it: run the cycle on the Lightsail instance, or locally through the compose
-> container as described under "Restoring", and paste the result here with a date.
+## How production is backed up today (D-045)
 
-**The nightly dump is the only copy of the database.** Supabase's free tier (D-019) takes no
+Production runs on the company's own server, and PostgreSQL and the stored files are on that
+machine (D-045). As the team reported on 2026-12-16:
+
+|            |                                                                  |
+| ---------- | ---------------------------------------------------------------- |
+| Frequency  | Daily                                                            |
+| Retention  | One month                                                        |
+| Where      | Two copies: on the server itself, and in a separate drive folder |
+| Protection | Encrypted                                                        |
+
+**The off-server copy is the one that matters.** The copy on the server is lost with the server,
+together with the database and the files it backs up. If the machine's disk fails, the drive
+folder holds everything that survives.
+
+> **STATUS: NO RESTORE HAS BEEN RECORDED.** Nothing in this repository records a restore from
+> these backups. Until one has been done from the drive folder's copy into a scratch database,
+> and its date and outcome are written here, it is not known that the backups can be restored,
+> or that the encryption key is stored somewhere other than the server. Tracked as `docs/BACKLOG.md` B1.
+>
+> Also worth writing here once known: whether the backup covers the stored files
+> (`/srv/clinicai/storage`) as well as the database, which script or schedule takes it, and where
+> the encryption key is kept.
+
+The rest of this file describes `pnpm db:backup` and `pnpm db:restore-check`, the job in this
+repository, written for the earlier cloud pilot (Supabase and Cloudflare R2, D-019 and D-018). It
+writes to whatever `S3_ENDPOINT` and `BACKUPS_BUCKET` name, which on the company server is
+SeaweedFS on the same machine. Whether production still runs it alongside the daily backup above
+is not recorded. The restore procedure and the checks it describes still apply.
+
+## The original cloud pilot arrangement
+
+The text below was written while the database was on Supabase's free tier, and is kept as
+written.
+
+**The nightly dump was the only copy of the database.** Supabase's free tier (D-019) takes no
 automated backups, offers no point-in-time recovery and pauses a project after a week of
 inactivity. If the database is lost, or a migration goes wrong, the newest object in the
 backups bucket is the whole of what survives.
-
-Everything below follows from that sentence.
 
 ## What runs, and when
 
@@ -137,7 +161,7 @@ ones that decide whether the restore is correct.
    half-restored schema is a second incident on top of the first.
 2. **Take a dump of the broken database first, if it still answers.** `pnpm db:backup`. It may
    be the only evidence of what went wrong, and the retention sweep will not delete it today.
-3. **Restore into a NEW Supabase project or a new database**, never over the broken one, so the
+3. **Restore into a new database**, never over the broken one, so the
    broken state stays available for diagnosis.
 4. **Recreate the roles and policies**: `pnpm db:sql`, then `pnpm db:check-policies`.
 5. **Point `DATABASE_URL` at the restored database** and start the API.

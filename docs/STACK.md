@@ -2,59 +2,60 @@
 
 Versions checked against the npm registry on 2026-10-27. Pin exact versions in `package.json` and commit the lockfile. Anything marked VERIFY must be confirmed in the first session that uses it, and the result written here.
 
-| Layer                | Choice                                                                      | Version                                                  | Notes                                                                                                                                                                                                                    |
-| -------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Runtime              | Node.js LTS                                                                 | 24 LTS (22.12+ also works)                               | All chosen packages support Node >= 22.12. Set in `.nvmrc` and `engines`.                                                                                                                                                |
-| Package manager      | pnpm + Turborepo                                                            | pnpm 12.x, turbo 2.11                                    | Use `packageManager` field with corepack.                                                                                                                                                                                |
-| Language             | TypeScript strict                                                           | **6.0.3**                                                | Do NOT use 7.x yet: typescript-eslint 8.72 supports `>=4.8.4 <6.1.0`. Revisit when it supports 7.                                                                                                                        |
-| API framework        | Express                                                                     | 5.3                                                      | Async errors propagate natively in v5.                                                                                                                                                                                   |
-| Validation           | zod                                                                         | 4.6                                                      | Shared in `packages/shared`.                                                                                                                                                                                             |
-| OpenAPI              | @asteasolutions/zod-to-openapi, openapi-typescript, openapi-fetch           | 9.1 / 7.13 / 0.17                                        | VERIFY zod 4 compatibility on Day 1.                                                                                                                                                                                     |
-| ORM / DB             | Prisma + PostgreSQL 16                                                      | **prisma, @prisma/client and @prisma/adapter-pg 7.10.1** | `latest` is an 8.0 release candidate; pin stable 7.10.1. VERIFIED 2026-10-27: driver adapter plus `set_config` inside interactive transactions works, see "Prisma 7 and row-level security" below.                       |
-| Jobs                 | pg-boss                                                                     | 12.38                                                    | Runs on the same PostgreSQL; no Redis.                                                                                                                                                                                   |
-| Auth                 | Self-managed: jose, argon2                                                  | 6.2 / 0.45                                               | argon2id; 15-min JWT; rotating refresh tokens; device tokens for Android.                                                                                                                                                |
-| Logging / errors     | pino, @sentry/node                                                          | 10.4 / 11.9                                              | Redaction list is mandatory.                                                                                                                                                                                             |
-| HTTP hardening       | helmet + express-rate-limit + cors                                          | **8.3.0 / 8.7.1 / 2.8.6**                                | VERIFIED 2026-10-27 against Express 5.3.0, see "HTTP hardening verified" below. `cors` added in M1-02.                                                                                                                   |
-| Phones               | libphonenumber-js                                                           | 1.13                                                     | E.164 everywhere.                                                                                                                                                                                                        |
-| Storage              | Cloudflare R2 via @aws-sdk/client-s3 + s3-request-presigner                 | **3.1161.0**                                             | S3-compatible, path-style, private, presigned URLs only. The provider is four environment variables (D-018). No data-residency guarantee: see the decision. Local dev uses SeaweedFS - see "Local object storage" below. |
-| Web apps             | React, Vite, Tailwind CSS                                                   | 19.3 / 8.3 / 4.3                                         | Tailwind via `@tailwindcss/vite`.                                                                                                                                                                                        |
-| Web libs             | React Router 8, Redux Toolkit 2 with RTK Query, React Hook Form 7, date-fns | 8.5 / 2.13 / 7.91 / latest                               | Radix primitives with shadcn/ui pattern. RTK Query replaced TanStack Query in the clinic dashboard feature, see `docs/DECISIONS.md` D-015. TanStack Table was listed here and never installed, so it is gone with it.    |
-| Web tests            | Vitest 5, Testing Library, MSW 3, Playwright                                | 5.0 / latest / 3.0 / 1.64                                |                                                                                                                                                                                                                          |
-| API tests            | Vitest, Supertest, Testcontainers (PostgreSQL)                              | 5.0 / 7.3 / 12.2                                         | Connect as restricted `app_user` role.                                                                                                                                                                                   |
-| Android (last phase) | Provisional: Kotlin, Jetpack Compose, Hilt, Room, WorkManager, FCM          | decided when Android starts                              | Built after API, admin-web and clinic-web. The scope document says React Native; confirm then.                                                                                                                           |
-| Voice                | Sarvam Voice Agents                                                         | per `docs/voice/sarvam-contract.md`                      | Thin `VoiceProvider` interface, one implementation.                                                                                                                                                                      |
-| Cloud                | Lightsail 2 GB (ap-south-1) + Supabase PostgreSQL (Mumbai) + Cloudflare R2  |                                                          | The pilot shape: D-018, D-019, D-020. The RDS + ECS Fargate + S3 + CloudFront plan is where this goes at a second clinic, not where it starts.                                                                           |
-| CI/CD                | GitHub Actions                                                              |                                                          | See `release-readiness` skill.                                                                                                                                                                                           |
-| Quality              | ESLint 10 + typescript-eslint, Prettier, husky + lint-staged, commitlint    | 10.13 / 8.72                                             | `pnpm check` is the gate.                                                                                                                                                                                                |
+| Layer                | Choice                                                                      | Version                                                  | Notes                                                                                                                                                                                                                 |
+| -------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime              | Node.js LTS                                                                 | 24 LTS (22.12+ also works)                               | All chosen packages support Node >= 22.12. Set in `.nvmrc` and `engines`.                                                                                                                                             |
+| Package manager      | pnpm + Turborepo                                                            | pnpm 12.x, turbo 2.11                                    | Use `packageManager` field with corepack.                                                                                                                                                                             |
+| Language             | TypeScript strict                                                           | **6.0.3**                                                | Do NOT use 7.x yet: typescript-eslint 8.72 supports `>=4.8.4 <6.1.0`. Revisit when it supports 7.                                                                                                                     |
+| API framework        | Express                                                                     | 5.3                                                      | Async errors propagate natively in v5.                                                                                                                                                                                |
+| Validation           | zod                                                                         | 4.6                                                      | Shared in `packages/shared`.                                                                                                                                                                                          |
+| OpenAPI              | @asteasolutions/zod-to-openapi, openapi-typescript, openapi-fetch           | 9.1 / 7.13 / 0.17                                        | VERIFY zod 4 compatibility on Day 1.                                                                                                                                                                                  |
+| ORM / DB             | Prisma + PostgreSQL 16                                                      | **prisma, @prisma/client and @prisma/adapter-pg 7.10.1** | `latest` is an 8.0 release candidate; pin stable 7.10.1. VERIFIED 2026-10-27: driver adapter plus `set_config` inside interactive transactions works, see "Prisma 7 and row-level security" below.                    |
+| Jobs                 | pg-boss                                                                     | 12.38                                                    | Runs on the same PostgreSQL; no Redis.                                                                                                                                                                                |
+| Auth                 | Self-managed: jose, argon2                                                  | 6.2 / 0.45                                               | argon2id; 15-min JWT; rotating refresh tokens; device tokens for Android.                                                                                                                                             |
+| Logging / errors     | pino, @sentry/node                                                          | 10.4 / 11.9                                              | Redaction list is mandatory.                                                                                                                                                                                          |
+| HTTP hardening       | helmet + express-rate-limit + cors                                          | **8.3.0 / 8.7.1 / 2.8.6**                                | VERIFIED 2026-10-27 against Express 5.3.0, see "HTTP hardening verified" below. `cors` added in M1-02.                                                                                                                |
+| Phones               | libphonenumber-js                                                           | 1.13                                                     | E.164 everywhere.                                                                                                                                                                                                     |
+| Storage              | SeaweedFS on the company server, via @aws-sdk/client-s3 + presigner         | **3.1161.0**                                             | Private, path-style, presigned URLs only. The provider is configuration (D-018). Production: D-045 and ADR-0002, with a temporary B2 read fallback. Local dev: "Local object storage" below.                          |
+| Web apps             | React, Vite, Tailwind CSS                                                   | 19.3 / 8.3 / 4.3                                         | Tailwind via `@tailwindcss/vite`.                                                                                                                                                                                     |
+| Web libs             | React Router 8, Redux Toolkit 2 with RTK Query, React Hook Form 7, date-fns | 8.5 / 2.13 / 7.91 / latest                               | Radix primitives with shadcn/ui pattern. RTK Query replaced TanStack Query in the clinic dashboard feature, see `docs/DECISIONS.md` D-015. TanStack Table was listed here and never installed, so it is gone with it. |
+| Web tests            | Vitest 5, Testing Library, MSW 3, Playwright                                | 5.0 / latest / 3.0 / 1.64                                |                                                                                                                                                                                                                       |
+| API tests            | Vitest, Supertest, Testcontainers (PostgreSQL)                              | 5.0 / 7.3 / 12.2                                         | Connect as restricted `app_user` role.                                                                                                                                                                                |
+| Android (last phase) | Provisional: Kotlin, Jetpack Compose, Hilt, Room, WorkManager, FCM          | decided when Android starts                              | Built after API, admin-web and clinic-web. The scope document says React Native; confirm then.                                                                                                                        |
+| Voice                | Sarvam Voice Agents                                                         | per `docs/voice/sarvam-contract.md`                      | Thin `VoiceProvider` interface, one implementation.                                                                                                                                                                   |
+| Hosting              | Company server: systemd API, Nginx, PostgreSQL, SeaweedFS                   |                                                          | D-045. Supersedes the cloud pilot shape of D-018, D-019 and D-020. Nginx also serves both dashboards as static files.                                                                                                 |
+| CI/CD                | GitHub Actions                                                              |                                                          | See `release-readiness` skill.                                                                                                                                                                                        |
+| Quality              | ESLint 10 + typescript-eslint, Prettier, husky + lint-staged, commitlint    | 10.13 / 8.72                                             | `pnpm check` is the gate.                                                                                                                                                                                             |
 
-## The pilot's infrastructure, and what it costs
+## Production infrastructure, and what it costs
 
-Three choices taken together for a one-clinic pilot, each recorded as a decision with its
-alternative written down rather than implied:
+Production runs on the company's own server (D-045). One machine holds:
 
-- **Server: one AWS Lightsail 2 GB instance in ap-south-1** (D-020). Fixed price, one box, one
-  SSH session to debug on. No redundancy: a reboot is downtime. The database and the object
-  store are both off-box, so the instance can be rebuilt without data loss.
-- **Database: Supabase free PostgreSQL, Mumbai, through the TRANSACTION-MODE pooler** (D-019).
-  Tenant isolation rests on transaction-local `set_config`, which transaction-mode pooling
-  supports by construction, and which is verified against the real pooler rather than assumed.
-  See "Tenant isolation against the Supabase pooler" below.
-- **Object storage: Cloudflare R2** (D-018), chosen for free egress, since a recording is
-  downloaded every time somebody reviews a call. R2 gives no data-residency guarantee; AWS S3
-  in ap-south-1 is the alternative when that answer stops being acceptable, and it is four
-  environment variables away.
+- **The API**, under systemd from `/opt/clinicai`, behind **Nginx**, which terminates HTTPS for
+  `clinicai.webosmotic.com` and also serves both dashboards as static files.
+- **PostgreSQL**, reached by the API over the local machine. Tenant isolation rests on
+  transaction-local `set_config` inside one transaction, which a direct connection satisfies. A
+  pooler added later must keep a transaction on one server connection (transaction or session
+  mode, never statement mode).
+- **Files** in SeaweedFS on server disk, through its private S3 gateway, served at `/files/` as
+  short-lived signed links. Older files are still read from Backblaze B2 while the fallback is on
+  (ADR-0002, `docs/operations/local-storage.md`).
 
-**The free tier takes no backups, so the nightly dump is the only copy.** `pnpm db:backup`
-writes a compressed `pg_dump` to R2 with 30 days of retention, and `pnpm db:restore-check`
-restores the newest one into a scratch database and verifies it.
+**What it costs:** no redundancy. The API, the database and the files share one disk, one power
+supply and one network link, so a failure of the machine takes all three down together.
 
-**THE CYCLE IS UNPROVEN: it has not been run end to end anywhere.** The job's logic is tested
-with the dump injected, which covers the ordering and the refusals, and that is not the same as
-having restored a real dump. The machine it was written on has no PostgreSQL client binaries.
-`docs/operations/backup-and-restore.md` carries this as a status banner and is where the result
-goes when it has been run.
+**Backups:** taken daily, encrypted, kept for one month, and stored both on the server and in a
+separate drive folder. The off-server copy is what survives the machine's loss, so a restore from
+it is the check that matters (`docs/operations/backup-and-restore.md`, `docs/BACKLOG.md` B1).
+
+The cloud pilot this replaced (Lightsail, Supabase, Cloudflare R2) is recorded in D-018, D-019
+and D-020 as history.
 
 ## Tenant isolation against the Supabase pooler
+
+**No longer applies to production**, which now connects to PostgreSQL on its own machine without
+the Supabase pooler (D-045). Kept for the day a pooler is put in front of the database: the same
+suite, run through that pooler, answers the same question.
 
 **Status: NOT YET RUN. It needs a Supabase project and its pooler connection string, which
 this machine does not have.** The result is recorded here, as a date and a count, the moment it
@@ -115,7 +116,7 @@ reason the two steps use different URLs.
 
 ## Local object storage (decided 2026-10-27)
 
-**Decision: SeaweedFS (`chrislusf/seaweedfs:3.97`) is the S3-compatible service in `docker-compose.yml`.** Production is unchanged: real AWS S3 in ap-south-1.
+**Decision: SeaweedFS (`chrislusf/seaweedfs:3.97`) is the S3-compatible service in `docker-compose.yml`.** Production now uses SeaweedFS as well, on the company server (D-045).
 
 Why not MinIO, which earlier drafts assumed: MinIO stopped free Docker image distribution in Oct 2025. `minio/minio:latest`, `quay.io/minio/minio:latest` and dated `RELEASE.*` tags all fail to resolve, and any tag that could still be pulled would be unpatched. It is not a safe dependency for a new project.
 

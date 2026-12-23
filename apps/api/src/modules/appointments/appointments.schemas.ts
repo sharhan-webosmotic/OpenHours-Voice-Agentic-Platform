@@ -139,6 +139,13 @@ export const appointmentSchema = z.object({
   bookedPriceMinor: z.number().int().nonnegative().nullable(),
   /** The start it had when confirmed, which bounds a confirmed move (D-036). Null until then. */
   confirmedStartAt: z.string().nullable(),
+  /** The owner's last correction after the fact (D-046, amended). Null until corrected. */
+  correction: z.object({ at: z.string(), reason: z.string().nullable() }).nullable(),
+});
+
+/** A correction's answer (D-046, amended). It never makes a new appointment. */
+export const correctionResponseSchema = z.object({
+  appointmentId: z.uuid(),
 });
 
 export const appointmentListResponseSchema = z.object({
@@ -154,6 +161,12 @@ export const appointmentListResponseSchema = z.object({
  * characters at most and a second request per row would cost more than it saves.
  */
 export const appointmentDetailResponseSchema = appointmentSchema;
+
+/** An edit's answer (D-046): the appointment as it now is, which is a new one if it moved. */
+export const editResponseSchema = z.object({
+  appointmentId: z.uuid(),
+  moved: z.boolean(),
+});
 
 export const bookingResponseSchema = z.object({
   appointmentId: z.uuid(),

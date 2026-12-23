@@ -1,10 +1,8 @@
-# Decisions that bind future work
-
-Server-hosted storage amendment: the company-server deployment may use SeaweedFS as primary
-media storage with temporary B2 read fallback while existing files are migrated. This extends
-D-018's configuration-based provider choice; it does not change D-007 or access controls.
-See [ADR-0002](architecture/adr-0002-local-media-storage.md) and the
-[deployment runbook](operations/local-storage.md). Activation requires the documented server checks.
+Production hosting amendment: since December 2026 production runs entirely on the company's own
+server: the API, both dashboards, PostgreSQL and every stored file. This is recorded as D-045,
+which supersedes the hosting parts of D-018, D-019 and D-020. The media move itself is
+[ADR-0002](architecture/adr-0002-local-media-storage.md) with its
+[deployment runbook](operations/local-storage.md).
 
 Read this before planning or writing anything. These are settled choices, not suggestions:
 a change that contradicts one is a change to the decision, which goes through the person
@@ -482,6 +480,10 @@ warning on the M1-14 entry.
 
 ## D-018 Object storage is Cloudflare R2, and the provider is configuration
 
+**SUPERSEDED IN PART by D-045 (2026-12-16).** Files are now stored on the company server. What
+still binds: the provider is configuration, no object is public, files are served only as
+short-lived presigned URLs, and keys carry ids rather than names. The rest is kept as history.
+
 Recordings and database dumps live in Cloudflare R2, reached with the S3 API. The provider is
 decided by four environment variables, `S3_ENDPOINT`, `AWS_REGION`, `S3_FORCE_PATH_STYLE` and
 the credential pair, so moving to AWS S3 or Lightsail object storage is a configuration change
@@ -520,6 +522,9 @@ rather than names, because a key appears in provider logs and billing exports.
 
 ## D-019 Supabase free PostgreSQL in Mumbai, through the transaction pooler
 
+**SUPERSEDED by D-045 (2026-12-16).** PostgreSQL now runs on the company server, beside the
+API. The isolation reasoning below still applies to any pooler put in front of it. Kept as history.
+
 The database is a Supabase free-tier PostgreSQL project in the Mumbai region, reached through
 the transaction-mode pooler rather than a direct connection.
 
@@ -545,6 +550,10 @@ paragraph.
 ---
 
 ## D-020 The API runs on one AWS Lightsail 2 GB instance in ap-south-1
+
+**SUPERSEDED by D-045 (2026-12-16).** The API now runs on the company server. The cost stated
+below (one machine, no redundancy) still holds, and is now larger, because the database and the
+files are on the same machine. Kept as history.
 
 A single Lightsail instance in Mumbai, not ECS Fargate, not Kubernetes.
 
@@ -809,6 +818,18 @@ clinic's confirmation)" or "(confirmed)"), so a caller asking for a new appointm
 still waiting is told about that one first, instead of being offered times for a second
 (client feedback, 2026-12-11). Only the record's own bookings carry it.
 
+**Amended 2026-12-21, approved by the clinic after real calls.** A caller on a number shared by
+several records was treated as a stranger: nothing was handed over, so the agent greeted nobody
+and booked a new patient. `lookup_patient` now gives the agent the names on the caller's own
+line when it holds two to four records and none is chosen, in its `message` and as
+`data.patientContext` ("Patients registered on this number: ..."), so the agent can ask which
+of them the call is about and then look that one up by name. Only the names: no visit, count,
+service or booking of anybody is added, and `fullName` stays `null` until one record is matched.
+A line with five or more records is still never read out, because the imported register has
+numbers shared by up to nine unrelated patients (a relative's or a staff member's number).
+What this discloses, accepted: whoever calls from that number hears the names of the patients
+registered on it. This replaces "a family's line still never yields a list of who is on it".
+
 ## D-026 Patients per slot is enforced by the server, and the desk may book any time
 
 Decided 2026-11-30 with the clinic, for the pilot. Supersedes the database's no-overlap rule
@@ -978,6 +999,14 @@ name is added, because families share a number (as the patient phone index alrea
 
 **Dependency:** exceljs, pinned at 4.4.0, reads and writes the workbook on the API.
 
+**Amended 2026-12-18: the import's transaction has its own time limit of 60 seconds.** Every
+other transaction keeps Prisma's default of 5 seconds. A full file of 1,000 patients took 5,002 ms
+and the default rolled it back whole with a 500, because every patient goes through `createWithin`,
+a few thousand statements in all. The limit is passed only by the import (`withTenant` and
+`asOrganisationSystem` take it as an option) and is safe because the work is capped by the file's
+own 1,000 rows. The import also reads the clinic's date once per file instead of once per row. One
+transaction per file, all or nothing, and one audited `createWithin` per patient are unchanged.
+
 ## D-031 A visit is billed when it is closed: its services, an amount where needed, and how it was paid
 
 Decided 2026-12-01 with the clinic, for the pilot.
@@ -1123,6 +1152,14 @@ Visits marked done before this rule existed are caught up once by
 clinic's pending agent follow-ups. It is safe to run again: a booking already on its tier is
 left alone. It runs on the deploy that ships this rule, by a person, against production.
 
+**Amended 2026-12-21, at the clinic's request after real calls.** Callers ask what a follow-up
+or an angiography visit costs before they book, and the agent could answer only for the caller's
+own case. `clinic-info` `fees` now says every consultation fee the clinic has set, by visit rule,
+with the follow-up gaps and the advance, read from the Services page. Unchanged: no price is in
+the prompt, the agent offers one "Consultation", and the server still picks which consultation a
+caller books and pays, so a caller cannot choose their own price. `visit_fee` remains the answer
+for the caller's own fee. The list of services still names no tier and no price.
+
 ## D-036 A confirmed appointment moves only later, and at most 7 days after its confirmed date
 
 Decided 2026-12-10 with the clinic (client requirement 1).
@@ -1189,6 +1226,14 @@ overview's card and its trend, the card's link (`?attention=flagged`), and the C
 (`needsAttention=true`). The Calls page has one Outcome filter (All outcomes, Needs attention,
 Answered, Missed) in place of the status list and the separate flag filter. The row's badge is
 unchanged: "Needs attention" for a flagged call, how it ended for an unanswered one.
+
+**Amended 2026-12-18: the overview shows totals.** The clinic asked for it. The "Needs
+Attention" and "Awaiting confirmation" cards count everything in that state now, on any date,
+whatever range is chosen: every call needing attention, and every appointment still SCHEDULED,
+past visits included. Under each is how many of that total came in today. The period selector
+still drives the cards' trend lines. "Awaiting confirmation" opens the Appointments list of every
+SCHEDULED visit, and "Needs Attention" opens the Calls filter with no date. Because a call is
+never cleared, the Needs Attention total only grows until a "handled" state exists.
 
 **Why:** a call the agent cannot handle is one reception has to return, and the agent is the only
 party that knows it at the end of the call. A flag the clinic cannot clear avoids a permission
@@ -1419,3 +1464,99 @@ super admin screen, retention and erasure remain in `docs/BACKLOG.md` (H1).
 
 **Why:** the owner is the one who has to answer "who changed this?" in their clinic, and the
 history was readable only from psql by us.
+
+## D-045 Production runs on the company's own server: API, dashboards, database and files
+
+Recorded 2026-12-16 from the team, describing production as it already runs. Supersedes the
+hosting parts of D-018, D-019 and D-020.
+
+**What:** one company server holds everything production needs.
+
+- **The API** runs under systemd from `/opt/clinicai`, configured by `/etc/clinicai/api.env`.
+- **Nginx** terminates HTTPS for `clinicai.webosmotic.com` and serves both dashboards as built
+  static files, the admin console under `/admin`, passing `/api/` to the API.
+  `clinic.webosmotic.com` redirects dashboard pages to it. Vercel and Render are no longer used.
+- **PostgreSQL** runs on the same server, reached by the API over the local machine.
+- **Files** (call recordings, prescriptions, patient reports, stored report PDFs) are kept in
+  SeaweedFS on server disk, reached through its S3 gateway and served at `/files/` as short-lived
+  signed links (ADR-0002, `docs/operations/local-storage.md`).
+- **Backups** of the data are taken daily, encrypted, kept for one month, and stored both on the
+  server and in a separate drive folder (`docs/operations/backup-and-restore.md`).
+
+**What still binds from the decisions it replaces:**
+
+- Responses are buffered and never streamed (D-007).
+- No file is public. Files are reached only through presigned links, issued after the API's
+  permission and tenant checks.
+- Object keys carry ids, never names.
+- Tenant isolation still rests on transaction-local `set_config` inside one transaction, so a
+  connection pooler put in front of PostgreSQL must run in transaction or session mode, never
+  statement mode.
+
+**What it costs, stated plainly:** the API, the database and the files share one machine, so
+that machine's disk, power and network are a single point of failure for all three. The
+off-server copy of the backups is what survives its loss, which makes restoring from it the
+check that matters (`docs/BACKLOG.md`, B1).
+
+**What the move left behind:**
+
+- **The dashboards' security headers.** They are written in each app's `vercel.json`, which
+  Nginx does not read. Nginx must send the same headers itself
+  (`docs/operations/deployment.md`). Until that is checked against the live site, it is not
+  known that production sends them.
+- **The older copies of files in Backblaze B2.** They stay while the B2 read fallback is on
+  (ADR-0002), and are deleted only after migration is verified and the agreed retention ends.
+
+**Why:** the team chose to run the product on its own infrastructure, which keeps patient data
+on a machine the company controls.
+
+## D-046 An upcoming appointment can be edited: its details in place, a move as a reschedule
+
+Decided 2026-12-23 with the clinic, which asked that every detail of an appointment be editable.
+
+**What:** reception and the owner can edit an upcoming appointment (Pending or Confirmed) from
+"Edit or reschedule": its doctor, service, date and time, its note, and its booking answers
+(blood report, other reports, angiography). It is one request, `PATCH /appointments/:id`, which
+changes only the fields it is sent.
+
+- **The note and the answers change in place**, on the same appointment.
+- **A new time, doctor or service is a move**, and goes through the reschedule rules unchanged:
+  a free slot, patients per slot (D-026), and the confirmed window (D-036, still in force for
+  edits). Like a reschedule it makes a new appointment and cancels the old one, in one
+  transaction, so the history keeps both. An edit that moves and changes the note writes the new
+  note on the new appointment, in the same transaction, so a refused move changes nothing.
+- **Only an upcoming appointment** is edited this way. A completed, not-visited or cancelled one
+  is refused with a 409.
+- **The audit row names the fields that changed**, never their values (root rule 5). The values
+  are in the change history (D-041).
+- The permission is the one booking uses, `appointments: write`, with a doctor's `own` scope.
+
+**Why:** a phone booking is often taken with a detail wrong, and reception fixes it when they call
+to confirm. Moves keep the reschedule rules because the clinic set those rules, and an edit that
+went round them would undo D-036.
+
+**Amended 2026-12-23: the owner corrects a visit after the fact.** The clinic asked that a
+completed appointment be editable too. The owner, and only the owner (`appointment_corrections:
+write`, a matrix row of its own), may correct an appointment through
+`POST /appointments/:id/correction`:
+
+- **A completed or not-visited visit** is corrected in place: its time, doctor, service, note and
+  answers. No slot, capacity or window rule applies, because the visit already happened. A past
+  visit may name a doctor who has since left. The bill is not touched (D-031): a new service
+  changes no money, and the bill is corrected on its own.
+- **The patient of any appointment that is not cancelled** can be changed. The visit's
+  prescription and follow-ups move to the same patient in the same transaction, so one visit's
+  records are never split across two people. The dashboard asks the owner to confirm the move by
+  both patients' names.
+- **An upcoming appointment's time, doctor or service** is never corrected here: that is Edit,
+  with its rules. A cancelled appointment is not corrected at all: it is rebooked.
+- **A reason is required** (3 to 500 characters) and is stored on the appointment with the time
+  of the correction (`correction_reason`, `corrected_at`, an additive migration), shown in the
+  details panel. It is said to be not patient data, like a cancellation reason, and is masked for
+  platform roles. The audit row names the fields and never the values or the reason. Every value
+  before and after is in the change history (D-041).
+
+**This changes the stance** in `packages/shared/src/appointment.ts` that a terminal status is a
+record that is not rewritten. The STATUS still is: a correction never changes a status, and no
+transition out of COMPLETED, CANCELLED or NO_SHOW exists. What can now be corrected is the record's
+other fields, by one role, with a reason, and with the old values kept.

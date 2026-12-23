@@ -1,7 +1,9 @@
 # Deploying the API: runbook
 
-The API runs on one Lightsail instance in ap-south-1 (D-020). This runbook is not complete yet.
-For now it holds the rule that must be read before anyone changes what the instance exposes to
+Production runs on the company's own server (D-045): the API under systemd from `/opt/clinicai`,
+Nginx terminating HTTPS for `clinicai.webosmotic.com` and serving both dashboards, PostgreSQL
+and SeaweedFS, all on one machine. This runbook is not complete yet.
+For now it holds the rule that must be read before anyone changes what the server exposes to
 the network.
 
 ## Network exposure: read this before opening a port
@@ -20,9 +22,9 @@ Two controls rest on that address:
   would give an attacker a fresh allowance with every request
 
 The API listens on **all interfaces** (`app.listen(config.PORT)` in `apps/api/src/server.ts`,
-with no host). So the only thing keeping its port private is the instance's firewall.
+with no host). So the only thing keeping its port private is the server's firewall.
 
-Before changing the Lightsail firewall, or anything else in front of the instance:
+Before changing the server's firewall, or anything else in front of the API:
 
 1. Open to the internet only the proxy's ports (443, and 80 if it redirects to HTTPS). **Never
    open `PORT`**, the API's own port.
@@ -34,8 +36,8 @@ Before changing the Lightsail firewall, or anything else in front of the instanc
    `TRUST_PROXY` must equal the number of proxies a request passes through, never more, and
    never `true` (refused at startup).
 
-After any change, check from a machine outside the instance that the API's port does not
-answer, for example `curl --max-time 5 http://<instance public ip>:<PORT>/health`, which must
+After any change, check from a machine outside the server that the API's port does not
+answer, for example `curl --max-time 5 http://<server public ip>:<PORT>/health`, which must
 time out or be refused.
 
 The same rule applies to a local run behind a tunnel: see
@@ -43,9 +45,23 @@ The same rule applies to a local run behind a tunnel: see
 
 ## The web apps' security headers
 
-Both web apps send a content security policy and four other headers with every page (1.6 M9).
-They are set in each app's `vercel.json`, under `headers`, and pinned by
+Both web apps must send a content security policy and four other headers with every page (1.6 M9).
+They are written in each app's `vercel.json`, under `headers`, and pinned by
 `src/app/securityHeaders.test.ts` in each app. JSON holds no comments, so the reasons are here.
+
+**Since the move to the company server (D-045), `vercel.json` is not read by anything in
+production.** Nginx serves the dashboards, so Nginx must send these headers itself, with the
+same values, on every dashboard page. That test pins the file, not what the live site sends. Until
+it has been checked against the live site, it is not known that production sends them. To check,
+from any machine:
+
+```sh
+curl -sI https://clinicai.webosmotic.com/ | grep -iE 'content-security-policy|x-frame-options|x-content-type-options|referrer-policy|permissions-policy'
+curl -sI https://clinicai.webosmotic.com/admin/ | grep -iE 'content-security-policy|x-frame-options'
+```
+
+All five must be present on the dashboard and on the admin console. Nginx's `add_header` is not
+inherited by a `location` block that sets any `add_header` of its own, so check a deep page too.
 
 | Header or directive                               | Why                                                                                                                                            |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -59,17 +75,20 @@ They are set in each app's `vercel.json`, under `headers`, and pinned by
 | `Referrer-Policy: same-origin`                    | A link to another site does not carry the dashboard's address, which can hold an id                                                            |
 | `Permissions-Policy`                              | Camera, microphone, location, payment and USB are off. Nothing uses them                                                                       |
 
-The rule's source, `/((?!api/).*)`, leaves out `/api/`. Those requests are passed to the API,
-which sets its own headers.
+In `vercel.json` the rule's source, `/((?!api/).*)`, leaves out `/api/`. Those requests are
+passed to the API, which sets its own headers. Nginx should do the same: dashboard pages get these
+headers, and `/api/` and `/files/` keep the ones their own upstreams send.
 
 **Two settings must change together with this policy:**
 
-- **The storage host.** The clinic dashboard allows `https://s3.eu-central-003.backblazeb2.com`,
-  the host of the API's `S3_ENDPOINT`. If the bucket moves (another region, another provider),
-  change the host in `apps/clinic-web/vercel.json` and in its test, or prescriptions, reports and
-  recordings stop opening.
+- **The storage host.** Signed file links now point at the dashboard's own origin
+  (`https://clinicai.webosmotic.com/files/`, ADR-0002), which `'self'` already allows. Older files
+  are still read from Backblaze B2 while the fallback is on, so the B2 host,
+  `https://s3.eu-central-003.backblazeb2.com`, must stay allowed until the fallback is turned off.
+  Change the policy in Nginx and in `apps/clinic-web/vercel.json` and its test together, so the
+  file the tests pin keeps describing what production sends.
 - **The API address.** `connect-src` allows the app's own origin only, which works because
-  `VITE_API_URL` is the app's own address and Vercel passes `/api/` to the API. Pointing
+  `VITE_API_URL` is the app's own address and Nginx passes `/api/` to the API. Pointing
   `VITE_API_URL` straight at the API's host would block every request until that host is added
   to `connect-src`.
 

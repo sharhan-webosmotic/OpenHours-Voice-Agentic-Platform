@@ -628,6 +628,259 @@ describe('rescheduling', () => {
   }, 120_000);
 });
 
+describe('editing an upcoming appointment (D-046)', () => {
+  const DAY_MS = 24 * 60 * 60_000;
+
+  const editOf = async (token: string, id: string, body: Record<string, unknown>) =>
+    request(app)
+      .patch(`/api/v1/appointments/${id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send(body);
+
+  const read = async (token: string, id: string) =>
+    jsonBody<{
+      status: string;
+      startAt: string;
+      notes: string | null;
+      bloodReport: boolean | null;
+      rescheduledFromId: string | null;
+    }>(
+      await request(app).get(`/api/v1/appointments/${id}`).set('Authorization', `Bearer ${token}`),
+    );
+
+  it('changes the note and answers in place, and audits the field names, never the values', async () => {
+    const token = await tokenFor(ownerEmail);
+    const id = ((await book(token)).body as Booking).appointmentId;
+
+    const response = await editOf(token, id, {
+      notes: 'Synthetic note: bring the old ECG.',
+      bloodReport: true,
+    });
+
+    expect(response.status).toBe(200);
+    expect(jsonBody(response)).toEqual({ appointmentId: id, moved: false });
+    expect(await read(token, id)).toMatchObject({
+      notes: 'Synthetic note: bring the old ECG.',
+      bloodReport: true,
+      status: 'CONFIRMED',
+    });
+
+    const audit = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findFirst({
+        where: { action: 'appointment.edited', entityId: id },
+        select: { metadata: true },
+      }),
+    );
+    expect(audit?.metadata).toEqual({ fields: ['notes', 'bloodReport'] });
+    expect(JSON.stringify(audit?.metadata)).not.toContain('ECG');
+  }, 120_000);
+
+  it('moves it with a new time and a new note in one step, keeping the history', async () => {
+    const token = await tokenFor(ownerEmail);
+    const startAt = bookableStart(2);
+    const created = await book(token, { startAt, doctorId: quietDoctorId });
+    expect(created.status).toBe(201);
+    const id = (created.body as Booking).appointmentId;
+
+    const movedTo = new Date(new Date(startAt).getTime() + 60 * 60_000).toISOString();
+    const response = await editOf(token, id, { startAt: movedTo, notes: 'Moved by phone.' });
+
+    expect(response.status).toBe(200);
+    const result = jsonBody<{ appointmentId: string; moved: boolean }>(response);
+    expect(result.moved).toBe(true);
+    expect(result.appointmentId).not.toBe(id);
+
+    expect((await read(token, id)).status).toBe('CANCELLED');
+    expect(await read(token, result.appointmentId)).toMatchObject({
+      startAt: movedTo,
+      notes: 'Moved by phone.',
+      rescheduledFromId: id,
+    });
+  }, 120_000);
+
+  it('holds a confirmed appointment to its 7-day window, and changes nothing when refused', async () => {
+    const token = await tokenFor(ownerEmail);
+    const startAt = bookableStart(10);
+    const created = await book(token, { startAt, doctorId: quietDoctorId });
+    expect(created.status).toBe(201);
+    const id = (created.body as Booking).appointmentId;
+
+    const tooLate = new Date(new Date(startAt).getTime() + 8 * DAY_MS).toISOString();
+    const response = await editOf(token, id, { startAt: tooLate, notes: 'Should not stick.' });
+
+    expect(response.status).toBe(400);
+    // One transaction: the refused move takes the note with it.
+    expect(await read(token, id)).toMatchObject({ status: 'CONFIRMED', notes: null });
+  }, 120_000);
+
+  it('refuses to edit an appointment that is no longer upcoming', async () => {
+    const token = await tokenFor(ownerEmail);
+    const id = ((await book(token)).body as Booking).appointmentId;
+
+    await request(app)
+      .post(`/api/v1/appointments/${id}/cancel`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ reason: 'Cancelled first.' });
+
+    expect((await editOf(token, id, { notes: 'Too late.' })).status).toBe(409);
+  }, 120_000);
+
+  it('refuses an edit that changes no field', async () => {
+    const token = await tokenFor(ownerEmail);
+    const id = ((await book(token)).body as Booking).appointmentId;
+
+    expect((await editOf(token, id, { reason: 'Nothing else.' })).status).toBe(400);
+  }, 120_000);
+
+  it('answers 404 for another clinic appointment', async () => {
+    const token = await tokenFor(ownerEmail);
+
+    const response = await editOf(token, other.ids.appointments ?? '', { notes: 'Not mine.' });
+
+    expect(response.status).toBe(404);
+  }, 120_000);
+});
+
+describe('the owner correcting an appointment after the fact (D-046, amended)', () => {
+  const correctOf = async (token: string, id: string, body: Record<string, unknown>) =>
+    request(app)
+      .post(`/api/v1/appointments/${id}/correction`)
+      .set('Authorization', `Bearer ${token}`)
+      .send(body);
+
+  const completedVisit = async (token: string): Promise<string> => {
+    const id = ((await book(token)).body as Booking).appointmentId;
+    await recordVisit(app, token, id);
+    return id;
+  };
+
+  /** A patient of this clinic nobody else uses, so a move onto them disturbs no other test. */
+  const sparePatient = async (): Promise<string> => {
+    const id = uuidV7();
+    await asPlatform(ownerClient(), (tx) =>
+      tx.patient.create({
+        data: {
+          id,
+          organisationId: clinic.organisationId,
+          fullName: 'Spare Patient',
+          phone: `+9177${String(Date.now()).slice(-8)}`,
+        },
+      }),
+    );
+    return id;
+  };
+
+  it('corrects a completed visit in place, and says when and why', async () => {
+    const token = await tokenFor(ownerEmail);
+    const id = await completedVisit(token);
+    const realStart = new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString();
+
+    const response = await correctOf(token, id, {
+      startAt: realStart,
+      notes: 'Synthetic: came on the earlier day.',
+      reason: 'Visit was on the earlier day',
+    });
+
+    expect(response.status).toBe(200);
+    expect(jsonBody(response)).toEqual({ appointmentId: id });
+
+    const after = jsonBody<{
+      status: string;
+      startAt: string;
+      correction: { at: string; reason: string | null } | null;
+    }>(
+      await request(app).get(`/api/v1/appointments/${id}`).set('Authorization', `Bearer ${token}`),
+    );
+    expect(after.status).toBe('COMPLETED');
+    expect(after.startAt).toBe(realStart);
+    expect(after.correction?.reason).toBe('Visit was on the earlier day');
+
+    const audit = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findFirst({
+        where: { action: 'appointment.corrected', entityId: id },
+        select: { metadata: true },
+      }),
+    );
+    expect(audit?.metadata).toEqual({ status: 'COMPLETED', fields: ['startAt', 'notes'] });
+    expect(JSON.stringify(audit?.metadata)).not.toContain('earlier day');
+  }, 120_000);
+
+  it('moves a visit to another patient, and its prescription with it', async () => {
+    const token = await tokenFor(ownerEmail);
+    const id = await completedVisit(token);
+    const patientId = await sparePatient();
+
+    const response = await correctOf(token, id, {
+      patientId,
+      reason: 'Booked under the wrong name',
+    });
+    expect(response.status).toBe(200);
+
+    const moved = await asPlatform(ownerClient(), async (tx) => ({
+      appointment: await tx.appointment.findUnique({ where: { id }, select: { patientId: true } }),
+      prescriptions: await tx.prescription.findMany({
+        where: { appointmentId: id },
+        select: { patientId: true },
+      }),
+    }));
+    expect(moved.appointment?.patientId).toBe(patientId);
+    expect(moved.prescriptions.length).toBeGreaterThan(0);
+    expect(moved.prescriptions.every((row) => row.patientId === patientId)).toBe(true);
+  }, 120_000);
+
+  it('is the owner’s alone: a doctor is refused with 403', async () => {
+    const owner = await tokenFor(ownerEmail);
+    const id = await completedVisit(owner);
+
+    const response = await correctOf(await tokenFor(doctorEmail), id, {
+      notes: 'Not theirs to change.',
+      reason: 'Trying anyway',
+    });
+
+    expect(response.status).toBe(403);
+  }, 120_000);
+
+  it('needs a reason', async () => {
+    const token = await tokenFor(ownerEmail);
+    const id = await completedVisit(token);
+
+    expect((await correctOf(token, id, { notes: 'No reason given.' })).status).toBe(400);
+  }, 120_000);
+
+  it('sends an upcoming appointment’s move to Edit, and refuses a cancelled one', async () => {
+    const token = await tokenFor(ownerEmail);
+    const upcoming = ((await book(token)).body as Booking).appointmentId;
+
+    const move = await correctOf(token, upcoming, {
+      startAt: nextBookableStart(),
+      reason: 'Should go through Edit',
+    });
+    expect(move.status).toBe(400);
+    expect(problemBody(move).detail).toBe(
+      'An upcoming appointment is moved with Edit, which checks the free times.',
+    );
+
+    await request(app)
+      .post(`/api/v1/appointments/${upcoming}/cancel`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ reason: 'Cancelled first.' });
+    expect(
+      (await correctOf(token, upcoming, { notes: 'x y z', reason: 'Too late now' })).status,
+    ).toBe(409);
+  }, 120_000);
+
+  it('answers 404 for another clinic appointment', async () => {
+    const token = await tokenFor(ownerEmail);
+
+    const response = await correctOf(token, other.ids.appointments ?? '', {
+      notes: 'Not mine.',
+      reason: 'Wrong clinic',
+    });
+
+    expect(response.status).toBe(404);
+  }, 120_000);
+});
+
 describe('tenancy', () => {
   it('answers 404, not 403, for another clinic patient', async () => {
     const token = await tokenFor(ownerEmail);

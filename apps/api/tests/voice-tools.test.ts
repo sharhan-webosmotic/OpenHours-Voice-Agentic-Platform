@@ -242,6 +242,26 @@ describe('the day the caller named', () => {
     expect(envelope.message).toContain(slots.at(-1)?.spoken);
   });
 
+  it('says the doctor’s own working week with the day’s free times (2026-12-21)', async () => {
+    // A caller wanted "11 or 12 o'clock" and the agent checked six days in a row, because one
+    // day's reply said nothing about the week. Every reply now says when the doctor sits.
+    const when = nextBookableLocal();
+    const envelope = envelopeOf(await tool('check-availability', secret).send({ date: when.date }));
+
+    expect(envelope.message).toMatch(
+      / The doctor sees patients only at these times: [A-Z][a-z]+day(, | to )[^.]*\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M[^.]*\. A time outside these is not possible on any day\. Offer only these\. Which time would you like\?$/,
+    );
+  });
+
+  it('says the doctor’s working week after the clinic’s hours, which are not the same thing', async () => {
+    const envelope = envelopeOf(await tool('clinic-info', secret).send({ topic: 'hours' }));
+
+    expect(envelope.message).toMatch(/^Monday: /);
+    expect(envelope.message).toMatch(
+      / sees patients only at these times: .*\. A time outside these is not possible on any day\./,
+    );
+  });
+
   it('hands the agent each time as a label and as it is said, and nothing in UTC', async () => {
     // On 2026-11-24 the agent read the UTC instants beside the labels and offered a caller
     // "11 AM and 2 PM" for a day whose free times were 17:00 to 19:45.
@@ -611,16 +631,20 @@ describe('booking by voice', () => {
     const response = await tool('lookup-patient', secret).send({ callerNumber: phone });
     const envelope = envelopeOf(response);
 
-    // No name in `data` either: which of the family to name is exactly what is not known.
+    // Nobody is chosen: no single name is handed over as the caller's.
     expect(envelope.data).toMatchObject({ found: false, needsName: true, fullName: null });
-    expect(JSON.stringify(response.body)).not.toContain('Shared Number');
     /**
-     * AND IT DOES NOT READ THE NAMES OUT. Several records on one number is usually a
-     * family, and whoever is holding the phone has not been authorised to learn who else
-     * lives there. The agent asks; it does not offer a menu of names.
+     * THE NAMES ON A SMALL SHARED LINE ARE GIVEN (2026-12-21, amends D-025, approved by the
+     * clinic). A caller on a family's number was treated as a stranger and booked as a new
+     * patient. The agent now asks which of them the call is about.
      */
-    expect(envelope.message).not.toContain('Shared Number One');
-    expect(envelope.message).not.toContain('Shared Number Two');
+    expect(envelope.message).toBe(
+      'This number has these patients registered: Shared Number One and Shared Number Two. Ask which of them this call is about, or whether it is for someone new.',
+    );
+    expect(envelope.data).toMatchObject({
+      patientContext:
+        'Patients registered on this number: Shared Number One; Shared Number Two. The caller has not said which of them this call is about.',
+    });
 
     const booked = await tool('book', secret).send({
       callerNumber: phone,
@@ -1935,7 +1959,7 @@ describe('what the agent is told about a returning caller (D-025, second amendme
     });
   });
 
-  it('tells nothing about anybody on a family line until one record is named', async () => {
+  it('tells only the names on a family line until one record is named', async () => {
     const line = '+919812300892';
     const fathers = await patientOn(line, 'Ramesh Iyer');
     await patientOn(line, 'Divya Iyer');
@@ -1945,7 +1969,14 @@ describe('what the agent is told about a returning caller (D-025, second amendme
 
     const unnamed = await lookup({ callerNumber: line });
 
-    expect(unnamed.data).toMatchObject({ found: false, fullName: null, patientContext: '' });
+    // Only the names on the line, never a visit, a count or what anybody is seen for.
+    expect(unnamed.data).toMatchObject({
+      found: false,
+      fullName: null,
+      patientContext:
+        'Patients registered on this number: Divya Iyer; Ramesh Iyer. The caller has not said which of them this call is about.',
+    });
+    expect(String(unnamed.data?.['patientContext'])).not.toContain('Past visits');
     // The father's booking is read back by day and time, never by what it is for.
     expect(unnamed.data?.['upcoming']).toEqual([
       expect.objectContaining({ date: when.date, service: null }),
@@ -1965,7 +1996,7 @@ describe('what the agent is told about a returning caller (D-025, second amendme
     expect(JSON.stringify(daughter.data)).not.toContain('Consultation');
   });
 
-  it('several records and no bookings: no name and no summary', async () => {
+  it('several records and no bookings: the names, and no summary of anybody', async () => {
     const line = '+919812300893';
     await patientOn(line, 'Arun Nair');
     await patientOn(line, 'Latha Nair');
@@ -1976,8 +2007,28 @@ describe('what the agent is told about a returning caller (D-025, second amendme
       found: false,
       needsName: true,
       fullName: null,
+      patientContext:
+        'Patients registered on this number: Arun Nair; Latha Nair. The caller has not said which of them this call is about.',
+    });
+  });
+
+  it('a number with more than four records is never read out: it is not one family’s phone', async () => {
+    // The imported register has numbers shared by up to nine unrelated patients.
+    const line = '+919812300896';
+    for (const name of ['Crowd One', 'Crowd Two', 'Crowd Three', 'Crowd Four', 'Crowd Five']) {
+      await patientOn(line, name);
+    }
+
+    const envelope = await lookup({ callerNumber: line });
+
+    expect(envelope.message).toBe('Could I take the full name of the patient, please?');
+    expect(envelope.data).toEqual({
+      found: false,
+      needsName: true,
+      fullName: null,
       patientContext: '',
     });
+    expect(JSON.stringify(envelope)).not.toContain('Crowd');
   });
 
   it('an unknown line, a withheld line and an empty body all get an empty summary', async () => {
@@ -2018,6 +2069,7 @@ describe('a consultation the server chooses (client requirements, 2026-12-10)', 
   const service: Record<string, string> = {};
   /** A patient whose last completed visit was about six months ago. */
   const returningPhone = '+919812355501';
+  const sharedPhone = '+919812355577';
 
   beforeAll(async () => {
     await asPlatform(ownerClient(), async (tx) => {
@@ -2104,6 +2156,13 @@ describe('a consultation the server chooses (client requirements, 2026-12-10)', 
         service[row.key] = id;
       }
 
+      // Two relatives on one number: a line the agent cannot tell apart without a name.
+      for (const fullName of ['Shared Line Asha', 'Shared Line Ravi']) {
+        await tx.patient.create({
+          data: { id: uuidV7(), organisationId, fullName, phone: sharedPhone },
+        });
+      }
+
       const returning = uuidV7();
       await tx.patient.create({
         data: {
@@ -2147,23 +2206,50 @@ describe('a consultation the server chooses (client requirements, 2026-12-10)', 
       }),
     );
 
-  it('offers the consultations as one choice, never their tiers or prices', async () => {
+  it('offers the consultations as one choice in the list of services, never their tiers', async () => {
     const services = await info({ topic: 'services' });
 
     expect(services).toContain('Consultation, for a first visit or a follow-up');
     expect(services).toContain('ECG');
     expect(services).not.toContain('18 months');
 
+    expect(services).not.toContain('₹');
+  });
+
+  it('says every consultation fee when asked for the fees (2026-12-21, amends D-035)', async () => {
+    // Callers ask what a follow-up or an angiography visit costs before they book. The whole
+    // list is said from the Services page, and which one a caller pays is still the server's.
     const fees = await info({ topic: 'fees' });
+
     expect(fees).toContain('ECG, ₹500');
-    expect(fees).toContain('depends on whether this is a first visit or a follow-up');
-    expect(fees).not.toContain('₹6,000');
-    expect(fees).not.toContain('₹3,700');
+    expect(fees).toContain('The consultation fees are: first visit, ₹6,000');
+    expect(fees).toContain('₹3,700');
+    expect(fees).toMatch(/follow-up within \d+ months of the last visit, ₹/);
+    expect(fees).toContain('never let a caller choose one');
   });
 
   it('quotes a new caller the first visit, both ways, with its advance', async () => {
     expect(await info({ topic: 'visit_fee', callerNumber: '+919812355599' })).toContain(
       'The consultation fee is ₹6,000, or ₹7,000 with an angiography. An advance of ₹600 is paid to confirm the booking.',
+    );
+  });
+
+  it('quotes the first visit to a new caller on a number relatives already share (2026-12-21)', async () => {
+    // Asked for a name instead, the agent told the caller it could not give the charges.
+    const said = await info({
+      topic: 'visit_fee',
+      callerNumber: sharedPhone,
+      newPatient: 'yes',
+      angiography: 'no',
+    });
+
+    expect(said).toContain('The consultation fee is ₹6,000.');
+    expect(said).not.toContain('full name');
+  });
+
+  it('still asks for the name on a shared number when the caller did not say they are new', async () => {
+    expect(await info({ topic: 'visit_fee', callerNumber: sharedPhone })).toContain(
+      'Could I take the full name of the patient, please?',
     );
   });
 

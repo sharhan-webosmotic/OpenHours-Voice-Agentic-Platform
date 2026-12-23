@@ -90,6 +90,7 @@ export const RESOURCES = [
   'reports',
   'devices',
   'change_history',
+  'appointment_corrections',
 ] as const;
 
 export type Resource = (typeof RESOURCES)[number];
@@ -374,6 +375,22 @@ export const PERMISSIONS: Matrix = {
     SUPER_ADMIN: none,
     INTERNAL_ADMIN: none,
     CLINIC_OWNER: r(),
+    CLINIC_MANAGER: none,
+    DOCTOR: none,
+    STAFF: none,
+    VOICE_AGENT: none,
+  },
+  /**
+   * Correcting an appointment after the fact (D-046, amended 2026-12-23): a completed or
+   * not-visited visit's time, doctor, service or details, and moving any appointment to another
+   * patient. The owner only, at the clinic's request, because it rewrites a record of what
+   * happened. Read is granted with write, as on every row, and opens nothing of its own: what
+   * a correction changes is read through `appointments`.
+   */
+  appointment_corrections: {
+    SUPER_ADMIN: none,
+    INTERNAL_ADMIN: none,
+    CLINIC_OWNER: rw(),
     CLINIC_MANAGER: none,
     DOCTOR: none,
     STAFF: none,

@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -89,8 +89,45 @@ const bundleBudget = (): Plugin => ({
   },
 });
 
+/**
+ * Emits every script asset with a `.js` name, never `.mjs` (2026-12-21).
+ *
+ * The PDF viewer's worker comes from pdf.js as `pdf.worker.min.mjs`. Nginx's stock MIME table
+ * has no entry for `.mjs`, so production served it as `application/octet-stream` with
+ * `nosniff`, Chrome refused to run it, and every PDF fell back to "could not be shown here".
+ * Vercel knew `.mjs`, which is why it only broke on the company server. Naming the file `.js`
+ * makes any static server send a JavaScript type without a server change.
+ */
+const assetFileNames = (asset: { readonly names: readonly string[] }): string =>
+  asset.names.some((name) => name.endsWith('.mjs'))
+    ? 'assets/[name]-[hash].js'
+    : 'assets/[name]-[hash][extname]';
+
+/** Fails the build if an `.mjs` file is emitted anyway, so the fix above cannot quietly lapse. */
+const noMjsAssets = (): Plugin => ({
+  name: 'clinicai-no-mjs-assets',
+  apply: 'build',
+  closeBundle() {
+    const assets = join(import.meta.dirname, 'dist', 'assets');
+    let names: readonly string[];
+    try {
+      names = readdirSync(assets);
+    } catch {
+      // No assets folder means the build produced nothing, which it has already failed on.
+      return;
+    }
+    const mjs = names.filter((name) => name.endsWith('.mjs'));
+    if (mjs.length > 0) {
+      throw new Error(
+        `Built ${mjs.join(', ')}. Nginx serves .mjs as application/octet-stream, which ` +
+          'browsers refuse to run. Name it .js (see assetFileNames in vite.config.ts).',
+      );
+    }
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), bundleBudget()],
+  plugins: [react(), tailwindcss(), bundleBudget(), noMjsAssets()],
   resolve: {
     /**
      * The browser gets libphonenumber's minimal metadata, the server its full metadata.
@@ -133,5 +170,6 @@ export default defineConfig({
     // application's source, which is not a secret but is free reconnaissance.
     sourcemap: true,
     target: 'es2023',
+    rolldownOptions: { output: { assetFileNames } },
   },
 });

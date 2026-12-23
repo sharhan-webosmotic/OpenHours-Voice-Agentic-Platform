@@ -212,6 +212,8 @@ export type AppointmentView = {
   readonly bookedPriceMinor: number | null;
   /** ISO UTC. The start it had when confirmed, which bounds a confirmed move (D-036). */
   readonly confirmedStartAt: string | null;
+  /** The owner's last correction after the fact (D-046, amended): when, and the reason given. */
+  readonly correction: { readonly at: string; readonly reason: string | null } | null;
   /**
    * The caller's answer to the agent's under-18 question (2026-12-15). Null when not asked, and
    * for a platform role's masked read.
@@ -475,6 +477,12 @@ export type BookingResult = {
   readonly endAt: string;
   /** True when an `Idempotency-Key` replay returned the original booking. */
   readonly replayed: boolean;
+};
+
+/** An edit's answer (D-046): the appointment as it now is, a new one when the edit moved it. */
+export type AppointmentEditResult = {
+  readonly appointmentId: string;
+  readonly moved: boolean;
 };
 
 /**
@@ -812,7 +820,7 @@ export type OverviewResult = {
     readonly callsAnswered: OverviewMetric;
     readonly aiBookings: OverviewMetric;
     readonly bookingRequests: { readonly value: number; readonly today: number };
-    readonly needsAttention: OverviewMetric;
+    readonly needsAttention: { readonly value: number; readonly today: number };
   };
   readonly daily: readonly {
     readonly day: string;

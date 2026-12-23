@@ -67,6 +67,12 @@ export type ResolvableTargets = {
     readonly id: string;
     readonly fullName: string;
     readonly serviceIds: readonly string[] | null;
+    /** The doctor's own working week, so a reply can say when they see patients at all. */
+    readonly workingHours: readonly {
+      readonly weekday: string;
+      readonly startAtMinute: number;
+      readonly endAtMinute: number;
+    }[];
   }[];
   readonly services: readonly {
     readonly id: string;
@@ -100,6 +106,13 @@ const activeDoctors = (db: TenantDb, organisationId: string) =>
       id: true,
       fullName: true,
       services: { where: { organisationId }, select: { serviceId: true } },
+      // At most a few rows a weekday, read in the same query: no extra round trip.
+      workingHours: {
+        where: { organisationId },
+        select: { weekday: true, startAtMinute: true, endAtMinute: true },
+        orderBy: [{ weekday: 'asc' }, { startAtMinute: 'asc' }],
+        take: 50,
+      },
     },
     orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
     take: 50,
