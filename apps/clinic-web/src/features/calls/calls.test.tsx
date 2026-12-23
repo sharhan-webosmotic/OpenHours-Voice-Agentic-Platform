@@ -246,6 +246,55 @@ describe('the call drawer', () => {
     expect(at).toBe(0);
   });
 
+  // A link that stops working is replaced, not reported (2026-12-23): it lives five minutes.
+  describe('a recording link that stops working', () => {
+    const openPlayer = async () => {
+      const stub = signedIn();
+      renderWith(<CallsPage />, stub);
+      await openDetails();
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Play recording' }));
+      await within(dialog).findByRole('button', { name: /^(Play|Pause) call recording$/ });
+      const audio = dialog.ownerDocument.querySelector('audio');
+      if (audio === null) {
+        throw new Error('no audio element');
+      }
+      const mints = () =>
+        stub.calls.requests.filter((request) => request.path.includes('recording-url')).length;
+      return { dialog, audio, mints };
+    };
+
+    it('fetches a fresh link and carries on, saying nothing', async () => {
+      const { dialog, audio, mints } = await openPlayer();
+      expect(mints()).toBe(1);
+
+      fireEvent.error(audio);
+
+      await waitFor(() => {
+        expect(mints()).toBe(2);
+      });
+      expect(within(dialog).queryByText(/could not be loaded/)).toBeNull();
+    });
+
+    it('says so, with a way to try again, only when a fresh link fails too', async () => {
+      const { dialog, audio, mints } = await openPlayer();
+
+      fireEvent.error(audio);
+      await waitFor(() => {
+        expect(mints()).toBe(2);
+      });
+      fireEvent.error(audio);
+
+      expect(
+        await within(dialog).findByText('The recording could not be loaded right now.'),
+      ).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+      await waitFor(() => {
+        expect(mints()).toBe(3);
+      });
+    });
+  });
+
   it('plays a recording only when asked, and says the play is logged', async () => {
     const stub = signedIn();
     renderWith(<CallsPage />, stub);
