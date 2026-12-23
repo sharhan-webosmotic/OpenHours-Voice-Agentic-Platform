@@ -188,6 +188,15 @@ export const CallDetail = ({
     <Overlay
       placement="drawer"
       title={callerLabel(call)}
+      /*
+       * WHEN, IN THE HEADER TOO (2026-12-23, at the clinic's request): the header stays put while
+       * the transcript scrolls, so the call's day and time are in view however far down you read.
+       */
+      subtitle={
+        <span className="text-muted text-sm tabular-nums">
+          {formatDate(started, timeZone)}, {formatTime(started, timeZone)}
+        </span>
+      }
       eyebrow="AI call details"
       onClose={onClose}
       footer={

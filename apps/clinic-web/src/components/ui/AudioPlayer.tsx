@@ -88,6 +88,8 @@ export const AudioPlayer = ({
   seek,
 }: AudioPlayerProps) => {
   const audio = useRef<HTMLAudioElement>(null);
+  /** The link whose length the element has read, so a jump never lands on the previous file. */
+  const loadedSrc = useRef<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(Number.NaN);
@@ -111,8 +113,9 @@ export const AudioPlayer = ({
       startPlaying(element);
     };
 
-    // Before the file's length is known a jump has nowhere to land: wait for it.
-    if (Number.isFinite(element.duration)) {
+    // Before this file's length is known a jump has nowhere to land: wait for it. A new link
+    // (a refreshed recording) counts as unknown, or the jump would land on the old file.
+    if (loadedSrc.current === element.getAttribute('src') && Number.isFinite(element.duration)) {
       go();
       return;
     }
@@ -186,6 +189,7 @@ export const AudioPlayer = ({
           onProgress?.(progressOf(event.currentTarget));
         }}
         onLoadedMetadata={(event) => {
+          loadedSrc.current = event.currentTarget.getAttribute('src');
           setDuration(event.currentTarget.duration);
           onProgress?.(progressOf(event.currentTarget));
         }}
