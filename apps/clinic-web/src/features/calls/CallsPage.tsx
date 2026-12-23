@@ -53,7 +53,8 @@ import { useLive } from '../../lib/live';
  *   "Search caller"    caller's number       there is nothing else to match: a call carries
  *                                            a number, and a name only when the number
  *                                            resolved to exactly one patient
- *   date picker        one clinic-local day  unchanged
+ *   date picker        a From and To range   (2026-12-23) either end may be left open, so
+ *                      of clinic days        "from the 15th" alone is every call since
  *   "All call types"   direction             the platform has incoming and outgoing, not
  *                                            "New patient" and "Reschedule"
  *   "All outcomes"     what the OUTCOME      Needs attention (flagged by the agent, or ended
@@ -212,7 +213,13 @@ export const CallsPage = () => {
 
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
-  const [day, setDay] = useState(isClinicDay(dayParam) ? dayParam : '');
+  /**
+   * A RANGE OF CLINIC DAYS (2026-12-23, at the clinic's request), either end open. A link's
+   * `?day=` opens that one day, as both ends, so the overview's cards still land on it.
+   */
+  const linkedDay = isClinicDay(dayParam) ? dayParam : '';
+  const [from, setFrom] = useState(linkedDay);
+  const [to, setTo] = useState(linkedDay);
   const [direction, setDirection] = useState(
     DIRECTION_OPTIONS.some((option) => option.value === directionParam) ? directionParam : '',
   );
@@ -259,9 +266,9 @@ export const CallsPage = () => {
   const { data, isLoading, isFetching, isError, error, refetch } = useCallsQuery(
     {
       ...(debounced === '' ? {} : { q: debounced }),
-      // One day: `from` and `to` are the same date, and the API resolves them to the clinic's
-      // own midnight-to-midnight rather than UTC's.
-      ...(day === '' ? {} : { from: day, to: day }),
+      // Clinic days, which the API resolves to the clinic's own midnights rather than UTC's.
+      ...(from === '' ? {} : { from }),
+      ...(to === '' ? {} : { to }),
       ...(direction === '' ? {} : { direction: direction as CallView['direction'] }),
       ...outcomeQuery(outcome),
       ...(cursors.at(-1) === undefined ? {} : { cursor: cursors.at(-1) }),
@@ -270,7 +277,8 @@ export const CallsPage = () => {
     { skip: clinicLoading, ...live },
   );
 
-  const filtered = debounced !== '' || day !== '' || direction !== '' || outcome !== '';
+  const dated = from !== '' || to !== '';
+  const filtered = debounced !== '' || dated || direction !== '' || outcome !== '';
 
   return (
     <>
@@ -309,12 +317,29 @@ export const CallsPage = () => {
             onChange={setSearch}
           />
           <DateInput
-            label="Date"
+            label="From"
             hideLabel
-            value={day}
+            placeholder="From date"
+            value={from}
             today={clinicToday(timeZone)}
             onChange={(value) => {
-              setDay(value);
+              setFrom(value);
+              // A start after the chosen end leaves a range with nothing in it: the end goes.
+              if (value !== '' && to !== '' && to < value) {
+                setTo('');
+              }
+              setCursors([undefined]);
+            }}
+          />
+          <DateInput
+            label="To"
+            hideLabel
+            placeholder="To date"
+            value={to}
+            today={clinicToday(timeZone)}
+            min={from === '' ? undefined : from}
+            onChange={(value) => {
+              setTo(value);
               setCursors([undefined]);
             }}
           />
@@ -336,15 +361,16 @@ export const CallsPage = () => {
             }}
             options={OUTCOME_OPTIONS}
           />
-          {day !== '' && (
+          {dated && (
             <Button
               kind="ghost"
               onClick={() => {
-                setDay('');
+                setFrom('');
+                setTo('');
                 setCursors([undefined]);
               }}
             >
-              Clear date
+              Clear dates
             </Button>
           )}
         </div>
@@ -379,7 +405,7 @@ export const CallsPage = () => {
           title={filtered ? 'Nothing matched those filters' : 'No calls yet'}
           body={
             filtered
-              ? 'No call matches what you have selected. Clearing the date or the filters will show the rest.'
+              ? 'No call matches what you have selected. Clearing the dates or the filters will show the rest.'
               : 'Calls answered by the AI receptionist appear here, with their transcript and recording, as soon as the first one arrives.'
           }
           action={
@@ -388,7 +414,8 @@ export const CallsPage = () => {
                 kind="secondary"
                 onClick={() => {
                   setSearch('');
-                  setDay('');
+                  setFrom('');
+                  setTo('');
                   setDirection('');
                   setOutcome('');
                   setCursors([undefined]);

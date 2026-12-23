@@ -103,19 +103,37 @@ describe('the call list', () => {
     });
   });
 
-  it('asks for one clinic day when a date is chosen', async () => {
+  // A From and To range of clinic days (2026-12-23), resolved in the clinic's zone by the API.
+  it('asks for the range of clinic days chosen', async () => {
     const stub = signedIn();
     renderWith(<CallsPage />, stub);
     await screen.findByRole('row', { name: /Test Patient One/ });
 
-    await pickDate(screen.getByLabelText('Date'), '2026-11-02');
+    await pickDate(screen.getByLabelText('From'), '2026-11-02');
+    await pickDate(screen.getByLabelText('To'), '2026-11-05');
+
+    await waitFor(() => {
+      const asked = stub.calls.requests.find(
+        (request) =>
+          request.path.includes('from=2026-11-02') && request.path.includes('to=2026-11-05'),
+      );
+      expect(asked).toBeDefined();
+    });
+  });
+
+  it('leaves the end open when only a start is chosen', async () => {
+    const stub = signedIn();
+    renderWith(<CallsPage />, stub);
+    await screen.findByRole('row', { name: /Test Patient One/ });
+
+    await pickDate(screen.getByLabelText('From'), '2026-11-02');
 
     await waitFor(() => {
       const asked = stub.calls.requests.find((request) => request.path.includes('from=2026-11-02'));
-      // Both bounds are the same day: the API resolves them in the clinic's zone, which is
-      // the only place that knows it.
-      expect(asked?.path).toContain('to=2026-11-02');
+      expect(asked).toBeDefined();
+      expect(asked?.path).not.toContain('to=');
     });
+    expect(screen.getByRole('button', { name: 'Clear dates' })).toBeInTheDocument();
   });
 
   it('distinguishes a clinic with no calls from filters that matched nothing', async () => {
@@ -493,7 +511,9 @@ describe('the call list a card opens (2026-11-27)', () => {
       const asked = stub.calls.requests.find((request) =>
         request.path.startsWith('/api/v1/calls?'),
       );
+      // The one day the link names, as both ends of the range.
       expect(asked?.path).toContain('from=2026-11-02');
+      expect(asked?.path).toContain('to=2026-11-02');
       expect(asked?.path).toContain('direction=INBOUND');
       expect(asked?.path).toContain('status=MISSED');
     });
