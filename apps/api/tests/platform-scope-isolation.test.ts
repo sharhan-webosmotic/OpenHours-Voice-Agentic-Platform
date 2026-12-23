@@ -234,6 +234,15 @@ const CASES: readonly {
       ),
   },
   {
+    name: 'appointments.correctionTargets',
+    run: (db, organisationId) =>
+      appointments.correctionTargets(db, organisationId, {
+        patientId: other.ids.patients ?? '',
+        doctorId: other.ids.doctors ?? '',
+        serviceId: other.ids.services ?? '',
+      }),
+  },
+  {
     name: 'appointments.slotInputs',
     run: (db, organisationId) =>
       appointments.slotInputs(
@@ -708,7 +717,14 @@ describe('a platform scope confined to one organisation', () => {
      * Writes are excluded: they are refused for platform roles by the matrix before any scope
      * is opened, and the permission guard proves that separately for all six roles.
      */
-    const writes = new Set(['create', 'update', 'changeStatus', 'retierPending', 'updateDetails']);
+    const writes = new Set([
+      'create',
+      'update',
+      'changeStatus',
+      'retierPending',
+      'updateDetails',
+      'applyCorrection',
+    ]);
     /**
      * Takes no organisation id on purpose: the one-off catch-up's list of patients across every
      * clinic, read only under its own audited platform scope, each then re-tiered in its clinic's
