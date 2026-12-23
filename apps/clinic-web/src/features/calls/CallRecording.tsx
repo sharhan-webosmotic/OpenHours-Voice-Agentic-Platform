@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { Alert } from '../../components/ui/Alert';
-import { AudioPlayer } from '../../components/ui/AudioPlayer';
+import { AudioPlayer, type AudioPlayerProps } from '../../components/ui/AudioPlayer';
 import { Button } from '../../components/ui/Button';
 import { useCan } from '../../lib/useCan';
 import { errorMessage } from '../../lib/problem';
@@ -23,6 +23,8 @@ export const CallRecording = ({
   hasRecording,
   autoPlay = false,
   compact = false,
+  onProgress,
+  seek,
 }: {
   readonly callId: string;
   readonly hasRecording: boolean;
@@ -30,6 +32,10 @@ export const CallRecording = ({
   readonly autoPlay?: boolean;
   /** One slim line inside another card, such as the appointment's own (2026-11-30). */
   readonly compact?: boolean;
+  /** Where playback is, for a transcript that follows along (2026-12-23). */
+  readonly onProgress?: AudioPlayerProps['onProgress'];
+  /** A request to play from a moment, such as a transcript line that was clicked. */
+  readonly seek?: AudioPlayerProps['seek'];
 }) => {
   const canHearRecording = useCan('recordings', 'read');
   const [mintUrl, minting] = useCallRecordingUrlMutation();
@@ -118,6 +124,8 @@ export const CallRecording = ({
           src={audioUrl}
           label="call recording"
           compact={compact}
+          onProgress={onProgress}
+          seek={seek}
           autoPlay
           onError={() => {
             setAudioError('The recording could not be played. Close this call and try again.');

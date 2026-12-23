@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { chooseOption, renderWith, stubClient, toasts, user } from '../../test-support/harness';
 import { pickDate } from '../../test-support/datePicker';
@@ -206,6 +206,44 @@ describe('the call drawer', () => {
     expect(await toasts().findByText('This recording is no longer available.')).toHaveTextContent(
       /^Error:/,
     );
+  });
+
+  // The transcript follows the recording, by estimate (2026-12-23): Sarvam sends no line times.
+  it('marks the line being played, and plays from a line that is clicked', async () => {
+    renderWith(<CallsPage />, signedIn());
+    await openDetails();
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Play recording' }));
+    await within(dialog).findByRole('button', { name: /^(Play|Pause) call recording$/ });
+
+    // jsdom plays nothing, so the element is told its length and position, as a browser would.
+    const audio = dialog.ownerDocument.querySelector('audio');
+    if (audio === null) {
+      throw new Error('no audio element');
+    }
+    let at = 0;
+    Object.defineProperty(audio, 'duration', { configurable: true, get: () => 60 });
+    Object.defineProperty(audio, 'paused', { configurable: true, get: () => false });
+    Object.defineProperty(audio, 'currentTime', {
+      configurable: true,
+      get: () => at,
+      set: (value: number) => {
+        at = value;
+      },
+    });
+    at = 55;
+    fireEvent.loadedMetadata(audio);
+    fireEvent.timeUpdate(audio);
+
+    expect(
+      await within(dialog).findByText('Follows the recording approximately'),
+    ).toBeInTheDocument();
+    const lines = within(dialog).getAllByRole('listitem');
+    expect(lines.at(-1)).toHaveAttribute('aria-current', 'true');
+    expect(lines[0]).not.toHaveAttribute('aria-current');
+
+    await userEvent.click(within(lines[0] as HTMLElement).getByRole('button'));
+    expect(at).toBe(0);
   });
 
   it('plays a recording only when asked, and says the play is logged', async () => {

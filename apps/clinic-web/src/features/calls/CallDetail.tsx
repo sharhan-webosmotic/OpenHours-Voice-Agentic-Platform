@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Bot, UserRound } from 'lucide-react';
 import type { CallView } from '@clinicai/api-client';
@@ -12,6 +12,8 @@ import { formatDate, formatTime } from '../../lib/clinicTime';
 import { formatPhone } from '../../lib/phone';
 import { useCallQuery } from './api';
 import { CallRecording } from './CallRecording';
+import type { PlaybackProgress } from '../../components/ui/AudioPlayer';
+import { turnAt, turnTimeline } from './transcriptSync';
 import {
   callerLabel,
   saidOnTheCall,
@@ -63,12 +65,37 @@ const SectionTitle = ({ children }: { readonly children: ReactNode }) => (
  * with its bot mark, the caller on the right on the accent wash. The speaker is also WRITTEN
  * above each bubble, because alignment and colour alone would not say who spoke.
  */
-const Turn = ({ role, text }: { readonly role: string; readonly text: string }) => {
+const Turn = ({
+  role,
+  text,
+  active = false,
+  onSelect,
+  itemRef,
+}: {
+  readonly role: string;
+  readonly text: string;
+  /** The line the recording is on now, as far as it can be told (2026-12-23). */
+  readonly active?: boolean;
+  /** Plays the recording from about this line. Absent until the recording is open. */
+  readonly onSelect?: (() => void) | undefined;
+  readonly itemRef?: ((element: HTMLLIElement | null) => void) | undefined;
+}) => {
   const caller = role === 'CALLER';
   const speaker = role === 'AGENT' ? 'Agent' : caller ? 'Caller' : 'Other';
+  const bubble = cn(
+    'px-3.5 py-2.5 text-left text-default text-sm leading-relaxed transition-shadow',
+    caller
+      ? 'rounded-2xl rounded-tr-md bg-accent-surface'
+      : 'rounded-2xl rounded-tl-md bg-surface-muted',
+    active && 'ring-2 ring-accent',
+  );
 
   return (
-    <li className={cn('flex gap-2.5', caller ? 'flex-row-reverse' : 'flex-row')}>
+    <li
+      ref={itemRef}
+      aria-current={active ? 'true' : undefined}
+      className={cn('flex gap-2.5', caller ? 'flex-row-reverse' : 'flex-row')}
+    >
       <span
         aria-hidden="true"
         className={cn(
@@ -79,19 +106,26 @@ const Turn = ({ role, text }: { readonly role: string; readonly text: string }) 
         {caller ? <UserRound size={14} /> : <Bot size={14} />}
       </span>
       <span className={cn('flex max-w-[82%] flex-col gap-1', caller ? 'items-end' : 'items-start')}>
-        <span className="font-semibold text-[0.6875rem] text-subtle uppercase tracking-[0.6px]">
-          {speaker}
-        </span>
         <span
           className={cn(
-            'px-3.5 py-2.5 text-default text-sm leading-relaxed',
-            caller
-              ? 'rounded-2xl rounded-tr-md bg-accent-surface'
-              : 'rounded-2xl rounded-tl-md bg-surface-muted',
+            'font-semibold text-[0.6875rem] uppercase tracking-[0.6px]',
+            active ? 'text-accent' : 'text-subtle',
           )}
         >
-          {text}
+          {speaker}
         </span>
+        {onSelect === undefined ? (
+          <span className={bubble}>{text}</span>
+        ) : (
+          <button
+            type="button"
+            title="Play from about here"
+            onClick={onSelect}
+            className={cn(bubble, 'cursor-pointer hover:ring-1 hover:ring-accent/40')}
+          >
+            {text}
+          </button>
+        )}
       </span>
     </li>
   );
@@ -111,6 +145,43 @@ export const CallDetail = ({
 }) => {
   const detail = useCallQuery(call.id);
 
+  /**
+   * THE TRANSCRIPT FOLLOWS THE RECORDING (2026-12-23): the line being spoken is marked and
+   * scrolled into view while it plays, and a line can be clicked to play from it. Sarvam sends no
+   * times per line, so where each falls is estimated (`transcriptSync.ts`) and the screen says so.
+   */
+  const [progress, setProgress] = useState<PlaybackProgress>();
+  const [seek, setSeek] = useState<{ readonly seconds: number; readonly seq: number }>();
+  const lines = useRef(new Map<number, HTMLLIElement>());
+  const turns = detail.data?.transcript ?? [];
+  const timeline = useMemo(
+    () =>
+      turnTimeline(
+        turns.map((turn) => turn.text),
+        progress?.duration ?? Number.NaN,
+      ),
+    [turns, progress?.duration],
+  );
+  const following = timeline.length > 0;
+  const activeTurn =
+    following && progress !== undefined && (progress.playing || progress.current > 0)
+      ? turnAt(timeline, progress.current)
+      : undefined;
+  const playing = progress?.playing === true;
+
+  useEffect(() => {
+    if (activeTurn === undefined || !playing) {
+      return;
+    }
+    const line = lines.current.get(activeTurn);
+    // jsdom has no scrolling; a real browser always does.
+    if (line === undefined || typeof line.scrollIntoView !== 'function') {
+      return;
+    }
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    line.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+  }, [activeTurn, playing]);
+
   const started = call.startedAt ?? call.createdAt;
 
   return (
@@ -129,6 +200,8 @@ export const CallDetail = ({
             callId={call.id}
             hasRecording={call.hasRecording}
             autoPlay={playRecording}
+            onProgress={setProgress}
+            seek={seek}
           />
         </div>
       }
@@ -237,7 +310,11 @@ export const CallDetail = ({
           <div className="flex items-center justify-between">
             <SectionTitle>Transcript</SectionTitle>
             {detail.data !== undefined && detail.data.transcript.length > 0 && (
-              <span className="text-muted text-xs">{detail.data.transcript.length} turns</span>
+              <span className="text-muted text-xs">
+                {following
+                  ? 'Follows the recording approximately'
+                  : `${String(detail.data.transcript.length)} turns`}
+              </span>
             )}
           </div>
 
@@ -262,7 +339,29 @@ export const CallDetail = ({
           {detail.data !== undefined && detail.data.transcript.length > 0 && (
             <ol className="m-0 flex list-none flex-col gap-3 p-0">
               {detail.data.transcript.map((turn, index) => (
-                <Turn key={`${String(index)}-${turn.role}`} role={turn.role} text={turn.text} />
+                <Turn
+                  key={`${String(index)}-${turn.role}`}
+                  role={turn.role}
+                  text={turn.text}
+                  active={index === activeTurn}
+                  itemRef={(element) => {
+                    if (element === null) {
+                      lines.current.delete(index);
+                    } else {
+                      lines.current.set(index, element);
+                    }
+                  }}
+                  onSelect={
+                    following
+                      ? () => {
+                          setSeek((previous) => ({
+                            seconds: timeline[index]?.start ?? 0,
+                            seq: (previous?.seq ?? 0) + 1,
+                          }));
+                        }
+                      : undefined
+                  }
+                />
               ))}
             </ol>
           )}
