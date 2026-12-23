@@ -264,7 +264,8 @@ const CORRECTABLE_FIELDS = [...EDITABLE_FIELDS, 'patientId'] as const;
  * A completed or not-visited visit's time, doctor, service, note and answers change IN PLACE, as
  * a correction of the record, with no slot or window rules: the visit already happened. The
  * patient can be changed on any appointment that is not cancelled, and the visit's prescription
- * and follow-ups move with it. The reason is required, and it is said to be NOT patient data.
+ * and follow-ups move with it. The reason is optional (the clinic's choice, 2026-12-23), blank
+ * is none, and it is said to be NOT patient data.
  */
 export const correctAppointmentSchema = z
   .object({
@@ -274,7 +275,12 @@ export const correctAppointmentSchema = z
     patientId: z.uuid().optional(),
     notes: appointmentNotes.optional(),
     ...bookingAnswersSchema.shape,
-    reason: z.string().trim().min(3).max(CORRECTION_REASON_MAX),
+    reason: z
+      .preprocess(
+        (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+        z.string().trim().max(CORRECTION_REASON_MAX).nullable(),
+      )
+      .optional(),
   })
   .refine((value) => CORRECTABLE_FIELDS.some((field) => value[field] !== undefined), {
     message: 'change at least one field',

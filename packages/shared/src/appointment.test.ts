@@ -188,9 +188,9 @@ describe('correctAppointmentSchema (D-046, amended)', () => {
     expect(parsed.reason).toBe('Booked under the wrong name');
   });
 
-  it('refuses a correction with no reason, or one too short to say anything', () => {
-    expect(correctAppointmentSchema.safeParse({ patientId }).success).toBe(false);
-    expect(correctAppointmentSchema.safeParse({ patientId, reason: ' x ' }).success).toBe(false);
+  it('takes a correction with no reason, and a blank reason as none', () => {
+    expect(correctAppointmentSchema.parse({ patientId }).reason).toBeUndefined();
+    expect(correctAppointmentSchema.parse({ patientId, reason: '   ' }).reason).toBeNull();
   });
 
   it('refuses a reason alone, which corrects nothing', () => {

@@ -1906,15 +1906,16 @@ describe('the owner correcting a visit after the fact (D-046, amended)', () => {
     expect(screen.queryByRole('button', { name: 'Correct this visit' })).toBeNull();
   });
 
-  it('needs a reason before anything is sent', async () => {
+  it('saves without a reason, and sends none', async () => {
     const stub = openPanel('CLINIC_OWNER');
 
     await userEvent.click(await screen.findByRole('button', { name: 'Correct this visit' }));
     await userEvent.type(await screen.findByLabelText('Notes (optional)'), 'Came with family');
     await userEvent.click(screen.getByRole('button', { name: 'Save correction' }));
 
-    expect(await screen.findByText('Give a short reason for the correction.')).toBeInTheDocument();
-    expect(stub.calls.requests.some((request) => request.path.endsWith('/correction'))).toBe(false);
+    expect(await toasts().findByText('Appointment corrected')).toBeInTheDocument();
+    const sent = stub.calls.requests.find((request) => request.path.endsWith('/correction'));
+    expect(sent?.body).toEqual({ notes: 'Came with family' });
   });
 
   it('sends only what changed, with the reason, and says it was corrected', async () => {
@@ -1922,7 +1923,10 @@ describe('the owner correcting a visit after the fact (D-046, amended)', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Correct this visit' }));
     await userEvent.type(await screen.findByLabelText('Notes (optional)'), 'Came with family');
-    await userEvent.type(screen.getByLabelText('Reason for the correction'), 'Note was missed');
+    await userEvent.type(
+      screen.getByLabelText('Reason for the correction (optional)'),
+      'Note was missed',
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Save correction' }));
 
     expect(await toasts().findByText('Appointment corrected')).toHaveTextContent(/^Done:/);

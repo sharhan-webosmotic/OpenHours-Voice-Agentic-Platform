@@ -58,7 +58,8 @@ const clinicTime24 = (instant: string, timeZone: string): string =>
  * A NEW PATIENT IS CONFIRMED BY NAME before saving, because it moves the visit's prescription and
  * follow-ups too, from one person's record to another's.
  *
- * The reason is required, kept on the appointment, and is not the place for patient details.
+ * The reason is optional (the clinic's choice, 2026-12-23). When given it is kept on the
+ * appointment and shown with it, and it is not the place for patient details.
  */
 export const CorrectionForm = ({
   appointment,
@@ -140,10 +141,6 @@ export const CorrectionForm = ({
       setProblem('Nothing has been changed.');
       return;
     }
-    if (reason.trim().length < 3) {
-      setProblem('Give a short reason for the correction.');
-      return;
-    }
     if (newPatient && !confirmedMove) {
       setProblem('Confirm that this visit and its records move to the other patient.');
       return;
@@ -154,7 +151,7 @@ export const CorrectionForm = ({
     try {
       await correct({
         appointmentId: appointment.id,
-        input: { ...input, reason: reason.trim() },
+        input: { ...input, ...(reason.trim() === '' ? {} : { reason: reason.trim() }) },
       }).unwrap();
       toast.success('Appointment corrected');
       onClose();
@@ -302,8 +299,8 @@ export const CorrectionForm = ({
           }}
         />
         <TextAreaField
-          label="Reason for the correction"
-          hint="Required. Say what was wrong, without patient details, for example: booked under the wrong name."
+          label="Reason for the correction (optional)"
+          hint="Say what was wrong, without patient details, for example: booked under the wrong name."
           rows={2}
           maxLength={CORRECTION_REASON_MAX}
           value={reason}
