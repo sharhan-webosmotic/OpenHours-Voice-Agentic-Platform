@@ -511,7 +511,7 @@ export type CorrectionData = BookingDetails & {
   readonly serviceId?: string | undefined;
   readonly patientId?: string | undefined;
   readonly correctedAt: Date;
-  readonly correctionReason: string;
+  readonly correctionReason: string | null;
 };
 
 /**

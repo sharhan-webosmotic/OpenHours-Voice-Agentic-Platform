@@ -840,11 +840,16 @@ describe('the owner correcting an appointment after the fact (D-046, amended)', 
     expect(response.status).toBe(403);
   }, 120_000);
 
-  it('needs a reason', async () => {
+  it('takes a correction without a reason, and still marks it corrected', async () => {
     const token = await tokenFor(ownerEmail);
     const id = await completedVisit(token);
 
-    expect((await correctOf(token, id, { notes: 'No reason given.' })).status).toBe(400);
+    expect((await correctOf(token, id, { notes: 'No reason given.' })).status).toBe(200);
+
+    const after = jsonBody<{ correction: { at: string; reason: string | null } | null }>(
+      await request(app).get(`/api/v1/appointments/${id}`).set('Authorization', `Bearer ${token}`),
+    );
+    expect(after.correction).toMatchObject({ reason: null });
   }, 120_000);
 
   it('sends an upcoming appointment’s move to Edit, and refuses a cancelled one', async () => {

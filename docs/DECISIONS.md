@@ -1550,7 +1550,8 @@ write`, a matrix row of its own), may correct an appointment through
   both patients' names.
 - **An upcoming appointment's time, doctor or service** is never corrected here: that is Edit,
   with its rules. A cancelled appointment is not corrected at all: it is rebooked.
-- **A reason is required** (3 to 500 characters) and is stored on the appointment with the time
+- **A reason is optional**, up to 500 characters. It was required at first and made optional the
+  same day, at the clinic's request. When given, it is stored on the appointment with the time
   of the correction (`correction_reason`, `corrected_at`, an additive migration), shown in the
   details panel. It is said to be not patient data, like a cancellation reason, and is masked for
   platform roles. The audit row names the fields and never the values or the reason. Every value
@@ -1559,4 +1560,4 @@ write`, a matrix row of its own), may correct an appointment through
 **This changes the stance** in `packages/shared/src/appointment.ts` that a terminal status is a
 record that is not rewritten. The STATUS still is: a correction never changes a status, and no
 transition out of COMPLETED, CANCELLED or NO_SHOW exists. What can now be corrected is the record's
-other fields, by one role, with a reason, and with the old values kept.
+other fields, by one role, with the old values kept.

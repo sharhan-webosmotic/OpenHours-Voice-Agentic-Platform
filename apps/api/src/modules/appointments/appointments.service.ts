@@ -1118,7 +1118,7 @@ const editWithin = async (
  * keeps the slot rules; only its patient and details are corrected here.
  *
  * WHAT IT REWRITES IS KEPT: the change history holds every value before and after (D-041), and
- * the reason is stored on the appointment. The audit row names the fields, never the values or
+ * the reason, when one is given, is stored on the appointment. The audit row names the fields, never the values or
  * the reason (root CLAUDE.md rule 5).
  */
 const correctWithin = async (
@@ -1228,7 +1228,7 @@ const correctWithin = async (
       otherReports: input.otherReports,
       angiography: input.angiography,
       correctedAt: now,
-      correctionReason: input.reason,
+      correctionReason: input.reason ?? null,
     },
   );
 
