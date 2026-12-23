@@ -14,6 +14,8 @@ import { useCallQuery } from './api';
 import { CallRecording } from './CallRecording';
 import type { PlaybackProgress } from '../../components/ui/AudioPlayer';
 import { turnAt, turnTimeline } from './transcriptSync';
+import { findSpeech, speechTimeline, type SpeechMap } from './speechSync';
+import { decodeRecording } from '../../lib/recordingAudio';
 import {
   callerLabel,
   saidOnTheCall,
@@ -131,6 +133,9 @@ const Turn = ({
   );
 };
 
+/** How far ahead of the voice the transcript marks the next line. */
+const LEAD_SECONDS = 0.3;
+
 export const CallDetail = ({
   call,
   timeZone,
@@ -154,18 +159,45 @@ export const CallDetail = ({
   const [seek, setSeek] = useState<{ readonly seconds: number; readonly seq: number }>();
   const lines = useRef(new Map<number, HTMLLIElement>());
   const turns = detail.data?.transcript ?? [];
-  const timeline = useMemo(
-    () =>
-      turnTimeline(
-        turns.map((turn) => turn.text),
-        progress?.duration ?? Number.NaN,
-      ),
-    [turns, progress?.duration],
-  );
+  /**
+   * THE RECORDING'S OWN SPEECH, measured once in the background when it first plays (2026-12-23),
+   * so the transcript follows the voice and not a guess. Until it is ready, or if the storage
+   * will not let the page read the file, the length-based estimate is used.
+   */
+  const [speech, setSpeech] = useState<SpeechMap>();
+  const analysed = useRef(false);
+  const measure = (url: string): void => {
+    if (analysed.current) {
+      return;
+    }
+    analysed.current = true;
+    decodeRecording(url)
+      .then((decoded) => {
+        setSpeech(findSpeech(decoded.channels, decoded.sampleRate));
+      })
+      .catch(() => {
+        // Kept quiet on purpose: the estimate is still there, and nothing is lost.
+      });
+  };
+
+  const timeline = useMemo(() => {
+    const measured = speech === undefined ? [] : speechTimeline(turns, speech);
+    return measured.length > 0
+      ? measured
+      : turnTimeline(
+          turns.map((turn) => turn.text),
+          progress?.duration ?? Number.NaN,
+        );
+  }, [turns, speech, progress?.duration]);
+  const measuredSync = speech !== undefined && speech.segments.length > 0;
   const following = timeline.length > 0;
+  /**
+   * A LINE IS MARKED A LITTLE BEFORE IT IS SPOKEN, as subtitles are, so the eye is on it when the
+   * voice starts rather than catching up after.
+   */
   const activeTurn =
     following && progress !== undefined && (progress.playing || progress.current > 0)
-      ? turnAt(timeline, progress.current)
+      ? turnAt(timeline, progress.current + LEAD_SECONDS)
       : undefined;
   const playing = progress?.playing === true;
 
@@ -211,6 +243,7 @@ export const CallDetail = ({
             autoPlay={playRecording}
             onProgress={setProgress}
             seek={seek}
+            onSource={measure}
           />
         </div>
       }
@@ -321,7 +354,9 @@ export const CallDetail = ({
             {detail.data !== undefined && detail.data.transcript.length > 0 && (
               <span className="text-muted text-xs">
                 {following
-                  ? 'Follows the recording approximately'
+                  ? measuredSync
+                    ? 'Follows the recording'
+                    : 'Follows the recording approximately'
                   : `${String(detail.data.transcript.length)} turns`}
               </span>
             )}
