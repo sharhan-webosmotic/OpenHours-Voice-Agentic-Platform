@@ -221,7 +221,14 @@ const stereoTimeline = (turns: readonly Turn[], speech: SpeechMap): number[] | u
       : (lineWeight(turn.text) / total) * (spoken[channel] ?? 0);
   });
 
-  const SKIP_LINE = 1;
+  /**
+   * A line without a block of its own shares the block before it (2026-12-23, a real call): a
+   * caller's "hello" said over the agent's greeting is too quiet to win any slice, so the greeting
+   * and the agent's next line arrive as one block with the "hello" inside it. Sharing costs 1. A
+   * line before any block has nothing to share and is effectively dropped, so that costs 3: it is
+   * what put the highlight on the third line while the greeting was being spoken.
+   */
+  const shareCost = (block: number): number => (block === 0 ? 3 : 1);
   const skipRun = (run: Run): number => 1 + Math.min(run.end - run.start, 5) * 0.2;
   const matchCost = (turn: number, run: Run): number => {
     const channel = channelOf(turns[turn]?.role ?? '');
@@ -254,8 +261,8 @@ const stereoTimeline = (turns: readonly Turn[], speech: SpeechMap): number[] | u
         cost[line]![block + 1] = here + skipRun(run);
         step[line]![block + 1] = 2;
       }
-      if (line < lines && here + SKIP_LINE < cost[line + 1]![block]!) {
-        cost[line + 1]![block] = here + SKIP_LINE;
+      if (line < lines && here + shareCost(block) < cost[line + 1]![block]!) {
+        cost[line + 1]![block] = here + shareCost(block);
         step[line + 1]![block] = 3;
       }
     }
@@ -279,7 +286,7 @@ const stereoTimeline = (turns: readonly Turn[], speech: SpeechMap): number[] | u
     }
   }
 
-  // Lines sharing a block split it by their length; any other unplaced line follows the one above.
+  // Lines sharing a block, whoever spoke them, split it by their length, in transcript order.
   const starts = new Array<number>(lines).fill(0);
   for (let line = 0; line < lines; line += 1) {
     const run = runs[taken[line] ?? -1];
@@ -288,11 +295,7 @@ const stereoTimeline = (turns: readonly Turn[], speech: SpeechMap): number[] | u
       continue;
     }
     const group = [line];
-    for (
-      let next = line + 1;
-      next < lines && taken[next] === -1 && turns[next]?.role === turns[line]?.role;
-      next += 1
-    ) {
+    for (let next = line + 1; next < lines && taken[next] === -1; next += 1) {
       group.push(next);
     }
     const weights = group.map((index) => lineWeight(turns[index]?.text ?? ''));
