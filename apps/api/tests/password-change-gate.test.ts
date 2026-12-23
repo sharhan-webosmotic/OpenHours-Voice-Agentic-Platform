@@ -424,6 +424,11 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
     },
     {
       method: 'post',
+      registered: `${appointments}/:appointmentId/correction`,
+      path: () => `${appointments}/${appointmentId()}/correction`,
+    },
+    {
+      method: 'post',
       registered: `${appointments}/:appointmentId/reschedule`,
       path: () => `${appointments}/${appointmentId()}/reschedule`,
     },

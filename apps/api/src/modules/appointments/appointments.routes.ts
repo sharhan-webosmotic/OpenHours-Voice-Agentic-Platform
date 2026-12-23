@@ -5,6 +5,7 @@ import {
   availabilityQuerySchema,
   cancelAppointmentSchema,
   changeAppointmentStatusSchema,
+  correctAppointmentSchema,
   createAppointmentSchema,
   editAppointmentSchema,
   rescheduleAppointmentSchema,
@@ -12,6 +13,7 @@ import {
   type AvailabilityQuery,
   type CancelAppointmentInput,
   type ChangeAppointmentStatusInput,
+  type CorrectAppointmentInput,
   type CreateAppointmentInput,
   type EditAppointmentInput,
   type RescheduleAppointmentInput,
@@ -160,6 +162,18 @@ registerRoute({
 
 registerRoute({
   method: 'post',
+  path: `${BASE}/:appointmentId/correction`,
+  summary: 'The owner corrects a visit after the fact, or moves an appointment to another patient',
+  params: schemas.appointmentParamsSchema,
+  body: correctAppointmentSchema,
+  response: schemas.correctionResponseSchema,
+  permission: 'appointment_corrections:write',
+  phiSensitive: true,
+  auditAction: 'appointment.corrected',
+});
+
+registerRoute({
+  method: 'post',
   path: `${BASE}/:appointmentId/cancel`,
   summary: 'Cancel an appointment',
   params: schemas.appointmentParamsSchema,
@@ -296,6 +310,24 @@ export const appointmentsRouter = (): Router => {
 
       const principal = currentPrincipal();
       const result = await service.edit(principal, undefined, params.appointmentId, body);
+
+      res.status(200).json(result);
+    },
+  );
+
+  router.post(
+    '/:appointmentId/correction',
+    ...AUTHENTICATED,
+    validate({ params: schemas.appointmentParamsSchema, body: correctAppointmentSchema }),
+    async (req: Request, res: Response) => {
+      const { params, body } = validatedData<
+        schemas.AppointmentParams,
+        unknown,
+        CorrectAppointmentInput
+      >(req);
+
+      const principal = currentPrincipal();
+      const result = await service.correct(principal, undefined, params.appointmentId, body);
 
       res.status(200).json(result);
     },

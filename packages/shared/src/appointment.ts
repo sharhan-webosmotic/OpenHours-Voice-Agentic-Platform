@@ -52,6 +52,10 @@ export type AppointmentSource = (typeof APPOINTMENT_SOURCES)[number];
  *
  * The two terminal rules are the ones that will be argued with, so the reason is stated: an
  * appointment's status is a record of events, and a record you can rewrite is not a record.
+ *
+ * The STATUS stays terminal. Since 2026-12-23 the owner may correct a terminal visit's other
+ * fields (when, with whom, for what, for whom) with a reason, keeping the old values in the
+ * change history (D-046, amended). No correction changes a status.
  */
 export const APPOINTMENT_TRANSITIONS: Readonly<
   Record<AppointmentStatus, readonly AppointmentStatus[]>
@@ -248,6 +252,35 @@ export const editAppointmentSchema = z
   });
 
 export type EditAppointmentInput = z.infer<typeof editAppointmentSchema>;
+
+/** The longest correction reason stored. The database bounds it too. */
+export const CORRECTION_REASON_MAX = 500;
+
+const CORRECTABLE_FIELDS = [...EDITABLE_FIELDS, 'patientId'] as const;
+
+/**
+ * The owner correcting an appointment after the fact (D-046, amended 2026-12-23).
+ *
+ * A completed or not-visited visit's time, doctor, service, note and answers change IN PLACE, as
+ * a correction of the record, with no slot or window rules: the visit already happened. The
+ * patient can be changed on any appointment that is not cancelled, and the visit's prescription
+ * and follow-ups move with it. The reason is required, and it is said to be NOT patient data.
+ */
+export const correctAppointmentSchema = z
+  .object({
+    startAt: instant.optional(),
+    doctorId: z.uuid().optional(),
+    serviceId: z.uuid().optional(),
+    patientId: z.uuid().optional(),
+    notes: appointmentNotes.optional(),
+    ...bookingAnswersSchema.shape,
+    reason: z.string().trim().min(3).max(CORRECTION_REASON_MAX),
+  })
+  .refine((value) => CORRECTABLE_FIELDS.some((field) => value[field] !== undefined), {
+    message: 'change at least one field',
+  });
+
+export type CorrectAppointmentInput = z.infer<typeof correctAppointmentSchema>;
 
 export const cancelAppointmentSchema = z.object({
   /**

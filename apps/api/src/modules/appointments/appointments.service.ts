@@ -13,6 +13,7 @@ import {
   type AppointmentSource,
   type AppointmentStatus,
   type CancelAppointmentInput,
+  type CorrectAppointmentInput,
   type CreateAppointmentInput,
   type EditAppointmentInput,
   type PaymentMode,
@@ -158,6 +159,8 @@ export type AppointmentView = {
   readonly bookedPriceMinor: number | null;
   /** ISO UTC. The start it had when confirmed, which bounds a confirmed move (D-036). */
   readonly confirmedStartAt: string | null;
+  /** The owner's last correction after the fact (D-046, amended): when, and the reason given. */
+  readonly correction: { readonly at: string; readonly reason: string | null } | null;
 };
 
 export type AppointmentBilling = {
@@ -238,6 +241,10 @@ const toView = (row: repository.AppointmentListRow, today: string): AppointmentV
   billing: billingOf(row),
   bookedPriceMinor: row.priceMinor,
   confirmedStartAt: row.confirmedStartAt?.toISOString() ?? null,
+  correction:
+    row.correctedAt === null
+      ? null
+      : { at: row.correctedAt.toISOString(), reason: row.correctionReason },
 });
 
 /**
@@ -267,6 +274,8 @@ const maskView = (view: AppointmentView): AppointmentView => ({
   prescription: null,
   followUp: null,
   billing: null,
+  // When stays, so support sees a visit was corrected. Why is free text about it: masked.
+  correction: view.correction === null ? null : { at: view.correction.at, reason: null },
 });
 
 /** How long after a call's end a booking still counts as made on it: the webhook can lag. */
@@ -1095,6 +1104,151 @@ const editWithin = async (
   return { appointmentId, moved: false };
 };
 
+// ─── The owner's correction after the fact (D-046, amended) ─────────────────────
+
+/**
+ * The owner corrects an appointment after the fact: a completed or not-visited visit's time,
+ * doctor, service, note and answers, and the patient of any appointment that is not cancelled.
+ *
+ * IN PLACE, NOT A NEW ROW, and with no slot or window rules. A visit that happened has no free
+ * time to find: the correction says when it really was, with whom, for what. Its bill stays as
+ * charged and is corrected on its own (D-031), so a new service changes no money.
+ *
+ * AN UPCOMING APPOINTMENT IS NOT MOVED HERE. Its time, doctor and service go through Edit, which
+ * keeps the slot rules; only its patient and details are corrected here.
+ *
+ * WHAT IT REWRITES IS KEPT: the change history holds every value before and after (D-041), and
+ * the reason is stored on the appointment. The audit row names the fields, never the values or
+ * the reason (root CLAUDE.md rule 5).
+ */
+const correctWithin = async (
+  db: TenantDb,
+  principal: Principal,
+  organisationId: string,
+  appointmentId: string,
+  input: CorrectAppointmentInput,
+  now: Date = new Date(),
+): Promise<{ readonly appointmentId: string }> => {
+  requirePermission('appointment_corrections', 'write', principal);
+
+  const existing = await repository.findById(db, organisationId, appointmentId);
+
+  if (existing === null) {
+    throw new NotFoundError(
+      `appointment ${appointmentId} not reachable`,
+      'That appointment was not found.',
+    );
+  }
+
+  if (existing.status === 'CANCELLED') {
+    throw new ConflictError(
+      `appointment ${appointmentId} is CANCELLED and cannot be corrected`,
+      'A cancelled appointment cannot be corrected. Book a new one instead.',
+    );
+  }
+
+  const startAt = input.startAt === undefined ? existing.startAt : new Date(input.startAt);
+  const moves =
+    startAt.getTime() !== existing.startAt.getTime() ||
+    (input.doctorId !== undefined && input.doctorId !== existing.doctorId) ||
+    (input.serviceId !== undefined && input.serviceId !== existing.serviceId);
+
+  if (moves && holdsSlot(existing.status)) {
+    throw new ValidationError(
+      `appointment ${appointmentId} is upcoming; a move is an edit`,
+      'An upcoming appointment is moved with Edit, which checks the free times.',
+    );
+  }
+
+  const targets = await repository.correctionTargets(db, organisationId, {
+    patientId: input.patientId,
+    doctorId: input.doctorId,
+    serviceId: input.serviceId,
+  });
+
+  if (input.patientId !== undefined && !targets.patientExists) {
+    throw new ValidationError(
+      `patient ${input.patientId} not in clinic`,
+      'That patient was not found.',
+      [{ field: 'body.patientId', message: 'not a patient of this clinic' }],
+    );
+  }
+  if (input.doctorId !== undefined && !targets.doctorExists) {
+    throw new ValidationError(
+      `doctor ${input.doctorId} not in clinic`,
+      'That doctor was not found.',
+      [{ field: 'body.doctorId', message: 'not a doctor of this clinic' }],
+    );
+  }
+  if (input.serviceId !== undefined && targets.service === null) {
+    throw new ValidationError(
+      `service ${input.serviceId} not in clinic`,
+      'That service was not found.',
+      [{ field: 'body.serviceId', message: 'not a service of this clinic' }],
+    );
+  }
+
+  // The visit keeps its length, unless the service changed, which brings its own.
+  const lengthMs =
+    input.serviceId !== undefined &&
+    input.serviceId !== existing.serviceId &&
+    targets.service !== null
+      ? targets.service.durationMinutes * 60_000
+      : existing.endAt.getTime() - existing.startAt.getTime();
+  const endAt = new Date(startAt.getTime() + lengthMs);
+
+  const differs = <T>(next: T | undefined, current: T): next is T =>
+    next !== undefined && next !== current;
+
+  const fields = [
+    ...(startAt.getTime() === existing.startAt.getTime() ? [] : ['startAt']),
+    ...(differs(input.doctorId, existing.doctorId) ? ['doctorId'] : []),
+    ...(differs(input.serviceId, existing.serviceId) ? ['serviceId'] : []),
+    ...(differs(input.patientId, existing.patientId) ? ['patientId'] : []),
+    ...DETAIL_FIELDS.filter((field) => differs(input[field], existing[field])),
+  ];
+
+  // Nothing differs from what is stored: nothing is written, audited or marked as corrected.
+  if (fields.length === 0) {
+    return { appointmentId };
+  }
+
+  const changed = await repository.applyCorrection(
+    db,
+    organisationId,
+    appointmentId,
+    existing.status,
+    {
+      ...(fields.includes('startAt') || fields.includes('serviceId') ? { startAt, endAt } : {}),
+      ...(fields.includes('doctorId') ? { doctorId: input.doctorId } : {}),
+      ...(fields.includes('serviceId') ? { serviceId: input.serviceId } : {}),
+      ...(fields.includes('patientId') ? { patientId: input.patientId } : {}),
+      notes: input.notes,
+      bloodReport: input.bloodReport,
+      otherReports: input.otherReports,
+      angiography: input.angiography,
+      correctedAt: now,
+      correctionReason: input.reason,
+    },
+  );
+
+  if (changed === 0) {
+    throw new ConflictError(
+      `appointment ${appointmentId} changed status during the correction`,
+      'That appointment was changed by someone else. Reload and try again.',
+    );
+  }
+
+  await record(db, {
+    action: 'appointment.corrected',
+    entityType: 'appointment',
+    entityId: appointmentId,
+    metadata: { status: existing.status, fields },
+  });
+
+  return { appointmentId };
+};
+
 const cancelWithin = async (
   db: TenantDb,
   principal: Principal,
@@ -1528,6 +1682,21 @@ export const edit = async (
 
   return withOrganisationScope(principal, organisationId, 'appointments.edit', (db) =>
     editWithin(db, principal, organisationId, appointmentId, input, now ?? new Date()),
+  );
+};
+
+export const correct = async (
+  principal: Principal,
+  requestedOrganisationId: string | undefined,
+  appointmentId: string,
+  input: CorrectAppointmentInput,
+  now?: Date,
+): Promise<{ readonly appointmentId: string }> => {
+  requirePermission('appointment_corrections', 'write', principal);
+  const organisationId = organisationInScope(principal, requestedOrganisationId);
+
+  return withOrganisationScope(principal, organisationId, 'appointments.correct', (db) =>
+    correctWithin(db, principal, organisationId, appointmentId, input, now ?? new Date()),
   );
 };
 

@@ -40,6 +40,8 @@ export type AppointmentRow = {
   readonly priceMinor: number | null;
   /** The start it had when confirmed, which bounds a confirmed move (D-036). Null until then. */
   readonly confirmedStartAt: Date | null;
+  readonly correctedAt: Date | null;
+  readonly correctionReason: string | null;
   /** How the visit was paid for (D-031). Null until it is billed. */
   readonly paymentMode: PaymentMode | null;
   readonly createdAt: Date;
@@ -64,6 +66,8 @@ const APPOINTMENT_SELECT = {
   minorStated: true,
   priceMinor: true,
   confirmedStartAt: true,
+  correctedAt: true,
+  correctionReason: true,
   paymentMode: true,
   createdAt: true,
 } as const;
@@ -457,6 +461,105 @@ export const updateDetails = async (
       },
     })
   ).count;
+
+/**
+ * What a correction names, checked in this clinic (D-046, amended). LOOSER THAN BOOKING on
+ * purpose: a past visit may be corrected to a doctor who has since left, or a service no longer
+ * booked, because that is who and what it was. A deleted row, or another clinic's, is never found.
+ */
+export const correctionTargets = async (
+  db: TenantDb,
+  organisationId: string,
+  ids: {
+    readonly patientId?: string | undefined;
+    readonly doctorId?: string | undefined;
+    readonly serviceId?: string | undefined;
+  },
+): Promise<{
+  readonly patientExists: boolean;
+  readonly doctorExists: boolean;
+  readonly service: { readonly durationMinutes: number } | null;
+}> => {
+  const [patient, doctor, service] = await Promise.all([
+    ids.patientId === undefined
+      ? null
+      : db.patient.findFirst({
+          where: { id: ids.patientId, organisationId, deletedAt: null },
+          select: { id: true },
+        }),
+    ids.doctorId === undefined
+      ? null
+      : db.doctor.findFirst({
+          where: { id: ids.doctorId, organisationId, deletedAt: null },
+          select: { id: true },
+        }),
+    ids.serviceId === undefined
+      ? null
+      : db.service.findFirst({
+          where: { id: ids.serviceId, organisationId, deletedAt: null },
+          select: { durationMinutes: true },
+        }),
+  ]);
+
+  return { patientExists: patient !== null, doctorExists: doctor !== null, service };
+};
+
+export type CorrectionData = BookingDetails & {
+  readonly startAt?: Date | undefined;
+  readonly endAt?: Date | undefined;
+  readonly doctorId?: string | undefined;
+  readonly serviceId?: string | undefined;
+  readonly patientId?: string | undefined;
+  readonly correctedAt: Date;
+  readonly correctionReason: string;
+};
+
+/**
+ * Writes a correction in place, guarded on the status the service read, like `changeStatus`.
+ *
+ * A NEW PATIENT TAKES THE VISIT'S RECORDS WITH IT: the prescription and the follow-ups written
+ * for this appointment move to the same patient in the same transaction, so a visit's records
+ * are never split across two people. The bill belongs to the appointment and needs no move.
+ * Returns the number of appointment rows changed: zero means it moved on.
+ */
+export const applyCorrection = async (
+  db: TenantDb,
+  organisationId: string,
+  id: string,
+  status: AppointmentStatus,
+  data: CorrectionData,
+): Promise<number> =>
+  db.$transaction(async (tx) => {
+    const changed = await tx.appointment.updateMany({
+      where: { id, organisationId, status },
+      data: {
+        ...(data.startAt === undefined ? {} : { startAt: data.startAt }),
+        ...(data.endAt === undefined ? {} : { endAt: data.endAt }),
+        ...(data.doctorId === undefined ? {} : { doctorId: data.doctorId }),
+        ...(data.serviceId === undefined ? {} : { serviceId: data.serviceId }),
+        ...(data.patientId === undefined ? {} : { patientId: data.patientId }),
+        ...(data.notes === undefined ? {} : { notes: data.notes }),
+        ...(data.bloodReport === undefined ? {} : { bloodReport: data.bloodReport }),
+        ...(data.otherReports === undefined ? {} : { otherReports: data.otherReports }),
+        ...(data.angiography === undefined ? {} : { angiography: data.angiography }),
+        correctedAt: data.correctedAt,
+        correctionReason: data.correctionReason,
+      },
+    });
+
+    if (changed.count > 0 && data.patientId !== undefined) {
+      await tx.prescription.updateMany({
+        where: { organisationId, appointmentId: id },
+        data: { patientId: data.patientId },
+      });
+      await tx.followUp.updateMany({
+        where: { organisationId, appointmentId: id },
+        data: { patientId: data.patientId },
+      });
+    }
+
+    return changed.count;
+  });
 
 // ─── What the slot engine needs loaded ──────────────────────────────────────────
 

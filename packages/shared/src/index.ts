@@ -156,6 +156,8 @@ export {
   withinConfirmedMoveWindow,
   type ConfirmedMoveWindow,
   editAppointmentSchema,
+  correctAppointmentSchema,
+  CORRECTION_REASON_MAX,
   rescheduleAppointmentSchema,
   type AgendaQuery,
   type AgendaRange,
@@ -167,6 +169,7 @@ export {
   type ChangeAppointmentStatusInput,
   type CreateAppointmentInput,
   type EditAppointmentInput,
+  type CorrectAppointmentInput,
   type RescheduleAppointmentInput,
 } from './appointment.js';
 

@@ -9,6 +9,7 @@ import {
   createAppointmentSchema,
   holdsSlot,
   editAppointmentSchema,
+  correctAppointmentSchema,
   rescheduleAppointmentSchema,
   type AppointmentStatus,
 } from './appointment.js';
@@ -171,6 +172,29 @@ describe('editAppointmentSchema (D-046)', () => {
   it('refuses an edit that changes nothing, and a reason on its own', () => {
     expect(editAppointmentSchema.safeParse({}).success).toBe(false);
     expect(editAppointmentSchema.safeParse({ reason: 'Patient asked' }).success).toBe(false);
+  });
+});
+
+describe('correctAppointmentSchema (D-046, amended)', () => {
+  const patientId = '01930000-0000-7000-8000-000000000301';
+
+  it('takes a new patient with a reason', () => {
+    const parsed = correctAppointmentSchema.parse({
+      patientId,
+      reason: '  Booked under the wrong name ',
+    });
+
+    expect(parsed.patientId).toBe(patientId);
+    expect(parsed.reason).toBe('Booked under the wrong name');
+  });
+
+  it('refuses a correction with no reason, or one too short to say anything', () => {
+    expect(correctAppointmentSchema.safeParse({ patientId }).success).toBe(false);
+    expect(correctAppointmentSchema.safeParse({ patientId, reason: ' x ' }).success).toBe(false);
+  });
+
+  it('refuses a reason alone, which corrects nothing', () => {
+    expect(correctAppointmentSchema.safeParse({ reason: 'Nothing to fix' }).success).toBe(false);
   });
 });
 
