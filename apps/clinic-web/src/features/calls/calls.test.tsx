@@ -295,6 +295,17 @@ describe('the call drawer', () => {
     });
   });
 
+  // In the header too (2026-12-23), which stays in view while the transcript scrolls.
+  it('shows when the call was in the header as well as in the overview', async () => {
+    renderWith(<CallsPage />, signedIn());
+    await openDetails();
+    const dialog = await screen.findByRole('dialog');
+
+    const heading = within(dialog).getByRole('heading', { level: 2 });
+    expect(heading.parentElement).toHaveTextContent(/12:00 pm/);
+    expect(within(dialog).getAllByText(/, 12:00 pm$/)).toHaveLength(2);
+  });
+
   it('plays a recording only when asked, and says the play is logged', async () => {
     const stub = signedIn();
     renderWith(<CallsPage />, stub);
