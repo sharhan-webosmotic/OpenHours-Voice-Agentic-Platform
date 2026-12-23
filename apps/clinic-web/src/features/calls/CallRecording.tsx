@@ -29,6 +29,7 @@ export const CallRecording = ({
   compact = false,
   onProgress,
   seek,
+  onSource,
 }: {
   readonly callId: string;
   readonly hasRecording: boolean;
@@ -40,6 +41,8 @@ export const CallRecording = ({
   readonly onProgress?: AudioPlayerProps['onProgress'];
   /** A request to play from a moment, such as a transcript line that was clicked. */
   readonly seek?: AudioPlayerProps['seek'];
+  /** The link now playing, for a transcript that measures the recording's speech (2026-12-23). */
+  readonly onSource?: ((url: string) => void) | undefined;
 }) => {
   const canHearRecording = useCan('recordings', 'read');
   const [mintUrl, minting] = useCallRecordingUrlMutation();
@@ -86,6 +89,7 @@ export const CallRecording = ({
       .unwrap()
       .then((result) => {
         setAudioUrl(result.url);
+        onSource?.(result.url);
       })
       .catch((caught: unknown) => {
         toast.error(errorMessage(caught, 'The recording could not be opened.'));

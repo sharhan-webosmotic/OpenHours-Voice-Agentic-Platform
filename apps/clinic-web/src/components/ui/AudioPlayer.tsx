@@ -95,6 +95,35 @@ export const AudioPlayer = ({
   const [duration, setDuration] = useState(Number.NaN);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
 
+  /**
+   * WHILE PLAYING, THE POSITION IS REPORTED TEN TIMES A SECOND (2026-12-23). The browser's own
+   * `timeupdate` comes about four times a second, which left a transcript following the voice up
+   * to a quarter of a second behind it. Read on the screen's own refresh, at most every 100 ms,
+   * so a long transcript is not re-drawn sixty times a second. Only with a listener.
+   */
+  const reportProgress = useRef(onProgress);
+  reportProgress.current = onProgress;
+  const following = onProgress !== undefined;
+  useEffect(() => {
+    const element = audio.current;
+    if (!playing || !following || element === null) {
+      return;
+    }
+    let frame = 0;
+    let last = 0;
+    const tick = (now: number): void => {
+      if (now - last >= 100) {
+        last = now;
+        reportProgress.current?.(progressOf(element));
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [playing, following]);
+
   useEffect(() => {
     if (autoPlay && audio.current !== null) {
       startPlaying(audio.current);
