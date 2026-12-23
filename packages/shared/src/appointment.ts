@@ -215,6 +215,40 @@ export const rescheduleAppointmentSchema = z.object({
 
 export type RescheduleAppointmentInput = z.infer<typeof rescheduleAppointmentSchema>;
 
+/** The fields an edit may carry, besides the reason. One of them must be sent. */
+const EDITABLE_FIELDS = [
+  'startAt',
+  'doctorId',
+  'serviceId',
+  'notes',
+  'bloodReport',
+  'otherReports',
+  'angiography',
+] as const;
+
+/**
+ * Editing an upcoming appointment (D-046).
+ *
+ * The note and the booking answers change in place. A new time, doctor or service goes through
+ * the reschedule rules (free slot, patients per slot, the confirmed window of D-036), because it
+ * is a move and keeps a move's history. Every field is optional, and at least one is required:
+ * an edit that changes nothing is a mistake the client should hear about.
+ */
+export const editAppointmentSchema = z
+  .object({
+    startAt: instant.optional(),
+    doctorId: z.uuid().optional(),
+    serviceId: z.uuid().optional(),
+    notes: appointmentNotes.optional(),
+    ...bookingAnswersSchema.shape,
+    reason: rescheduleAppointmentSchema.shape.reason.optional(),
+  })
+  .refine((value) => EDITABLE_FIELDS.some((field) => value[field] !== undefined), {
+    message: 'change at least one field',
+  });
+
+export type EditAppointmentInput = z.infer<typeof editAppointmentSchema>;
+
 export const cancelAppointmentSchema = z.object({
   /**
    * Free text, and it is NOT patient data by intention.

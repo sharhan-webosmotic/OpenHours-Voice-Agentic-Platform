@@ -155,6 +155,12 @@ export const appointmentListResponseSchema = z.object({
  */
 export const appointmentDetailResponseSchema = appointmentSchema;
 
+/** An edit's answer (D-046): the appointment as it now is, which is a new one if it moved. */
+export const editResponseSchema = z.object({
+  appointmentId: z.uuid(),
+  moved: z.boolean(),
+});
+
 export const bookingResponseSchema = z.object({
   appointmentId: z.uuid(),
   startAt: z.string(),

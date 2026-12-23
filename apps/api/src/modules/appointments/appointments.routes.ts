@@ -6,12 +6,14 @@ import {
   cancelAppointmentSchema,
   changeAppointmentStatusSchema,
   createAppointmentSchema,
+  editAppointmentSchema,
   rescheduleAppointmentSchema,
   type AgendaQuery,
   type AvailabilityQuery,
   type CancelAppointmentInput,
   type ChangeAppointmentStatusInput,
   type CreateAppointmentInput,
+  type EditAppointmentInput,
   type RescheduleAppointmentInput,
 } from '@clinicai/shared';
 import { registerRoute } from '../../common/route-registry.js';
@@ -145,6 +147,18 @@ registerRoute({
 });
 
 registerRoute({
+  method: 'patch',
+  path: `${BASE}/:appointmentId`,
+  summary: 'Edit an upcoming appointment: its note and answers, or its time, doctor or service',
+  params: schemas.appointmentParamsSchema,
+  body: editAppointmentSchema,
+  response: schemas.editResponseSchema,
+  permission: 'appointments:write',
+  phiSensitive: true,
+  auditAction: 'appointment.edited',
+});
+
+registerRoute({
   method: 'post',
   path: `${BASE}/:appointmentId/cancel`,
   summary: 'Cancel an appointment',
@@ -261,6 +275,29 @@ export const appointmentsRouter = (): Router => {
       const appointment = await service.get(principal, query.organisationId, params.appointmentId);
 
       res.status(200).json(appointment);
+    },
+  );
+
+  /**
+   * An edit of an upcoming appointment's fields (D-046). PATCH because it changes the fields it
+   * is sent and nothing else. It is not a status change in disguise: a move inside it still
+   * goes through the reschedule rules and makes a new row, and the answer says so.
+   */
+  router.patch(
+    '/:appointmentId',
+    ...AUTHENTICATED,
+    validate({ params: schemas.appointmentParamsSchema, body: editAppointmentSchema }),
+    async (req: Request, res: Response) => {
+      const { params, body } = validatedData<
+        schemas.AppointmentParams,
+        unknown,
+        EditAppointmentInput
+      >(req);
+
+      const principal = currentPrincipal();
+      const result = await service.edit(principal, undefined, params.appointmentId, body);
+
+      res.status(200).json(result);
     },
   );
 

@@ -426,6 +426,38 @@ export const changeStatus = async (
     })
   ).count;
 
+/** The parts of an appointment an edit changes in place (D-046). Undefined leaves a field. */
+export type BookingDetails = {
+  readonly notes?: string | null | undefined;
+  readonly bloodReport?: boolean | null | undefined;
+  readonly otherReports?: string | null | undefined;
+  readonly angiography?: boolean | null | undefined;
+};
+
+/**
+ * Changes an appointment's note and booking answers, guarded on its current status like
+ * `changeStatus`, so an edit cannot land on an appointment someone cancelled a moment ago.
+ * Returns the number of rows changed: zero means it moved on.
+ */
+export const updateDetails = async (
+  db: TenantDb,
+  organisationId: string,
+  id: string,
+  status: AppointmentStatus,
+  details: BookingDetails,
+): Promise<number> =>
+  (
+    await db.appointment.updateMany({
+      where: { id, organisationId, status },
+      data: {
+        ...(details.notes === undefined ? {} : { notes: details.notes }),
+        ...(details.bloodReport === undefined ? {} : { bloodReport: details.bloodReport }),
+        ...(details.otherReports === undefined ? {} : { otherReports: details.otherReports }),
+        ...(details.angiography === undefined ? {} : { angiography: details.angiography }),
+      },
+    })
+  ).count;
+
 // ─── What the slot engine needs loaded ──────────────────────────────────────────
 
 export type SlotInputs = {

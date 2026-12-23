@@ -349,6 +349,18 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
     },
   ],
   [
+    'PATCH /api/v1/appointments/:appointmentId',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const id = await bookForAudit(token);
+      const response = await request(app)
+        .patch(`/api/v1/appointments/${id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ notes: 'Driven by the audit guard.' });
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
     'POST /api/v1/appointments/:appointmentId/reschedule',
     async () => {
       const token = await loginAs(ownerEmail);
