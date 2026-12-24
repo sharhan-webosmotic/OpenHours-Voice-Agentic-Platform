@@ -36,6 +36,9 @@ const createDoctor = vi.fn();
 const updateDoctor = vi.fn();
 const previewPrompt = vi.fn();
 const createOwner = vi.fn();
+const weeklyReport = vi.fn();
+const saveWeeklyReport = vi.fn();
+const sendWeeklyReportTest = vi.fn();
 
 vi.mock('../../lib/clinicsApi', () => ({
   clinicsApi: {
@@ -56,6 +59,9 @@ vi.mock('../../lib/clinicsApi', () => ({
     updateDoctor: (...args: unknown[]) => updateDoctor(...args) as Promise<void>,
     previewPrompt: (...args: unknown[]) => previewPrompt(...args) as Promise<unknown>,
     createOwner: (...args: unknown[]) => createOwner(...args) as Promise<unknown>,
+    weeklyReport: (...args: unknown[]) => weeklyReport(...args) as Promise<unknown>,
+    saveWeeklyReport: (...args: unknown[]) => saveWeeklyReport(...args) as Promise<void>,
+    sendWeeklyReportTest: (...args: unknown[]) => sendWeeklyReportTest(...args) as Promise<unknown>,
   },
 }));
 
@@ -1004,5 +1010,76 @@ describe('agent behaviour', () => {
 
     expect(await screen.findByText(/language tag like en-IN/)).toBeInTheDocument();
     expect(saveAgentProfile).not.toHaveBeenCalled();
+  });
+});
+
+// The weekly report (D-047): set by the platform team, tested on their own inbox first.
+describe('the weekly report', () => {
+  const settings = {
+    enabled: false,
+    recipients: [] as string[],
+    lastSentWeek: null,
+    emailConfigured: true,
+  };
+
+  const open = async () => {
+    renderWith(<AppRoutes />, asSuperAdmin(), [`/clinics/${CLINIC_ID}`]);
+    return screen.findByRole('heading', { name: 'Weekly report' });
+  };
+
+  it('says when email is not set up on the server, so nothing can be sent', async () => {
+    weeklyReport.mockResolvedValue({ ...settings, emailConfigured: false });
+    await open();
+
+    expect(await screen.findByText(/Email is not set up on the server yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send a test now' })).toBeDisabled();
+  });
+
+  it('saves the addresses, one per line, and the switch', async () => {
+    weeklyReport.mockResolvedValue(settings);
+    saveWeeklyReport.mockResolvedValue(undefined);
+    await open();
+
+    await userEvent.type(
+      await screen.findByLabelText('Send it to'),
+      'me@team.test{enter}clinic@clinic.test',
+    );
+    await userEvent.click(screen.getByLabelText('Send the weekly report every Monday at 9:00 AM'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(saveWeeklyReport).toHaveBeenCalledWith(CLINIC_ID, {
+        enabled: true,
+        recipients: ['me@team.test', 'clinic@clinic.test'],
+      });
+    });
+  });
+
+  it('refuses something that is not an email address, and saves nothing', async () => {
+    weeklyReport.mockResolvedValue(settings);
+    saveWeeklyReport.mockClear();
+    await open();
+
+    await userEvent.type(await screen.findByLabelText('Send it to'), 'not-an-email');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('"not-an-email" is not an email address.')).toBeInTheDocument();
+    expect(saveWeeklyReport).not.toHaveBeenCalled();
+  });
+
+  it('sends a test to the saved addresses and says for which week', async () => {
+    weeklyReport.mockResolvedValue({ ...settings, recipients: ['me@team.test'] });
+    sendWeeklyReportTest.mockResolvedValue({
+      sentTo: 1,
+      week: { firstDay: '2026-12-14', lastDay: '2026-12-20' },
+    });
+    await open();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Send a test now' }));
+
+    expect(
+      await screen.findByText(/Test sent to 1 address, for the week of 14 December 2026/),
+    ).toBeInTheDocument();
+    expect(sendWeeklyReportTest).toHaveBeenCalledWith(CLINIC_ID);
   });
 });

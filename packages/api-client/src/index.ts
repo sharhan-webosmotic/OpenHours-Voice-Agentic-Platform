@@ -35,6 +35,8 @@ export type {
   OrganisationSummary,
   ReadinessRequirementView,
   PromptPreviewView,
+  WeeklyReportSettingsView,
+  WeeklyReportTestResult,
   ReadinessView,
   SarvamMappingView,
   SavedSarvamMapping,

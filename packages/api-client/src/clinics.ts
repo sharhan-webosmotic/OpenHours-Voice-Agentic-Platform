@@ -217,6 +217,21 @@ export type SarvamSecretRegeneration = {
 
 const BASE = '/api/v1/organisations';
 
+/** A clinic's weekly report switch and recipients (D-047). */
+export type WeeklyReportSettingsView = {
+  readonly enabled: boolean;
+  readonly recipients: readonly string[];
+  /** The Monday of the last week sent, or null. */
+  readonly lastSentWeek: string | null;
+  /** Whether a mailbox is set up on the server: nothing can be sent until it is. */
+  readonly emailConfigured: boolean;
+};
+
+export type WeeklyReportTestResult = {
+  readonly sentTo: number;
+  readonly week: { readonly firstDay: string; readonly lastDay: string };
+};
+
 export const createClinicsApi = (authed: AuthedFetch) => {
   /**
    * Parses a response, turning a problem+json body into an `ApiError`.
@@ -302,6 +317,15 @@ export const createClinicsApi = (authed: AuthedFetch) => {
     saveAgentProfile: (id: string, input: AgentProfileInput) => section(id, 'agent-profile', input),
     saveTelephony: (id: string, input: unknown) => section(id, 'telephony', input),
     saveFaqs: (id: string, input: ClinicFaqsInput) => section(id, 'faqs', input),
+
+    weeklyReport: async (id: string): Promise<WeeklyReportSettingsView> =>
+      parse<WeeklyReportSettingsView>(await authed(`${BASE}/${id}/weekly-report`)),
+    saveWeeklyReport: (
+      id: string,
+      input: { readonly enabled: boolean; readonly recipients: readonly string[] },
+    ) => section(id, 'weekly-report', input),
+    sendWeeklyReportTest: async (id: string): Promise<WeeklyReportTestResult> =>
+      parse<WeeklyReportTestResult>(await authed(`${BASE}/${id}/weekly-report/test`, 'POST')),
 
     /**
      * Saves the Sarvam mapping, and returns the tool secret on the one response that
