@@ -585,6 +585,22 @@ function clinicConfigurationRecipes(): readonly [string, (token: string) => Prom
       registered: `${base}/:organisationId/telephony`,
       path: () => `${base}/${id()}/telephony`,
     },
+    // The weekly report (D-047): a temporary password reads, changes and sends none of it.
+    {
+      method: 'get',
+      registered: `${base}/:organisationId/weekly-report`,
+      path: () => `${base}/${id()}/weekly-report`,
+    },
+    {
+      method: 'put',
+      registered: `${base}/:organisationId/weekly-report`,
+      path: () => `${base}/${id()}/weekly-report`,
+    },
+    {
+      method: 'post',
+      registered: `${base}/:organisationId/weekly-report/test`,
+      path: () => `${base}/${id()}/weekly-report/test`,
+    },
     {
       method: 'put',
       registered: `${base}/:organisationId/faqs`,

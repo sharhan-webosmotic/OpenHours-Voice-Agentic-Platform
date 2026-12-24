@@ -13,6 +13,11 @@ import { inject } from 'vitest';
 process.env.DATABASE_URL = inject('appUserUrl');
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'silent';
+// Never a real mailbox in tests (D-047), even when one is exported in the shell. `json` is
+// Nodemailer's in-memory transport: the whole email is built, PDF and all, and sent nowhere.
+process.env.REPORT_EMAIL_HOST = 'json';
+process.env.REPORT_EMAIL_USER = 'reports@test.invalid';
+process.env.REPORT_EMAIL_PASSWORD = 'test-only';
 process.env.JWT_SECRET = 'database-test-jwt-secret-at-least-32-bytes';
 // Plain HTTP in tests, so Secure would stop supertest from ever sending the cookie back.
 process.env.COOKIE_SECURE = 'false';

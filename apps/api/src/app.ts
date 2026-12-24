@@ -30,6 +30,7 @@ import { aiHoursRouter } from './modules/devices/ai-hours.routes.js';
 import { supportSessionsRouter } from './modules/support-sessions/support-sessions.routes.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { organisationsRouter } from './modules/organisations/organisations.routes.js';
+import { weeklyReportRouter } from './modules/weekly-report/weekly-report.routes.js';
 import {
   patientReportFilesRouter,
   patientReportsRouter,
@@ -110,6 +111,8 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   ['/api/v1/support-sessions', supportSessionsRouter],
   ['/api/v1/audit-logs', auditRouter],
   ['/api/v1/organisations', organisationsRouter],
+  // The same prefix: a clinic's weekly report is an organisation sub-resource (D-047).
+  ['/api/v1/organisations', () => weeklyReportRouter()],
   // Before the patients router, so `/import-template` is not taken for a patient id (D-030).
   ['/api/v1/patients', patientImportRouter],
   ['/api/v1/patients', patientsRouter],

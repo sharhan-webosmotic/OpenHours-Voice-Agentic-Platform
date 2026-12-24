@@ -2,6 +2,8 @@ import type { PgBoss } from 'pg-boss';
 import { logger } from '../common/logger.js';
 import { runWithContext } from '../common/request-context.js';
 import { uuidV7 } from '../common/uuid.js';
+import { createMailer } from '../email/mailer.js';
+import { sendDueReports } from '../modules/weekly-report/weekly-report.service.js';
 import {
   catchUpInteractions,
   downloadRecording,
@@ -11,6 +13,7 @@ import {
 } from '../voice/ingest.service.js';
 import {
   enqueue,
+  REPORT_QUEUES,
   VOICE_QUEUES,
   type CatchUpJob,
   type DownloadRecordingJob,
@@ -140,6 +143,26 @@ export const registerVoiceHandlers = async (boss: PgBoss): Promise<void> => {
   await boss.schedule(VOICE_QUEUES.catchUpInteractions, '7 * * * *', {
     hours: 6,
   } satisfies CatchUpJob);
+
+  /**
+   * THE WEEKLY REPORT (D-047), checked at the top of every hour rather than once on Monday at
+   * 9:00: a clinic's 9:00 is its own time zone's, and a run missed while the API restarted is
+   * caught by the next hour instead of waiting a week. Each clinic's week is sent once, and the
+   * week sent is recorded, so the other hours of the week skip it.
+   */
+  const mailer = createMailer();
+  await boss.work(REPORT_QUEUES.weeklyReport, { batchSize: 1 }, async (jobs) => {
+    // One run per job, whatever it carries: the run decides itself which clinics are due.
+    for (let run = 0; run < jobs.length; run += 1) {
+      await withJobContext(REPORT_QUEUES.weeklyReport, async () => {
+        const result = await sendDueReports(mailer);
+        if (result.sent > 0 || result.failed > 0) {
+          logger.info({ ...result }, 'weekly reports run');
+        }
+      });
+    }
+  });
+  await boss.schedule(REPORT_QUEUES.weeklyReport, '0 * * * *');
 
   logger.info('voice job handlers registered');
 };

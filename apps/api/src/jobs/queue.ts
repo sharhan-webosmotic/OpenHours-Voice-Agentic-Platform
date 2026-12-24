@@ -36,6 +36,14 @@ export const VOICE_QUEUES = {
   catchUpInteractions: 'voice.interactions.catch-up',
 } as const;
 
+export const REPORT_QUEUES = {
+  /** Hourly: send each clinic's weekly report once it is due (D-047). */
+  weeklyReport: 'reports.weekly.send-due',
+} as const;
+
+/** Every queue this process runs, created before any is scheduled or worked. */
+const ALL_QUEUES = [...Object.values(VOICE_QUEUES), ...Object.values(REPORT_QUEUES)];
+
 export type VoiceQueue = (typeof VOICE_QUEUES)[keyof typeof VOICE_QUEUES];
 
 export type ProcessWebhookEventJob = { readonly webhookEventId: string };
@@ -95,12 +103,12 @@ export const startQueue = async (): Promise<PgBoss> => {
 
   await instance.start();
 
-  for (const queue of Object.values(VOICE_QUEUES)) {
+  for (const queue of ALL_QUEUES) {
     await instance.createQueue(queue);
   }
 
   boss = instance;
-  logger.info({ queues: Object.values(VOICE_QUEUES) }, 'job runner started');
+  logger.info({ queues: ALL_QUEUES }, 'job runner started');
 
   return instance;
 };
