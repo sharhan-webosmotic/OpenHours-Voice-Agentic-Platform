@@ -1561,3 +1561,50 @@ write`, a matrix row of its own), may correct an appointment through
 record that is not rewritten. The STATUS still is: a correction never changes a status, and no
 transition out of COMPLETED, CANCELLED or NO_SHOW exists. What can now be corrected is the record's
 other fields, by one role, with the old values kept.
+
+## D-047 A weekly report is emailed to each clinic every Monday, from a mailbox the platform owns
+
+Decided 2026-12-24 with the product owner. Amends D-003 for this one purpose: an email provider
+now exists, as SMTP through a mailbox the platform owns, sent with Nodemailer.
+
+**What:** every Monday from 9:00 AM clinic time, each clinic with the report switched on is
+emailed a short report of last Monday to Sunday, written for an owner who is not technical, with
+the same report attached as a one-page PDF:
+
+- a headline: what the AI receptionist brought in, which is D-023's figure (bills of completed
+  visits the agent booked, by visit date), so the email and the dashboard never disagree;
+- one plain sentence: how many calls it answered while the clinic was closed and how many
+  appointments it booked, and that without it those patients and that money would have been
+  missed;
+- three numbers against the week before: calls the AI answered, appointments it booked, and the
+  money from them;
+- the week's appointments, split between the front desk and the AI receptionist, with the AI's
+  share as a percentage (a reschedule is not a new booking).
+
+**Why "would have been missed" is said here, when D-023 retired an estimate:** the agent answers
+only while the clinic is closed (D-042, the product owner's framing, 2026-12-24), so every call it
+handled is one nobody at the clinic could have taken, and the money is real bills, not listed
+prices. The sentence is left out when there is no money, so it never claims what did not happen.
+An earlier draft split calls into "after clinic hours" and not, which made no sense for an agent
+that only works after hours, and was removed with the visits and new-patient tables to keep it short.
+
+**Who sets it:** the platform team, in the admin console (`organisations: write`), not the clinic,
+at the product owner's request: the team sends a test to its own inbox first, then sets the
+clinic's address and switches it on. Off by default. A clinic owner can see the setting for their
+own clinic (`organisations: read`) and cannot change it. At most five recipients.
+
+**How it is sent:** a pg-boss job at the top of every hour sends each due clinic's report once.
+Due means switched on, with recipients, from Monday 9:00 AM clinic time, and not already sent for
+that week (the week sent is kept in the clinic's settings). A run missed while the API was down
+sends later the same week. Each send reads the figures in the clinic's scope, sends outside any
+transaction, and only then records the week and an audit row (`weekly_report.sent`, with the week
+and how many recipients, never an address). A failed send records nothing and the next hour tries
+again.
+
+**The mailbox:** `REPORT_EMAIL_HOST`, `REPORT_EMAIL_PORT`, `REPORT_EMAIL_USER`,
+`REPORT_EMAIL_PASSWORD` and `REPORT_EMAIL_FROM_NAME` in the API's configuration, nothing in code or
+the database. For the product's Gmail account: smtp.gmail.com, port 465, and a Google app password
+(2-Step Verification on), never the account password. With none set, nothing is sent and the
+admin console says so. Tests never use a real mailbox.
+
+**Totals only:** no patient name, phone number or note is in the email or the PDF.
