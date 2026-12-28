@@ -219,6 +219,16 @@ registerRoute({
 
 registerRoute({
   method: 'post',
+  path: `${BASE}/identify-caller`,
+  summary: 'The call’s start: who is calling, and the clinic’s week, free times and fees',
+  body: schemas.lookupPatientBodySchema,
+  response: schemas.identifyCallerResponseSchema,
+  phiSensitive: true,
+  auditAction: 'patient.read',
+});
+
+registerRoute({
+  method: 'post',
   path: `${BASE}/check-availability`,
   summary: 'Bookable times on a day, resolving the doctor and service from what was said',
   body: schemas.checkAvailabilityBodySchema,
@@ -453,6 +463,16 @@ export const voiceToolsRouter = (limits: VoiceToolLimits = {}): Router => {
     async (req: Request, res: Response) => {
       const { body } = validatedData<unknown, unknown, schemas.LookupPatientBody>(req);
       res.status(200).json(await service.lookupPatient(voiceAgent(req), body));
+    },
+  );
+
+  router.post(
+    '/identify-caller',
+    ...TOOL,
+    validate({ body: schemas.lookupPatientBodySchema }),
+    async (req: Request, res: Response) => {
+      const { body } = validatedData<unknown, unknown, schemas.LookupPatientBody>(req);
+      res.status(200).json(await service.identifyCaller(voiceAgent(req), body));
     },
   );
 

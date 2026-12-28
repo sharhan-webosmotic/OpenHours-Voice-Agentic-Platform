@@ -393,6 +393,14 @@ export const lookupPatientResponseSchema = toolEnvelopeSchema.extend({
   data: lookupPatientDataSchema.nullable(),
 });
 
+/**
+ * Identify Caller's `data`: `lookup_patient`'s, plus the clinic's name, address, week, free
+ * consultation times and fees as one sentence (client decision, 2026-12-28). Clinic data only.
+ */
+export const identifyCallerResponseSchema = toolEnvelopeSchema.extend({
+  data: lookupPatientDataSchema.extend({ clinicContext: z.string() }).nullable(),
+});
+
 export type ToolEnvelope<T> = {
   readonly ok: boolean;
   readonly message: string;
