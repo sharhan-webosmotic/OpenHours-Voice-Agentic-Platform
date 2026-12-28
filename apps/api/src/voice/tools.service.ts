@@ -1,4 +1,5 @@
 import {
+  addDays,
   clinicDayOf,
   confirmedMoveWindow,
   formatMinuteOfDay,
@@ -447,7 +448,7 @@ const visitHistoryOf = async (
     // (2026-12-21): asked for a name instead, the agent told a new caller it had no fee to give.
     return newPatient === true
       ? { ok: true, value: { kind: 'first' } }
-      : { ok: false, ask: 'Could I take the full name of the patient, please?' };
+      : { ok: false, ask: whichPatient(patient.names) };
   }
   if (patient.kind === 'none') {
     return patient.lineHasPatients && newPatient !== true
@@ -615,6 +616,77 @@ const visitFeeMessage = async (
     : history.ask;
 };
 
+type ClinicInformation = NonNullable<Awaited<ReturnType<typeof repository.clinicInformation>>>;
+
+/** The clinic's address in one line, or "" when none is recorded. */
+const addressOf = (clinic: ClinicInformation): string =>
+  [
+    clinic.profile?.addressLine1,
+    clinic.profile?.addressLine2,
+    clinic.profile?.city,
+    clinic.profile?.state,
+    clinic.profile?.postalCode,
+  ]
+    .filter((part): part is string => part !== null && part !== undefined && part !== '')
+    .join(', ');
+
+/**
+ * The clinic's week and each doctor's, as `clinic_info` "hours" says them and as the call's
+ * start hands them over (`identifyCaller`), so the two can never say different things.
+ */
+const hoursSentence = (clinic: ClinicInformation): string => {
+  const byWeekday = new Map<string, typeof clinic.hours>();
+  for (const row of clinic.hours) {
+    byWeekday.set(row.weekday, [...(byWeekday.get(row.weekday) ?? []), row]);
+  }
+
+  /**
+   * WHAT IS NOT COLLECTED IS NOT ANSWERED. D-013: an empty `clinic_hours` with no
+   * `opening_hours_collected_at` means nobody has asked this clinic its timings, which is
+   * a different thing from being closed. The agent is told it does not know, so it offers
+   * to have somebody call back instead of announcing a closure the clinic never confirmed.
+   */
+  return !clinic.hoursCollected
+    ? 'I do not have the clinic’s timings to hand. I can have somebody call you back with them.'
+    : clinic.hours.length === 0
+      ? 'The clinic has no opening times listed at the moment.'
+      : WEEKDAYS.map((weekday) => {
+          const segments = byWeekday.get(weekday);
+          return `${titleCase(weekday)}: ${
+            segments === undefined ? 'closed' : spokenHours(segments)
+          }`;
+        }).join('; ') +
+        '.' +
+        /**
+         * The clinic's hours are not the doctor's (2026-12-21): a clinic open until 2 PM
+         * for tests was read as the doctor sitting until 2 PM. Each doctor's own week is
+         * said after the clinic's, by name when there is more than one.
+         */
+        clinic.doctors
+          .slice(0, 5)
+          .map((doctor) =>
+            doctorWeek(
+              doctor.workingHours,
+              clinic.doctors.length === 1 ? 'The doctor' : doctor.fullName,
+            ),
+          )
+          .join('');
+};
+
+/** Every fee the clinic lists: its services', then each consultation's by visit rule. */
+const feesSentence = (clinic: ClinicInformation): string => {
+  const consultations = clinic.services.filter(isConsultation);
+  const others = clinic.services.filter((service) => !isConsultation(service));
+  return (
+    [
+      others.length === 0 ? '' : `The fees are: ${spokenFees(others)}.`,
+      consultationFeeList(consultations),
+    ]
+      .filter((part) => part !== '')
+      .join(' ') || 'I do not have the clinic’s fees to hand.'
+  );
+};
+
 /** The clinic-local clock, "16:53", so the agent knows which of today's times have gone. */
 const clinicClock = (now: Date, timeZone: string): string =>
   formatMinuteOfDay(zonedParts(now, timeZone).minuteOfDay);
@@ -635,52 +707,8 @@ export const clinicInfo = async (
       return refusal('I am not able to reach the clinic’s details right now.');
     }
 
-    const byWeekday = new Map<string, typeof clinic.hours>();
-    for (const row of clinic.hours) {
-      byWeekday.set(row.weekday, [...(byWeekday.get(row.weekday) ?? []), row]);
-    }
-
-    const address = [
-      clinic.profile?.addressLine1,
-      clinic.profile?.addressLine2,
-      clinic.profile?.city,
-      clinic.profile?.state,
-      clinic.profile?.postalCode,
-    ]
-      .filter((part): part is string => part !== null && part !== undefined && part !== '')
-      .join(', ');
-
-    /**
-     * WHAT IS NOT COLLECTED IS NOT ANSWERED. D-013: an empty `clinic_hours` with no
-     * `opening_hours_collected_at` means nobody has asked this clinic its timings, which is
-     * a different thing from being closed. The agent is told it does not know, so it offers
-     * to have somebody call back instead of announcing a closure the clinic never confirmed.
-     */
-    const hoursMessage = !clinic.hoursCollected
-      ? 'I do not have the clinic’s timings to hand. I can have somebody call you back with them.'
-      : clinic.hours.length === 0
-        ? 'The clinic has no opening times listed at the moment.'
-        : WEEKDAYS.map((weekday) => {
-            const segments = byWeekday.get(weekday);
-            return `${titleCase(weekday)}: ${
-              segments === undefined ? 'closed' : spokenHours(segments)
-            }`;
-          }).join('; ') +
-          '.' +
-          /**
-           * The clinic's hours are not the doctor's (2026-12-21): a clinic open until 2 PM
-           * for tests was read as the doctor sitting until 2 PM. Each doctor's own week is
-           * said after the clinic's, by name when there is more than one.
-           */
-          clinic.doctors
-            .slice(0, 5)
-            .map((doctor) =>
-              doctorWeek(
-                doctor.workingHours,
-                clinic.doctors.length === 1 ? 'The doctor' : doctor.fullName,
-              ),
-            )
-            .join('');
+    const address = addressOf(clinic);
+    const hoursMessage = hoursSentence(clinic);
 
     /**
      * The consultations are one entry, never their tiers (client requirements, 2026-12-10): which
@@ -708,13 +736,7 @@ export const clinicInfo = async (
         ? 'I do not have a list of services to hand.'
         : `The clinic offers: ${offered}.`;
 
-    const feesMessage =
-      [
-        others.length === 0 ? '' : `The fees are: ${spokenFees(others)}.`,
-        consultationFeeList(consultations),
-      ]
-        .filter((part) => part !== '')
-        .join(' ') || 'I do not have the clinic’s fees to hand.';
+    const feesMessage = feesSentence(clinic);
 
     // The agent has no calendar or clock of its own: this is how it knows "today" and "now".
     const today = clinicDayOf(now, clinic.timezone);
@@ -777,9 +799,42 @@ type PatientMatch =
   | { readonly kind: 'one'; readonly id: string }
   /** `lineHasPatients`: the line has records, and the name matched none of them. */
   | { readonly kind: 'none'; readonly lineHasPatients: boolean }
-  | { readonly kind: 'several' };
+  /** `names`: who the caller can choose from, said only on a small line (see `askableNames`). */
+  | { readonly kind: 'several'; readonly names: readonly string[] };
 
 type LinePatient = { readonly id: string; readonly fullName: string };
+
+/**
+ * The most records a line may hold for their names to be said (2026-12-21, amends D-025).
+ * A line with more is not one family's phone: the imported register has numbers shared by up
+ * to nine unrelated patients, and reading those out would tell a caller who else is a patient.
+ */
+const LINE_NAMES_MAX = 4;
+
+/**
+ * The names a caller on a shared line chooses from, in name order so a line is always said
+ * the same way. Empty when the line holds more than `LINE_NAMES_MAX` records, however few of
+ * them the spoken name narrowed it to.
+ */
+const askableNames = (
+  line: readonly LinePatient[],
+  candidates: readonly LinePatient[],
+): readonly string[] =>
+  line.length < 2 || line.length > LINE_NAMES_MAX
+    ? []
+    : candidates.map((row) => row.fullName).sort((a, b) => a.localeCompare(b));
+
+/**
+ * Who a reply needs when one line holds several patients (2026-12-28).
+ *
+ * THE NAMES, NOT "YOUR FULL NAME". Asked for a full name, the agent put the question to a
+ * registered patient who had already given it, twice in one call. On a small line the caller
+ * only has to pick; on a large one nothing is read out and the full name is still asked.
+ */
+const whichPatient = (names: readonly string[]): string =>
+  names.length === 0
+    ? 'Could I take the full name of the patient, please?'
+    : `Which patient is this for: ${listed(names)}? Or is it for someone new?`;
 
 const firstWord = (name: string): string => comparable(name).split(' ')[0] ?? '';
 
@@ -804,7 +859,7 @@ const narrowPatients = (
     const sharing = rows.filter((row) => firstWord(row.fullName) === spoken[0]);
 
     if (spoken.length === 1 && sharing.length > 1) {
-      return { kind: 'several' };
+      return { kind: 'several', names: askableNames(rows, sharing) };
     }
   }
 
@@ -821,7 +876,7 @@ const narrowPatients = (
 
   return narrowed.length === 0
     ? { kind: 'none', lineHasPatients: rows.length > 0 }
-    : { kind: 'several' };
+    : { kind: 'several', names: askableNames(rows, narrowed) };
 };
 
 /** Which patient this caller is, on their own line. */
@@ -1037,24 +1092,15 @@ const unnamed = (needsName: boolean): LookupData => ({
 });
 
 /** A number with more records than this is never read out: it is not one family's phone. */
-const LINE_NAMES_MAX = 4;
-
 /**
  * The names on a shared number, for the agent to ask which of them the call is about
  * (2026-12-21, amends D-025, approved by the clinic).
  *
  * A caller on a family's number used to be treated as a stranger: with several records and no
  * name, nothing was handed over, so the agent greeted nobody and booked a new patient. The
- * names are now given when the line holds two to `LINE_NAMES_MAX` records and none is chosen.
- * A line with more is left unnamed: the imported register has numbers shared by up to nine
- * unrelated patients (a relative's, a staff member's), and reading those out would tell a
- * caller who else is a patient here.
+ * names are given when the line holds two to `LINE_NAMES_MAX` records and none is chosen.
  */
-const lineNames = (rows: readonly LinePatient[]): readonly string[] =>
-  rows.length < 2 || rows.length > LINE_NAMES_MAX
-    ? []
-    : // In name order, so the same line is always said the same way.
-      rows.map((row) => row.fullName).sort((a, b) => a.localeCompare(b));
+const lineNames = (rows: readonly LinePatient[]): readonly string[] => askableNames(rows, rows);
 
 const lineNamesContext = (names: readonly string[]): string =>
   names.length === 0
@@ -1223,6 +1269,212 @@ export const lookupPatient = async (
   return envelope;
 };
 
+/** How many days from today the call's start reads free times for (client decision, 2026-12-28). */
+const CONTEXT_DAYS = 7;
+
+/** At most this many doctors' days are read at the start. Beyond it the agent asks a day. */
+const CONTEXT_DOCTORS_MAX = 3;
+
+type DayPlan = { readonly doctor: DoctorRow; readonly serviceId: string };
+
+type DayAvailability = Awaited<ReturnType<typeof appointments.availability>>;
+
+/** Why a day has no free time, in the words the context uses. */
+const EMPTY_DAY: Record<string, string> = {
+  CLINIC_CLOSED: 'clinic closed',
+  DOCTOR_NOT_WORKING: 'the doctor is not in',
+  FULLY_BOOKED: 'fully booked',
+  DAY_IN_THE_PAST: 'already passed',
+  BEYOND_MAXIMUM_ADVANCE: 'too far ahead to book',
+  HOURS_NOT_COLLECTED: 'not known',
+};
+
+/** "Monday 29 December: free between 9:15 AM and 10:15 AM", or why nothing is free. */
+const contextDay = (result: DayAvailability, on: string, today: boolean): string => {
+  const label = today ? `Today, ${on}` : on;
+  if (result.slots.length > 0) {
+    return `${label}: free ${freeStretches(result.slots).join(', and ')}`;
+  }
+  const why =
+    today && result.reason === 'FULLY_BOOKED'
+      ? 'nothing free for the rest of today'
+      : (EMPTY_DAY[result.reason ?? ''] ?? 'nothing free');
+  return `${label}: ${why}`;
+};
+
+/**
+ * The doctors whose consultations the call's start reads, each with the consultation THIS
+ * line would book: the matched patient's own, a new caller's first visit, or the longest when
+ * a shared line has not said who it is (see `consultationForCaller`).
+ */
+const contextPlans = async (
+  db: TenantDb,
+  organisationId: string,
+  body: LookupPatientBody,
+  today: ClinicDay,
+  timeZone: string,
+): Promise<readonly DayPlan[]> => {
+  const targets = await repository.resolvableTargets(db, organisationId);
+  const plans: DayPlan[] = [];
+
+  for (const doctor of targets.doctors) {
+    if (plans.length === CONTEXT_DOCTORS_MAX) {
+      break;
+    }
+    const choice = resolveDoctorService(targets, doctor, { consultation: true });
+    if (!choice.ok || choice.value.kind !== 'consultation') {
+      continue;
+    }
+    const service = await consultationForCaller(
+      db,
+      organisationId,
+      choice.value,
+      { callerNumber: body.callerNumber },
+      today,
+      timeZone,
+      longestConsultation(targets, choice.value),
+    );
+    if (service.ok) {
+      plans.push({ doctor, serviceId: service.value.id });
+    }
+  }
+
+  return plans;
+};
+
+/**
+ * WHAT THE AGENT KNOWS OF THE CLINIC FROM THE FIRST WORD (client decision, 2026-12-28).
+ *
+ * Asked for "Sunday", the agent put three questions to the caller before it learned the clinic
+ * is shut on Sundays, and checked one day at a time for a time it could have known was never
+ * possible. The call's start now hands over, in one sentence the prompt keeps: the clinic's
+ * name and address, its week and the doctor's, the free consultation times of the next
+ * `CONTEXT_DAYS` days, and every fee. Clinic data only: no patient's name or record is in it,
+ * so D-025 is unchanged.
+ *
+ * A failure here is logged and gives "", never a failed call: the greeting must still play,
+ * and the agent then asks the tools as it did before.
+ */
+const clinicContext = async (
+  identity: VoiceAgentIdentity,
+  body: LookupPatientBody,
+  now: Date,
+): Promise<string> => {
+  const principal = voicePrincipal(identity);
+  requirePermission('clinic_settings', 'read', principal);
+  requirePermission('appointments', 'read', principal);
+  const organisationId = organisationInScope(principal, undefined);
+
+  const setup = await withOrganisationScope(
+    principal,
+    organisationId,
+    'voice.clinic-context',
+    async (db) => {
+      const clinic = await repository.clinicInformation(db, organisationId);
+      if (clinic === null) {
+        return null;
+      }
+      const today = clinicDayOf(now, clinic.timezone);
+      const plans = clinic.hoursCollected
+        ? await contextPlans(db, organisationId, body, today, clinic.timezone)
+        : [];
+      return { clinic, today, plans };
+    },
+  );
+
+  if (setup === null) {
+    return '';
+  }
+
+  const { clinic, today, plans } = setup;
+  const days = Array.from({ length: CONTEXT_DAYS }, (_, index) => addDays(today, index));
+
+  // Every day of every doctor at once: this runs before the greeting, so it is silence.
+  const read = await Promise.all(
+    plans.flatMap((plan) =>
+      days.map(async (day) => ({
+        plan,
+        day,
+        result: await appointments.availability(
+          principal,
+          undefined,
+          { doctorId: plan.doctor.id, serviceId: plan.serviceId, date: day },
+          now,
+        ),
+      })),
+    ),
+  );
+
+  const named = plans.length > 1;
+  const free = plans
+    .map((plan) => {
+      const lines = read
+        .filter((entry) => entry.plan === plan)
+        .map((entry) => contextDay(entry.result, spokenDay(entry.day), entry.day === today))
+        .join('; ');
+      return named ? `${plan.doctor.fullName}: ${lines}` : lines;
+    })
+    .join('. ');
+
+  const address = addressOf(clinic);
+  const clock = clinicClock(now, clinic.timezone);
+
+  return [
+    `Clinic: ${clinic.name}.`,
+    address === '' ? '' : `Address: ${address}.`,
+    `Opening hours: ${hoursSentence(clinic)}`,
+    free === ''
+      ? ''
+      : `Free consultation times for the next ${String(CONTEXT_DAYS)} days: ${free}. These are the only free times known: for a day not listed here, call check_availability.`,
+    `Fees: ${feesSentence(clinic)}`,
+    `Today is ${spokenDay(today)} and the time now is ${spokenTime(clock)}.`,
+  ]
+    .filter((part) => part !== '')
+    .join(' ');
+};
+
+/**
+ * The call's start, before the greeting: who is calling (exactly `lookupPatient`) and what the
+ * agent knows of the clinic (`clinicContext`), read at the same time.
+ *
+ * TIMED AND LOGGED like `lookupPatient`, with the context's length and never its words.
+ */
+export const identifyCaller = async (
+  identity: VoiceAgentIdentity,
+  body: LookupPatientBody,
+  now: Date = new Date(),
+): Promise<ToolEnvelope<LookupData & { readonly clinicContext: string }>> => {
+  const started = performance.now();
+  const [caller, context] = await Promise.all([
+    findCaller(identity, body, now),
+    clinicContext(identity, body, now).catch((error: unknown) => {
+      logger.error(
+        { err: error, organisationId: identity.organisationId },
+        'voice clinic context could not be read',
+      );
+      return '';
+    }),
+  ]);
+
+  logger.info(
+    {
+      tool: '/identify-caller',
+      organisationId: identity.organisationId,
+      found: caller.data?.found ?? false,
+      needsName: caller.data?.needsName ?? false,
+      contextLength: caller.data?.patientContext.length ?? 0,
+      clinicContextLength: context.length,
+      ms: Math.round(performance.now() - started),
+    },
+    'voice tool identified the caller',
+  );
+
+  return {
+    ...caller,
+    data: caller.data === null ? null : { ...caller.data, clinicContext: context },
+  };
+};
+
 /**
  * The day the agent sent, resolved, or a logged refusal naming what could not be read.
  *
@@ -1230,7 +1482,38 @@ export const lookupPatient = async (
  * number or a date of birth, and without it the first failed calls (2026-11-23) could only be
  * diagnosed as "the date was refused". It is capped by the schema at 40 characters.
  */
-/** The consultation an availability check is for, worked out from the caller's own line. */
+/**
+ * The longest of the consultations a choice could become, to read a day's times before the
+ * caller is settled: a time with room for the longest has room for any of them.
+ */
+const longestConsultation = (
+  targets: repository.ResolvableTargets,
+  choice: ServiceChoice,
+): { readonly id: string } | undefined => {
+  if (choice.kind !== 'consultation') {
+    return undefined;
+  }
+  const ids = new Set(choice.services.map(({ id }) => id));
+  return targets.services
+    .filter((service) => ids.has(service.id))
+    .reduce<ServiceRow | undefined>(
+      (longest, service) =>
+        longest === undefined || service.durationMinutes > longest.durationMinutes
+          ? service
+          : longest,
+      undefined,
+    );
+};
+
+/**
+ * The consultation an availability check is for, worked out from the caller's own line.
+ *
+ * `unsettled` is what to read when the line cannot say who the caller is yet. AVAILABILITY
+ * DOES NOT WAIT FOR A NAME (2026-12-28): asked "who is the patient?" before any time was
+ * offered, a caller on a family's number was asked for a name they had not been asked to
+ * choose yet. The times are read for the longest consultation instead, and the booking
+ * settles who it is for, as it always has.
+ */
 const consultationForCaller = async (
   db: TenantDb,
   organisationId: string,
@@ -1243,6 +1526,7 @@ const consultationForCaller = async (
   },
   today: ClinicDay,
   timeZone: string,
+  unsettled?: { readonly id: string },
 ): Promise<Resolved<{ readonly id: string }>> => {
   const line = callerLine(caller.callerNumber);
   const patient =
@@ -1256,7 +1540,10 @@ const consultationForCaller = async (
     timeZone,
   );
 
-  return history.ok ? serviceToBook(choice, history.value, caller.angiography) : history;
+  if (!history.ok) {
+    return unsettled === undefined ? history : { ok: true, value: unsettled };
+  }
+  return serviceToBook(choice, history.value, caller.angiography);
 };
 
 const UNREADABLE_DAY =
@@ -1343,7 +1630,15 @@ export const checkAvailability = async (
         ? picked
         : picked.choice.kind === 'service'
           ? { ok: true, value: picked.choice.service }
-          : await consultationForCaller(db, organisationId, picked.choice, body, today, timeZone);
+          : await consultationForCaller(
+              db,
+              organisationId,
+              picked.choice,
+              body,
+              today,
+              timeZone,
+              longestConsultation(targets, picked.choice),
+            );
 
       return {
         day: readDay(body.date, today),
@@ -1428,28 +1723,35 @@ export const checkAvailability = async (
      * clinic's hours, and asserting a closure on that basis would turn a configuration gap
      * into a patient being sent away.
      */
-    const message =
+    /**
+     * WHAT IS TRUE OF THE DAY, THEN THE WEEK, THEN THE QUESTION (2026-12-28). "Sunday: the
+     * clinic is closed that day. Would another day suit you?" left a caller to guess which
+     * days are open, with the doctor's week said after the question. The week now comes first.
+     */
+    const [statement, question] =
       result.reason === 'HOURS_NOT_COLLECTED'
-        ? 'I cannot check the diary for that day. I can have somebody call you back.'
+        ? ['I cannot check the diary for that day.', 'I can have somebody call you back.']
         : result.reason === 'CLINIC_CLOSED'
-          ? 'The clinic is closed that day. Would another day suit you?'
+          ? ['The clinic is closed that day.', 'Which other day would you like?']
           : result.reason === 'DOCTOR_NOT_WORKING'
-            ? 'The doctor is not in that day. Would another day suit you?'
+            ? ['The doctor is not in that day.', 'Which other day would you like?']
             : result.reason === 'DAY_IN_THE_PAST'
-              ? 'That day has already passed. Which day would you like?'
+              ? ['That day has already passed.', 'Which day would you like?']
               : result.reason === 'BEYOND_MAXIMUM_ADVANCE'
-                ? 'That is further ahead than the clinic books. Could we look at something sooner?'
-                : 'There is nothing free that day. Would another day suit you?';
-
-    const emptyToday =
-      isToday && result.reason === 'FULLY_BOOKED'
-        ? `Nothing is free for the rest of today, ${on}. Would another day suit you?`
-        : undefined;
+                ? [
+                    'That is further ahead than the clinic books.',
+                    'Could we look at something sooner?',
+                  ]
+                : ['There is nothing free that day.', 'Which other day would you like?'];
 
     // Not when the hours were never collected: then nothing about the week is known.
     const weekToo = result.reason === 'HOURS_NOT_COLLECTED' ? '' : week;
+    const emptyToday = isToday && result.reason === 'FULLY_BOOKED';
+    const said = emptyToday
+      ? `Nothing is free for the rest of today, ${on}.${weekToo} Which other day would you like?`
+      : `${on}: ${statement}${weekToo} ${question}`;
 
-    return success(`${emptyToday ?? `${on}: ${message}`}${weekToo}`, {
+    return success(said, {
       date: chosen.day,
       day: on,
       today: chosen.today,
@@ -1652,7 +1954,7 @@ export const book = async (
           : await matchPatient(db, organisationId, line, body.fullName);
 
       if (patient.kind === 'several') {
-        return { ok: false as const, ask: 'Could I take the full name of the patient, please?' };
+        return { ok: false as const, ask: whichPatient(patient.names) };
       }
 
       if (patient.kind === 'none' && body.fullName === undefined) {

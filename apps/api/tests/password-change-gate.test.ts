@@ -72,6 +72,7 @@ const VOICE_TOOL_PATHS = [
   'cancel',
   'check-availability',
   'clinic-info',
+  'identify-caller',
   'lookup-patient',
   'reschedule',
 ] as const;
@@ -80,7 +81,7 @@ const VOICE_TOOL_PATHS = [
  * The voice tool endpoints, which authenticate with a per-clinic secret and nothing else.
  *
  * NOT exemptions, for the reason above: a user's access token is not a credential there at
- * all, so there is no gate to apply. The proof is the same for all six, so it is written
+ * all, so there is no gate to apply. The proof is the same for all seven, so it is written
  * once: present a gated user's token as the bearer and watch it refused with a 401. If
  * anybody ever mounted `requireAuth` on these, that 401 would become a 200 or a 403 and
  * this suite would say so.
