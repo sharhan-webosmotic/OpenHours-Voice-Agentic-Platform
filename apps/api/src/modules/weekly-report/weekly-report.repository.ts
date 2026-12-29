@@ -2,7 +2,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import type { TenantDb } from '../../db/tenant-client.js';
 
 /**
- * The weekly report's reads and its one write (D-047). The only Prisma in the module.
+ * The weekly report's reads and its one write (D-048). The only Prisma in the module.
  *
  * Every figure in the report (calls, AI bookings, AI revenue) is read by the analytics
  * repository, the overview's own, so the email and the screen agree by construction. What is here

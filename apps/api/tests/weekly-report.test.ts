@@ -10,7 +10,7 @@ import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
 
 /**
- * The weekly report (D-047) through the API and the scheduled run, on a real database.
+ * The weekly report (D-048) through the API and the scheduled run, on a real database.
  *
  * Nothing is emailed: the run is handed a mailer that keeps what it was given, and the HTTP
  * test send meets a server with no mailbox configured, which is its own case to prove.
@@ -74,7 +74,7 @@ const tokenFor = async (email: string): Promise<string> => {
 
 const path = () => `/api/v1/organisations/${clinic.organisationId}/weekly-report`;
 
-describe('the weekly report settings (D-047)', () => {
+describe('the weekly report settings (D-048)', () => {
   it('are changed by the platform team only: a clinic owner can see them and not change them', async () => {
     const token = await tokenFor(ownerEmail);
 
@@ -172,7 +172,48 @@ describe('the Monday run', () => {
   /** Monday 21 December 2026, 10:00 in Kolkata, the fixture clinic's zone. */
   const monday = new Date('2026-12-21T04:30:00.000Z');
 
+  /** A visit completed and billed in the reported week (14 to 20 December). */
+  const billedVisit = async (
+    source: 'VOICE_AGENT' | 'DASHBOARD',
+    startAt: Date,
+    amountMinor: number,
+  ): Promise<void> => {
+    const id = uuidV7();
+    const serviceId = clinic.ids.services ?? '';
+    await asPlatform(ownerClient(), async (tx) => {
+      await tx.appointment.create({
+        data: {
+          id,
+          organisationId: clinic.organisationId,
+          patientId: clinic.ids.patients ?? '',
+          doctorId: clinic.ids.doctors ?? '',
+          serviceId,
+          startAt,
+          endAt: new Date(startAt.getTime() + 30 * 60_000),
+          status: 'COMPLETED',
+          source,
+          paymentMode: 'CASH',
+        },
+      });
+      await tx.visitCharge.create({
+        data: {
+          id: uuidV7(),
+          organisationId: clinic.organisationId,
+          appointmentId: id,
+          serviceId,
+          name: 'Consultation',
+          amountMinor,
+        },
+      });
+    });
+  };
+
   it('sends last week’s report to the recipients, with its PDF, once', async () => {
+    await billedVisit('VOICE_AGENT', new Date('2026-12-15T05:00:00.000Z'), 30_000);
+    await billedVisit('DASHBOARD', new Date('2026-12-16T05:00:00.000Z'), 70_000);
+    // The Monday after the week ends: in neither figure.
+    await billedVisit('DASHBOARD', new Date('2026-12-20T19:00:00.000Z'), 90_000);
+
     const first = await sendDueReports(mailer, monday);
     const again = await sendDueReports(mailer, new Date(monday.getTime() + 60 * 60_000));
 
@@ -181,7 +222,9 @@ describe('the Monday run', () => {
     expect(again.sent).toBe(0);
     expect(ours).toHaveLength(1);
     expect(ours[0]?.to).toEqual(['owner@clinic.test', 'doctor@clinic.test']);
-    expect(ours[0]?.subject).toBe('Your AI receptionist this week: 14 December to 20 December');
+    expect(ours[0]?.subject).toMatch(/^Weekly Performance Report \| .+ \| 14 to 20 December$/);
+    // The clinic's whole total, and the AI receptionist's part of it.
+    expect(ours[0]?.text).toContain('₹300 of ₹1,000. 30% of everything your clinic billed.');
     expect(ours[0]?.attachments?.[0]?.filename).toBe('weekly-report-2026-12-14.pdf');
     expect(ours[0]?.attachments?.[0]?.content.subarray(0, 5).toString('latin1')).toBe('%PDF-');
 

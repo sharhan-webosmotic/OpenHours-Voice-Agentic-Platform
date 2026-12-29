@@ -249,7 +249,7 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       return response.status;
     },
   ],
-  // The weekly report (D-047). The fixture clinic has no recipients, so the test send is a 400.
+  // The weekly report (D-048). The fixture clinic has no recipients, so the test send is a 400.
   [
     'GET /api/v1/organisations/:organisationId/weekly-report',
     async (token) =>

@@ -1,40 +1,52 @@
 import PDFDocument from 'pdfkit';
-import { change, headline, meaning, shareLine, weekLabel } from './weekly-report.email.js';
+import {
+  attentionLine,
+  CLOSING,
+  COLOURS,
+  dayBars,
+  dayKey,
+  dayLine,
+  FOOTNOTE,
+  greeting,
+  openingOf,
+  resultsOf,
+  type Result,
+  SECTIONS,
+  SIGN_OFF,
+  splitsOf,
+  summary,
+  TITLE,
+  WEEK_LABEL,
+  weekLabel,
+} from './weekly-report.email.js';
 import type { WeeklyReport } from './weekly-report.figures.js';
 
 /**
- * The weekly report as a one-page PDF (D-047): the email's headline, three numbers and who booked
- * the week's appointments, to save, print or forward. Built whole in memory, returned as one
- * buffer (D-007).
+ * The weekly report as a one-page PDF (D-048): the email's own week, opening words, main figure and
+ * cards, then the detail the email leaves out: the summary, the week before's numbers, calls to follow
+ * up, calls by day, and both totals by source. To save, print or forward. Built whole in memory,
+ * returned as one buffer (D-007).
  *
- * The built-in Helvetica has no rupee sign and no arrows, so money is "Rs 84,000" as on the
- * other report PDFs, and a change is said in words. Totals only: no patient is named.
+ * The built-in Helvetica has no rupee sign, so money is "Rs 84,000" as on the other report PDFs.
+ * Totals only: no patient is named.
  */
 
-const MARGIN = 40;
+const MARGIN = 48;
 const FONT = 'Helvetica';
 const BOLD = 'Helvetica-Bold';
-const BLUE = '#0b5f9e';
-const INK = '#0f1f33';
-const MUTED = '#5b6b7f';
-const GREEN = '#0b7a3e';
-const RED = '#b3261e';
-const TINT = '#f2f7fc';
-const MINT = '#ecf8f1';
+const HEADER_HEIGHT = 92;
+const MAIN_HEIGHT = 96;
+const CARD_HEIGHT = 92;
+const BAR_HEIGHT = 32;
 
-const rupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
-const rs = (minor: number): string => `Rs ${rupees.format(Math.round(minor / 100))}`;
-
-/** The email's wording with the rupee sign and arrows spelled for Helvetica. */
-const plain = (text: string): string => text.replaceAll('₹', 'Rs ').replace(/^[▲▼]\s*/u, '');
-const colourOf = (up: boolean | null): string => (up === false ? RED : up ? GREEN : MUTED);
+const plain = (text: string): string => text.replaceAll('₹', 'Rs ');
 
 export const renderReportPdf = async (report: WeeklyReport): Promise<Buffer> => {
   const pdf = new PDFDocument({
     size: 'A4',
-    margin: MARGIN,
+    margins: { top: MARGIN, left: MARGIN, right: MARGIN, bottom: 24 },
     info: {
-      Title: `Weekly report, ${weekLabel(report)}`,
+      Title: `${TITLE}, ${weekLabel(report)}`,
       Author: report.clinicName,
       Creator: 'ClinicAI',
     },
@@ -49,153 +61,212 @@ export const renderReportPdf = async (report: WeeklyReport): Promise<Buffer> => 
   });
 
   const width = pdf.page.width - MARGIN * 2;
-  const now = report.current;
-  const before = report.previous;
-
-  // The header band.
-  pdf.roundedRect(MARGIN, MARGIN, width, 86, 12).fill(BLUE);
-  pdf
-    .fillColor('#ffffff')
-    .font(FONT)
-    .fontSize(9)
-    .text('WEEKLY REPORT', MARGIN + 20, MARGIN + 16, {
-      characterSpacing: 1,
-    });
-  pdf
-    .font(BOLD)
-    .fontSize(19)
-    .text(report.clinicName, MARGIN + 20, MARGIN + 31, { width: width - 40 });
-  pdf
-    .font(FONT)
-    .fontSize(11)
-    .text(weekLabel(report), MARGIN + 20, MARGIN + 58);
-
-  // The headline and what it means.
-  let y = MARGIN + 106;
-  const top = plain(headline(now));
-  const body = plain(meaning(now));
-  const boxHeight =
+  const write = (
+    text: string,
+    x: number,
+    y: number,
+    style: {
+      readonly size: number;
+      readonly bold?: boolean;
+      readonly colour?: string;
+      readonly width?: number;
+      readonly align?: 'left' | 'center' | 'right';
+    },
+  ): void => {
     pdf
-      .font(BOLD)
-      .fontSize(16)
-      .heightOfString(top, { width: width - 40 }) +
-    pdf
-      .font(FONT)
-      .fontSize(12)
-      .heightOfString(body, { width: width - 40 }) +
-    44;
-  pdf.roundedRect(MARGIN, y, width, boxHeight, 12).fill(MINT);
-  pdf
-    .fillColor(GREEN)
-    .font(BOLD)
-    .fontSize(16)
-    .text(top, MARGIN + 20, y + 18, { width: width - 40 });
-  pdf
-    .fillColor(INK)
-    .font(FONT)
-    .fontSize(12)
-    .text(body, MARGIN + 20, pdf.y + 8, { width: width - 40, lineGap: 2 });
-  y += boxHeight + 18;
-
-  // Three numbers against last week.
-  const gap = 10;
-  const cardWidth = (width - 2 * gap) / 3;
-  const cards = [
-    [
-      'Calls answered by AI',
-      String(now.callsAnswered),
-      change(now.callsAnswered, before.callsAnswered),
-      TINT,
-      INK,
-    ],
-    [
-      'Appointments booked by AI',
-      String(now.aiBookings),
-      change(now.aiBookings, before.aiBookings),
-      TINT,
-      INK,
-    ],
-    [
-      'Money from AI bookings',
-      rs(now.aiBilledMinor),
-      change(now.aiBilledMinor, before.aiBilledMinor, rs, ['more', 'less']),
-      MINT,
-      GREEN,
-    ],
-  ] as const;
-  cards.forEach(([label, value, note, tint, valueColour], index) => {
-    const x = MARGIN + index * (cardWidth + gap);
-    pdf.roundedRect(x, y, cardWidth, 84, 10).fill(tint);
-    pdf
-      .fillColor(MUTED)
-      .font(FONT)
-      .fontSize(9)
-      .text(label, x + 12, y + 12, { width: cardWidth - 24 });
-    pdf
-      .fillColor(valueColour)
-      .font(BOLD)
-      .fontSize(20)
-      .text(value, x + 12, y + 28, { width: cardWidth - 24 });
-    pdf
-      .fillColor(colourOf(note.up))
-      .font(FONT)
-      .fontSize(8.5)
-      .text(plain(note.text), x + 12, y + 58, {
-        width: cardWidth - 24,
+      .font(style.bold === true ? BOLD : FONT)
+      .fontSize(style.size)
+      .fillColor(style.colour ?? COLOURS.ink)
+      .text(plain(text), x, y, {
+        width: style.width ?? width,
+        align: style.align ?? 'left',
+        lineGap: 3,
       });
-  });
-  y += 84 + 26;
+  };
+  const heading = (title: string, line: string, y: number): number => {
+    write(title, MARGIN, y, { size: 13, bold: true });
+    if (line !== '') {
+      write(line, MARGIN, y + 18, { size: 10.5, colour: COLOURS.muted });
+    }
+    return y + (line === '' ? 24 : 42);
+  };
 
-  // This week's appointments: who booked them.
-  const booked = now.aiBookings + now.deskBookings;
-  const aiShare = booked === 0 ? 0 : Math.round((now.aiBookings / booked) * 100);
-  pdf
-    .fillColor(INK)
-    .font(BOLD)
-    .fontSize(13)
-    .text(`This week's appointments: ${String(booked)}`, MARGIN, y);
-  pdf
-    .fillColor(MUTED)
+  // The header band, edge to edge.
+  pdf.rect(0, 0, pdf.page.width, HEADER_HEIGHT).fill(COLOURS.brand);
+  const onBand = { colour: COLOURS.white };
+  write('ClinicAI', MARGIN, 18, { ...onBand, size: 11, bold: true });
+  write(TITLE, MARGIN, 35, { ...onBand, size: 19, bold: true });
+
+  // The week, highlighted in the band as in the email.
+  const label = weekLabel(report);
+  const labelWidth = pdf.font(BOLD).fontSize(11).widthOfString(label);
+  const pill = pdf.page.width - MARGIN - labelWidth - 28;
+  pdf.roundedRect(pill, 26, labelWidth + 28, 40, 6).fill(COLOURS.white);
+  write(WEEK_LABEL, pill + 14, 32, { size: 8.5, width: labelWidth + 14 });
+  write(label, pill + 14, 45, {
+    size: 11,
+    bold: true,
+    colour: COLOURS.brand,
+    width: labelWidth + 14,
+  });
+  // Beside the week, so a long name wraps rather than running under it.
+  write(report.clinicName, MARGIN, 60, { ...onBand, size: 10, width: pill - MARGIN - 14 });
+
+  const opening = openingOf(report);
+  write(greeting(report), MARGIN, HEADER_HEIGHT + 14, { size: 10.5 });
+  write(opening.headline, MARGIN, pdf.y + 5, { size: 14, bold: true });
+  if (opening.support !== '') {
+    write(opening.support, MARGIN, pdf.y + 1, { size: 10.5, colour: COLOURS.muted });
+  }
+  write(summary(report), MARGIN, pdf.y + 6, { size: 10 });
+
+  /** A result in its box: whose it is, the number out of the clinic's total, and the change. */
+  const box = (
+    result: Result,
+    x: number,
+    top: number,
+    size: { readonly width: number; readonly height: number; readonly number: number },
+    main: boolean,
+  ): void => {
+    const left = x + 14;
+    const inside = { width: size.width - 28 };
+    pdf.roundedRect(x, top, size.width, size.height, 8);
+    if (main) {
+      pdf.fill(COLOURS.highlight);
+    } else {
+      pdf.fillAndStroke(COLOURS.white, COLOURS.border);
+    }
+    write(result.label, left, top + 10, { ...inside, size: 9.5, bold: true });
+    write(result.value, left, top + 24, {
+      ...inside,
+      size: size.number,
+      bold: true,
+      colour: COLOURS.brand,
+    });
+    const after = left + pdf.widthOfString(plain(result.value)) + 6;
+    // Set lower, so the smaller words sit on the same line as the number.
+    const small = size.number * 0.55;
+    write(result.outOf, after, top + 24 + (size.number - small) * 0.72, {
+      size: small,
+      bold: true,
+    });
+    const barTop = top + 30 + size.number;
+    const barHeight = main ? 7 : 5;
+    if (result.filled !== null) {
+      const filled = (inside.width * result.filled) / 100;
+      pdf
+        .roundedRect(left, barTop, inside.width, barHeight, barHeight / 2)
+        .fill(main ? COLOURS.white : COLOURS.highlight);
+      pdf.roundedRect(left, barTop, filled, barHeight, barHeight / 2).fill(COLOURS.accent);
+    }
+    const quiet = main ? COLOURS.ink : COLOURS.muted;
+    const at = barTop + barHeight + 5;
+    write(result.context, left, at, { ...inside, size: 9, colour: quiet });
+    if (result.direction !== 0) {
+      const [tip, base] = result.direction > 0 ? [at + 14, at + 20] : [at + 20, at + 14];
+      pdf.polygon([left, base], [left + 7, base], [left + 3.5, tip]).fill(COLOURS.accent);
+    }
+    write(
+      `${result.changeInFull}  |  ${result.before}`,
+      left + (result.direction === 0 ? 0 : 11),
+      at + 13,
+      { ...inside, size: 9 },
+    );
+  };
+
+  let y = pdf.y + 8;
+  const [main, ...cards] = resultsOf(report);
+  box(main, MARGIN, y, { width, height: MAIN_HEIGHT, number: 26 }, true);
+  y += MAIN_HEIGHT + 10;
+  const cardWidth = (width - 12) / 2;
+  cards.forEach((result, index) => {
+    const size = { width: cardWidth, height: CARD_HEIGHT, number: 21 };
+    box(result, MARGIN + index * (cardWidth + 12), y, size, false);
+  });
+
+  y += CARD_HEIGHT + 10;
+  const line = plain(attentionLine(report));
+  const lineHeight = pdf
     .font(FONT)
     .fontSize(10)
-    .text(shareLine(now), MARGIN, pdf.y + 4);
-  y = pdf.y + 14;
-  const barLeft = MARGIN + 120;
-  const barRoom = width - 120 - 80;
-  (
-    [
-      ['Front desk', now.deskBookings, booked === 0 ? 0 : 100 - aiShare, '#9fb3c8'],
-      ['AI receptionist', now.aiBookings, aiShare, '#1488c9'],
-    ] as const
-  ).forEach(([label, count, share, colour]) => {
-    pdf
-      .fillColor(MUTED)
-      .font(FONT)
-      .fontSize(10)
-      .text(label, MARGIN, y + 2);
-    pdf.roundedRect(barLeft, y, Math.max((share / 100) * barRoom, 6), 14, 7).fill(colour);
-    pdf
-      .fillColor(INK)
-      .font(BOLD)
-      .fontSize(10)
-      .text(`${String(count)} (${String(share)}%)`, MARGIN + width - 76, y + 2, {
-        width: 76,
+    .heightOfString(line, { width: width - 24, lineGap: 3 });
+  pdf
+    .roundedRect(MARGIN, y, width, lineHeight + 32, 8)
+    .fillAndStroke(COLOURS.panel, COLOURS.border);
+  write(SECTIONS.attention, MARGIN + 12, y + 9, { size: 11.5, bold: true });
+  write(line, MARGIN + 12, y + 25, { size: 10, colour: COLOURS.muted, width: width - 24 });
+
+  y = heading(SECTIONS.days, dayLine(report), y + lineHeight + 44);
+  if (report.current.callsAnswered > 0) {
+    const bars = dayBars(report);
+    const column = width / bars.length;
+    const floor = y + 14 + BAR_HEIGHT;
+    bars.forEach((bar, index) => {
+      const x = MARGIN + index * column;
+      const barWidth = (column - 18) / 2;
+      const height = Math.max(bar.height * BAR_HEIGHT, 1.5);
+      const beforeHeight = Math.max(bar.beforeHeight * BAR_HEIGHT, 1.5);
+      const centred = { width: column, align: 'center' } as const;
+      pdf.rect(x + 8, floor - height, barWidth, height).fill(COLOURS.accent);
+      pdf.rect(x + 10 + barWidth, floor - beforeHeight, barWidth, beforeHeight).fill(COLOURS.soft);
+      const above = { width: barWidth, align: 'center', size: 9 } as const;
+      write(String(bar.count), x + 8, floor - height - 12, { ...above, bold: true });
+      write(String(bar.before), x + 10 + barWidth, floor - beforeHeight - 12, {
+        ...above,
+        colour: COLOURS.muted,
+      });
+      write(bar.day, x, floor + 6, { ...centred, size: 9.5, colour: COLOURS.muted });
+    });
+    const [thisWeek, weekBefore] = dayKey(report);
+    let keyAt = MARGIN + 8;
+    for (const [label, colour] of [
+      [thisWeek, COLOURS.accent],
+      [weekBefore, COLOURS.soft],
+    ] as const) {
+      pdf.rect(keyAt, floor + 25, 7, 7).fill(colour);
+      write(label, keyAt + 12, floor + 24, { size: 9, colour: COLOURS.muted });
+      keyAt += pdf.widthOfString(label) + 28;
+    }
+    y = floor + 48;
+  }
+
+  // The clinic's two totals side by side, each split between the AI receptionist and the desk.
+  y = heading(SECTIONS.split, '', y);
+  const half = (width - 24) / 2;
+  splitsOf(report.current).forEach((split, index) => {
+    const left = MARGIN + index * (half + 24);
+    write(split.title, left, y, { size: 10.5, colour: COLOURS.muted, width: half });
+    write(split.value, left, y, { size: 10.5, bold: true, width: half, align: 'right' });
+    let x = left;
+    for (const part of split.parts) {
+      const length = split.total === 0 ? 0 : (part.count / split.total) * half;
+      pdf.rect(x, y + 18, length, 10).fill(part.colour);
+      x += length;
+    }
+    split.parts.forEach((part, row) => {
+      const at = y + 37 + row * 17;
+      pdf.rect(left, at, 8, 8).fill(part.colour);
+      write(part.label, left + 14, at, { size: 10, width: half - 14 });
+      write(split.total === 0 ? part.value : `${part.value} (${part.share})`, left, at, {
+        size: 10,
+        bold: true,
+        width: half,
         align: 'right',
       });
-    y += 24;
+    });
   });
-  y += 22;
+  y += 71;
 
+  write(CLOSING, MARGIN, y + 6, { size: 10.5 });
+  write(SIGN_OFF.join(' '), MARGIN, pdf.y + 2, { size: 10.5, bold: true });
+  y = pdf.y + 8;
   pdf
-    .fillColor('#7a8899')
-    .font(FONT)
-    .fontSize(8.5)
-    .text(
-      'Money from AI bookings is what the visits your AI receptionist booked were billed, once completed. No patient names or phone numbers are included. Sent every Monday at 9:00 AM by ClinicAI.',
-      MARGIN,
-      y,
-      { width, lineGap: 2 },
-    );
+    .moveTo(MARGIN, y)
+    .lineTo(MARGIN + width, y)
+    .lineWidth(0.75)
+    .strokeColor(COLOURS.border);
+  pdf.stroke();
+  write(FOOTNOTE, MARGIN, y + 8, { size: 8.5, colour: COLOURS.muted });
 
   pdf.end();
   return done;

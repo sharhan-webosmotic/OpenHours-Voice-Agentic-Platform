@@ -111,7 +111,7 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   ['/api/v1/support-sessions', supportSessionsRouter],
   ['/api/v1/audit-logs', auditRouter],
   ['/api/v1/organisations', organisationsRouter],
-  // The same prefix: a clinic's weekly report is an organisation sub-resource (D-047).
+  // The same prefix: a clinic's weekly report is an organisation sub-resource (D-048).
   ['/api/v1/organisations', () => weeklyReportRouter()],
   // Before the patients router, so `/import-template` is not taken for a patient id (D-030).
   ['/api/v1/patients', patientImportRouter],

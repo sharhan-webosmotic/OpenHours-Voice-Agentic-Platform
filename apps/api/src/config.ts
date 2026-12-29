@@ -259,7 +259,7 @@ const configSchema = z
     REPORT_PDF_DELIVERY: z.enum(['inline', 'storage']).default('inline'),
 
     /**
-     * The mailbox the weekly report is sent from (D-047), over SMTP: for Gmail, smtp.gmail.com,
+     * The mailbox the weekly report is sent from (D-048), over SMTP: for Gmail, smtp.gmail.com,
      * port 465, the address, and an APP PASSWORD (never the account's own password). All empty
      * means email is not configured: the weekly report is not sent and its test answers that it
      * cannot be. `json` as the host is the in-memory transport the tests use, which sends nothing.

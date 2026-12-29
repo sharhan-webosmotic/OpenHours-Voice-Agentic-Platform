@@ -4,7 +4,7 @@ import { createMailer } from './mailer.js';
 
 const email = { to: ['a@test.invalid'], subject: 's', html: '<p>h</p>', text: 't' };
 
-describe('the mailer (D-047)', () => {
+describe('the mailer (D-048)', () => {
   it('is not configured, and sends nothing, when no mailbox is set', async () => {
     const mailer = createMailer(makeTestConfig({ REPORT_EMAIL_HOST: '', REPORT_EMAIL_USER: '' }));
 

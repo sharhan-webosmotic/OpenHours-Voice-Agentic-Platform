@@ -180,7 +180,7 @@ const RECIPES = new Map<string, () => Promise<number>>([
     async () =>
       (await authed.put(`${base}/${organisationId}/agent-profile`).send(AGENT_PROFILE_BODY)).status,
   ],
-  // The weekly report (D-047). The test send saves its own recipient first, so the recipes run
+  // The weekly report (D-048). The test send saves its own recipient first, so the recipes run
   // in any order; the tests' mailbox is the in-memory transport, which sends nothing.
   [
     `PUT ${base}/:organisationId/weekly-report`,

@@ -1562,31 +1562,54 @@ record that is not rewritten. The STATUS still is: a correction never changes a 
 transition out of COMPLETED, CANCELLED or NO_SHOW exists. What can now be corrected is the record's
 other fields, by one role, with the old values kept.
 
-## D-047 A weekly report is emailed to each clinic every Monday, from a mailbox the platform owns
+## D-048 A weekly report is emailed to each clinic every Monday, from a mailbox the platform owns
 
 Decided 2026-12-24 with the product owner. Amends D-003 for this one purpose: an email provider
 now exists, as SMTP through a mailbox the platform owns, sent with Nodemailer.
 
 **What:** every Monday from 9:00 AM clinic time, each clinic with the report switched on is
 emailed a short report of last Monday to Sunday, written for an owner who is not technical, with
-the same report attached as a one-page PDF:
+the full report attached as a one-page PDF.
 
-- a headline: what the AI receptionist brought in, which is D-023's figure (bills of completed
-  visits the agent booked, by visit date), so the email and the dashboard never disagree;
-- one plain sentence: how many calls it answered while the clinic was closed and how many
-  appointments it booked, and that without it those patients and that money would have been
-  missed;
-- three numbers against the week before: calls the AI answered, appointments it booked, and the
-  money from them;
-- the week's appointments, split between the front desk and the AI receptionist, with the AI's
-  share as a percentage (a reschedule is not a new booking).
+**The email is the short version (amended 2026-12-29, at the product owner's request):** it is
+read in a few seconds and holds only:
 
-**Why "would have been missed" is said here, when D-023 retired an estimate:** the agent answers
-only while the clinic is closed (D-042, the product owner's framing, 2026-12-24), so every call it
-handled is one nobody at the clinic could have taken, and the money is real bills, not listed
-prices. The sentence is left out when there is no money, so it never claims what did not happen.
-An earlier draft split calls into "after clinic hours" and not, which made no sense for an agent
-that only works after hours, and was removed with the visits and new-patient tables to keep it short.
+- the week's dates, highlighted under the title;
+- a short, warm opening about the patients behind the numbers ("Your patients reached out. Your AI
+  receptionist was there for them."). It says only what is true of that week, and never what would
+  have been lost without the AI, which nobody can measure;
+- the figure that matters most, set large and as real amounts, so nobody has to work anything out:
+  "₹30,090 of ₹78,790", billed from appointments the AI receptionist booked. With no money billed
+  it is the bookings, then the calls. The total billed is D-023's figure without the source filter,
+  so the AI receptionist's amount is always a part of it;
+- the other two results as cards. Every figure says whose it is, what it is out of, and the
+  difference from the week before;
+- a line saying the full report is in the PDF. There is no link or button: it informs, and nobody
+  is expected to go from it to the dashboard.
+
+**The PDF is the long version:** it opens as the email does (the week, the opening words, the main
+figure and the two cards), then adds:
+
+- a short summary in plain sentences: how many calls the AI receptionist answered, how many
+  appointments it booked and their share of all bookings, and what completed visits from its
+  bookings were billed. That is D-023's figure (bills of completed visits the agent booked, by
+  visit date), so the email and the dashboard never disagree;
+- on each result, the change as a percentage and the week before's number;
+- how many calls were missed, cut short or flagged by the agent, by the dashboard's own "Needs
+  attention" rule;
+- calls answered on each day beside the same day of the week before, on the clinic's calendar;
+- the week's appointments and amount billed, each split between the AI receptionist and the front
+  desk, with each one's share as a percentage (a reschedule is not a new booking).
+
+What the calls were about is left out: nothing writes `calls.outcome` for a real call yet.
+
+**It reports and never sells (amended 2026-12-28, at the product owner's request):** the first
+version said the calls came "while your clinic was closed" and that "without it, these patients
+and this money would have been missed". Both are removed. They read as a sales pitch, and neither
+is measured: the report counts every call the agent answered, at any hour, and nobody can know
+what a caller would have done. The report is a courteous business letter with its figures, and
+a quieter week is stated in the same tone as a busy one, with no red or green. The email and the
+PDF take their figures from the same place, and use the design system's colours.
 
 **Who sets it:** the platform team, in the admin console (`organisations: write`), not the clinic,
 at the product owner's request: the team sends a test to its own inbox first, then sets the

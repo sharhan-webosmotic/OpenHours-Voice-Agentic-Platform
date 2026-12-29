@@ -37,7 +37,7 @@ export const VOICE_QUEUES = {
 } as const;
 
 export const REPORT_QUEUES = {
-  /** Hourly: send each clinic's weekly report once it is due (D-047). */
+  /** Hourly: send each clinic's weekly report once it is due (D-048). */
   weeklyReport: 'reports.weekly.send-due',
 } as const;
 

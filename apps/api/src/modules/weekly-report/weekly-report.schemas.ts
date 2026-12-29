@@ -7,7 +7,7 @@ export const organisationParamsSchema = z.object({ organisationId: z.uuid() });
 export type OrganisationParams = z.infer<typeof organisationParamsSchema>;
 
 /**
- * The switch and who receives the report (D-047), set by the platform team in the admin console.
+ * The switch and who receives the report (D-048), set by the platform team in the admin console.
  * Switching it on needs somebody to send it to.
  */
 export const weeklyReportSettingsSchema = z

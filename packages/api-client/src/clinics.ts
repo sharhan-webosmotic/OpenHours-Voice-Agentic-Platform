@@ -217,7 +217,7 @@ export type SarvamSecretRegeneration = {
 
 const BASE = '/api/v1/organisations';
 
-/** A clinic's weekly report switch and recipients (D-047). */
+/** A clinic's weekly report switch and recipients (D-048). */
 export type WeeklyReportSettingsView = {
   readonly enabled: boolean;
   readonly recipients: readonly string[];

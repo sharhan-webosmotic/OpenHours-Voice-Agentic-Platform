@@ -13,7 +13,7 @@ import {
 } from '../useClinics';
 
 /**
- * The clinic's weekly report (D-047): every Monday at 9:00 AM clinic time, last Monday to
+ * The clinic's weekly report (D-048): every Monday at 9:00 AM clinic time, last Monday to
  * Sunday's AI calls, bookings and billing, emailed to the people set here.
  *
  * THE PLATFORM TEAM SETS IT, not the clinic (2026-12-24): the team sends a test to itself, checks

@@ -19,18 +19,19 @@ import { UNANSWERED_CALL_STATUSES } from '../calls/calls.repository.js';
 const ROW_CAP = 20_000;
 
 /** Sum current bill lines in the database so even the all-time figure is complete. */
-export const sumAiVisitCharges = async (
+const sumVisitCharges = async (
   db: TenantDb,
   organisationId: string,
+  source: 'VOICE_AGENT' | undefined,
   doctorId: string | undefined,
-  visitDates?: { readonly gte: Date; readonly lt: Date },
+  visitDates: { readonly gte: Date; readonly lt: Date } | undefined,
 ): Promise<number> => {
   const result = await db.visitCharge.aggregate({
     where: {
       organisationId,
       appointment: {
         organisationId,
-        source: 'VOICE_AGENT',
+        ...(source === undefined ? {} : { source }),
         status: 'COMPLETED',
         paymentMode: { not: null },
         ...(doctorId === undefined ? {} : { doctorId }),
@@ -41,6 +42,23 @@ export const sumAiVisitCharges = async (
   });
   return result._sum.amountMinor ?? 0;
 };
+
+type VisitDates = { readonly gte: Date; readonly lt: Date };
+
+/** What the visits the agent booked were billed (D-023). */
+export const sumAiVisitCharges = (
+  db: TenantDb,
+  organisationId: string,
+  doctorId: string | undefined,
+  visitDates?: VisitDates,
+): Promise<number> => sumVisitCharges(db, organisationId, 'VOICE_AGENT', doctorId, visitDates);
+
+/** The same sum over every visit, whoever booked it, so the agent's is always a part of it. */
+export const sumAllVisitCharges = (
+  db: TenantDb,
+  organisationId: string,
+  visitDates: VisitDates,
+): Promise<number> => sumVisitCharges(db, organisationId, undefined, undefined, visitDates);
 
 export type AppointmentFact = {
   readonly createdAt: Date;

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { figuresOf, lastFullWeek } from './weekly-report.figures.js';
+import { attentionCount, callsByDay, figuresOf, lastFullWeek } from './weekly-report.figures.js';
 import { isDue } from './weekly-report.service.js';
 
 const ZONE = 'Asia/Kolkata';
 /** Monday 21 December 2026, 10:00 in the clinic (04:30 UTC). */
 const MONDAY_10AM = new Date('2026-12-21T04:30:00.000Z');
 
-describe('the week a report covers (D-047)', () => {
+describe('the week a report covers (D-048)', () => {
   it('is last Monday to Sunday on the clinic’s calendar', () => {
     const week = lastFullWeek(MONDAY_10AM, ZONE);
 
@@ -38,6 +38,7 @@ describe('the figures', () => {
         { ...booking, source: 'DASHBOARD', rescheduledFromId: null },
       ],
       aiBilledMinor: 600_000,
+      totalBilledMinor: 900_000,
     });
 
     expect(figures).toEqual({
@@ -45,7 +46,46 @@ describe('the figures', () => {
       aiBookings: 1,
       deskBookings: 1,
       aiBilledMinor: 600_000,
+      totalBilledMinor: 900_000,
     });
+  });
+});
+
+describe('calls by day', () => {
+  it('counts answered calls on the clinic’s day, not UTC’s, Monday first', () => {
+    const call = {
+      direction: 'INBOUND',
+      status: 'COMPLETED',
+      outcome: 'NONE',
+      needsAttention: false,
+    };
+    const counts = callsByDay(
+      [
+        { ...call, at: new Date('2026-12-13T19:00:00.000Z') }, // Mon 00:30 in Kolkata
+        { ...call, at: new Date('2026-12-14T19:00:00.000Z') }, // Tue 00:30
+        { ...call, at: new Date('2026-12-20T18:00:00.000Z') }, // Sun 23:30
+        { ...call, at: new Date('2026-12-16T06:00:00.000Z'), status: 'MISSED' },
+      ],
+      lastFullWeek(MONDAY_10AM, ZONE),
+      ZONE,
+    );
+
+    expect(counts).toEqual([1, 1, 0, 0, 0, 0, 1]);
+  });
+});
+
+describe('calls to look at', () => {
+  it('counts missed, dropped and flagged calls once each, as the dashboard does', () => {
+    const call = { at: MONDAY_10AM, direction: 'INBOUND', outcome: 'NONE', needsAttention: false };
+
+    expect(
+      attentionCount([
+        { ...call, status: 'COMPLETED' },
+        { ...call, status: 'COMPLETED', needsAttention: true },
+        { ...call, status: 'MISSED', needsAttention: true },
+        { ...call, status: 'ABANDONED' },
+      ]),
+    ).toBe(3);
   });
 });
 

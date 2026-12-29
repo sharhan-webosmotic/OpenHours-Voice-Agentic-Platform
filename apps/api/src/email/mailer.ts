@@ -3,7 +3,7 @@ import { config, type Config } from '../config.js';
 import { timedExternalCall } from '../common/external-call.js';
 
 /**
- * Sending email (D-047), over SMTP through one mailbox the platform owns, with Nodemailer.
+ * Sending email (D-048), over SMTP through one mailbox the platform owns, with Nodemailer.
  *
  * ONE MAILBOX, SET ON THE SERVER: the host, port, address and an app password come from
  * configuration and nowhere else. Nothing about who sends is in the code or the database, so

@@ -13,7 +13,7 @@ import { inject } from 'vitest';
 process.env.DATABASE_URL = inject('appUserUrl');
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'silent';
-// Never a real mailbox in tests (D-047), even when one is exported in the shell. `json` is
+// Never a real mailbox in tests (D-048), even when one is exported in the shell. `json` is
 // Nodemailer's in-memory transport: the whole email is built, PDF and all, and sent nowhere.
 process.env.REPORT_EMAIL_HOST = 'json';
 process.env.REPORT_EMAIL_USER = 'reports@test.invalid';

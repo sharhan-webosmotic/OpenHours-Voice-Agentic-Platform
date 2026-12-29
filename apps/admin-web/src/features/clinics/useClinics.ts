@@ -71,7 +71,7 @@ const clinicsEndpoints = api.injectEndpoints({
       invalidatesTags: [{ type: 'Clinic', id: 'LIST' }],
     }),
 
-    // The weekly report (D-047): its own tag, so saving it does not refetch the whole clinic.
+    // The weekly report (D-048): its own tag, so saving it does not refetch the whole clinic.
     weeklyReport: build.query<WeeklyReportSettingsView, string>({
       queryFn: async (organisationId) =>
         toQueryResult(() => clinicsApi.weeklyReport(organisationId)),

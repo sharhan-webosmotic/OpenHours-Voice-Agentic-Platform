@@ -585,7 +585,7 @@ function clinicConfigurationRecipes(): readonly [string, (token: string) => Prom
       registered: `${base}/:organisationId/telephony`,
       path: () => `${base}/${id()}/telephony`,
     },
-    // The weekly report (D-047): a temporary password reads, changes and sends none of it.
+    // The weekly report (D-048): a temporary password reads, changes and sends none of it.
     {
       method: 'get',
       registered: `${base}/:organisationId/weekly-report`,

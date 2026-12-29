@@ -12,7 +12,7 @@ import * as schemas from './weekly-report.schemas.js';
 import * as service from './weekly-report.service.js';
 
 /**
- * The weekly report's settings and test send (D-047), for the admin console. Not PHI-sensitive:
+ * The weekly report's settings and test send (D-048), for the admin console. Not PHI-sensitive:
  * the settings are a switch and addresses the platform team typed, and the test answers with a
  * count. The report itself carries totals only.
  */

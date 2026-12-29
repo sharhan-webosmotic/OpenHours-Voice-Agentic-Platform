@@ -9,6 +9,8 @@ import * as analytics from '../analytics/analytics.repository.js';
 import { record } from '../audit/audit.service.js';
 import { renderHtml, renderText, subjectOf } from './weekly-report.email.js';
 import {
+  attentionCount,
+  callsByDay,
   figuresOf,
   lastFullWeek,
   weekStarting,
@@ -21,7 +23,7 @@ import * as repository from './weekly-report.repository.js';
 import type { WeeklyReportSettingsInput } from './weekly-report.schemas.js';
 
 /**
- * The weekly report (D-047): last Monday to Sunday, emailed every Monday from 9:00 AM clinic
+ * The weekly report (D-048): last Monday to Sunday, emailed every Monday from 9:00 AM clinic
  * time to the people the platform team set, with a test the team can send to themselves first.
  *
  * THREE STEPS, NEVER ONE TRANSACTION: the figures are read in the clinic's scope, the email is
@@ -41,12 +43,14 @@ const facts = async (
   organisationId: string,
   week: ReportWeek,
 ): Promise<WeekFacts> => {
-  const [calls, bookings, aiBilledMinor] = await Promise.all([
+  const visits = { gte: week.from, lt: week.to };
+  const [calls, bookings, aiBilledMinor, totalBilledMinor] = await Promise.all([
     analytics.callsBetween(db, organisationId, week.from, week.to, undefined),
     analytics.appointmentsCreated(db, organisationId, week.from, week.to, undefined),
-    analytics.sumAiVisitCharges(db, organisationId, undefined, { gte: week.from, lt: week.to }),
+    analytics.sumAiVisitCharges(db, organisationId, undefined, visits),
+    analytics.sumAllVisitCharges(db, organisationId, visits),
   ]);
-  return { calls, bookings, aiBilledMinor };
+  return { calls, bookings, aiBilledMinor, totalBilledMinor };
 };
 
 const buildReport = async (
@@ -66,6 +70,9 @@ const buildReport = async (
     week,
     current: figuresOf(now),
     previous: figuresOf(before),
+    callsByDay: callsByDay(now.calls, week, clinic.timeZone),
+    previousCallsByDay: callsByDay(before.calls, previous, clinic.timeZone),
+    needAttention: attentionCount(now.calls),
   };
 };
 

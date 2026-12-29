@@ -1013,7 +1013,7 @@ describe('agent behaviour', () => {
   });
 });
 
-// The weekly report (D-047): set by the platform team, tested on their own inbox first.
+// The weekly report (D-048): set by the platform team, tested on their own inbox first.
 describe('the weekly report', () => {
   const settings = {
     enabled: false,
