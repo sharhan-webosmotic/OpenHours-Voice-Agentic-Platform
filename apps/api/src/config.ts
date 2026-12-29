@@ -259,6 +259,18 @@ const configSchema = z
     REPORT_PDF_DELIVERY: z.enum(['inline', 'storage']).default('inline'),
 
     /**
+     * The mailbox the weekly report is sent from (D-048), over SMTP: for Gmail, smtp.gmail.com,
+     * port 465, the address, and an APP PASSWORD (never the account's own password). All empty
+     * means email is not configured: the weekly report is not sent and its test answers that it
+     * cannot be. `json` as the host is the in-memory transport the tests use, which sends nothing.
+     */
+    REPORT_EMAIL_HOST: z.string().default(''),
+    REPORT_EMAIL_PORT: z.coerce.number().int().min(1).max(65_535).default(465),
+    REPORT_EMAIL_USER: z.string().default(''),
+    REPORT_EMAIL_PASSWORD: z.string().default(''),
+    REPORT_EMAIL_FROM_NAME: z.string().default('ClinicAI Reports'),
+
+    /**
      * Where the clinic dashboard is served, so a report PDF can link each appointment row to
      * `<this>/appointments?open=<id>`. The link carries the appointment's id and nothing else.
      *

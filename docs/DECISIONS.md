@@ -1599,3 +1599,86 @@ that family, and naming the choices is what a receptionist would do.
 **Not done, deliberately:** the other tools do not set the agent's caller variables. Sarvam saves
 a tool's reply fields into variables, and a reply without the field could clear the name and the
 summary mid-call. The prompt asks `lookup_patient` once a name is heard instead.
+
+## D-048 A weekly report is emailed to each clinic every week, from a mailbox the platform owns
+
+Decided 2026-12-24 with the product owner. Amends D-003 for this one purpose: an email provider
+now exists, as SMTP through a mailbox the platform owns, sent with Nodemailer.
+
+**What:** every week, on the day and at the clinic time the platform team chose for it (Monday at
+9:00 AM until changed), each clinic with the report switched on is
+emailed a short report of last Monday to Sunday, written for an owner who is not technical, with
+the full report attached as a one-page PDF.
+
+**The email is the short version (amended 2026-12-29, at the product owner's request):** it is
+read in a few seconds and holds only:
+
+- the week's dates, highlighted under the title;
+- one warm line from the team ("It was a pleasure taking care of your patients' calls last week.").
+  It says only what is true of that week, and never what would have been lost without the AI, which
+  nobody can measure;
+- the figure that matters most, set large and as real amounts, so nobody has to work anything out:
+  "₹30,090 of ₹78,790", billed from appointments the AI receptionist booked. With no money billed
+  it is the bookings, then the calls. The total billed is D-023's figure without the source filter,
+  so the AI receptionist's amount is always a part of it;
+- the other two results as cards, the calls with how many minutes they ran in total. Every figure says whose it is and what it is out of. The
+  difference from the week before is in the PDF only (product review, 2026-12-29);
+- a line saying the full report is in the PDF. There is no link or button: it informs, and nobody
+  is expected to go from it to the dashboard.
+
+**The PDF is the long version:** it opens as the email does (the week, the opening words, the main
+figure and the two cards), then adds:
+
+- a short summary in plain sentences: how many calls the AI receptionist answered, how many
+  appointments it booked and their share of all bookings, and what completed visits from its
+  bookings were billed. That is D-023's figure (bills of completed visits the agent booked, by
+  visit date), so the email and the dashboard never disagree;
+- on each result, the change as a percentage and the week before's number;
+- how many calls were missed, cut short or flagged by the agent, by the dashboard's own "Needs
+  attention" rule;
+- calls answered on each day beside the same day of the week before, on the clinic's calendar;
+- the week's appointments and amount billed, each split between the AI receptionist and the front
+  desk, with each one's share as a percentage (a reschedule is not a new booking).
+
+What the calls were about is left out: nothing writes `calls.outcome` for a real call yet.
+
+**It reports and never sells (amended 2026-12-28, at the product owner's request):** the first
+version said the calls came "while your clinic was closed" and that "without it, these patients
+and this money would have been missed". Both are removed. They read as a sales pitch, and neither
+is measured: the report counts every call the agent answered, at any hour, and nobody can know
+what a caller would have done. The report is a courteous business letter with its figures, and
+a quieter week is stated in the same tone as a busy one, with no red or green. The email and the
+PDF take their figures from the same place, and use the clinic
+dashboard's theme: its brand gradient, its colours and the ClinicAI mark, which travels inside the
+email as a picture so it shows without the reader allowing pictures from the web.
+
+**Who sets it:** the platform team, in the admin console (`organisations: write`), not the clinic,
+at the product owner's request: the team sends a test to its own inbox first, then sets the
+clinic's address and switches it on. Off by default. A clinic owner can see the setting for their
+own clinic (`organisations: read`) and cannot change it. At most five recipients.
+
+**How it is sent:** a pg-boss job every quarter of an hour sends each due clinic's report once.
+(It was hourly until 2026-12-29. The schedule is in UTC, so in India an hourly run fell at half past
+and the report would have left at 9:30.)
+Due means switched on, with recipients, past the clinic's chosen day and time, and not already sent
+for that week (the week sent is kept in the clinic's settings). A run missed while the API was down
+sends late, until the next chosen moment.
+
+**The day and time are chosen per clinic (added 2026-12-29, at the product owner's request):** in the
+admin console, any weekday and any quarter hour, on the clinic's clock. Whatever the day, the report
+covers the last full Monday to Sunday, so it still matches the dashboard's weeks. Switching the
+report on, or changing its day or time, never sends one at once: the first is the next chosen
+moment, and the console shows when that is and which week it covers. A week already sent is not sent
+again after a change of day.
+
+Each send reads the figures in the clinic's scope, sends outside any transaction, and only then records the week and an audit row (`weekly_report.sent`, with the week
+and how many recipients, never an address). A failed send records nothing and the next run tries
+again.
+
+**The mailbox:** `REPORT_EMAIL_HOST`, `REPORT_EMAIL_PORT`, `REPORT_EMAIL_USER`,
+`REPORT_EMAIL_PASSWORD` and `REPORT_EMAIL_FROM_NAME` in the API's configuration, nothing in code or
+the database. For the product's Gmail account: smtp.gmail.com, port 465, and a Google app password
+(2-Step Verification on), never the account password. With none set, nothing is sent and the
+admin console says so. Tests never use a real mailbox.
+
+**Totals only:** no patient name, phone number or note is in the email or the PDF.

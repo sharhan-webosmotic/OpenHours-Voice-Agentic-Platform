@@ -10,7 +10,7 @@ import { logger } from './logger.js';
  * provider path. Never a URL with a signature in it, never a body, never a response.
  */
 
-export type ExternalService = 'object-storage' | 'sarvam';
+export type ExternalService = 'object-storage' | 'sarvam' | 'email';
 
 export type ExternalCall = {
   readonly service: ExternalService;

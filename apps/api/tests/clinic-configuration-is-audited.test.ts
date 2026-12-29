@@ -180,6 +180,32 @@ const RECIPES = new Map<string, () => Promise<number>>([
     async () =>
       (await authed.put(`${base}/${organisationId}/agent-profile`).send(AGENT_PROFILE_BODY)).status,
   ],
+  // The weekly report (D-048). The test send saves its own recipient first, so the recipes run
+  // in any order; the tests' mailbox is the in-memory transport, which sends nothing.
+  [
+    `PUT ${base}/:organisationId/weekly-report`,
+    async () =>
+      (
+        await authed.put(`${base}/${organisationId}/weekly-report`).send({
+          enabled: false,
+          recipients: ['team@clinic.test'],
+          sendDay: 'MONDAY',
+          sendTime: '09:00',
+        })
+      ).status,
+  ],
+  [
+    `POST ${base}/:organisationId/weekly-report/test`,
+    async () => {
+      await authed.put(`${base}/${organisationId}/weekly-report`).send({
+        enabled: false,
+        recipients: ['team@clinic.test'],
+        sendDay: 'MONDAY',
+        sendTime: '09:00',
+      });
+      return (await authed.post(`${base}/${organisationId}/weekly-report/test`)).status;
+    },
+  ],
   [
     `PUT ${base}/:organisationId/telephony`,
     async () =>
