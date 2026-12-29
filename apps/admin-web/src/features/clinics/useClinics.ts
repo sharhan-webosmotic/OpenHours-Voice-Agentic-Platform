@@ -6,6 +6,7 @@ import type {
   OrganisationPage,
   SarvamSecretRegeneration,
   SavedSarvamMapping,
+  WeeklyReportSettingsInput,
   WeeklyReportSettingsView,
   WeeklyReportTestResult,
 } from '@clinicai/api-client';
@@ -84,7 +85,7 @@ const clinicsEndpoints = api.injectEndpoints({
       void,
       {
         readonly organisationId: string;
-        readonly input: { readonly enabled: boolean; readonly recipients: readonly string[] };
+        readonly input: WeeklyReportSettingsInput;
       }
     >({
       queryFn: async ({ organisationId, input }) =>

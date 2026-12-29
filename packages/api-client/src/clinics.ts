@@ -217,15 +217,29 @@ export type SarvamSecretRegeneration = {
 
 const BASE = '/api/v1/organisations';
 
-/** A clinic's weekly report switch and recipients (D-048). */
+/** A clinic's weekly report switch, recipients and schedule (D-048). */
 export type WeeklyReportSettingsView = {
   readonly enabled: boolean;
   readonly recipients: readonly string[];
+  readonly sendDay: Weekday;
+  /** `HH:MM` on the clinic's clock, on a quarter hour. */
+  readonly sendTime: string;
+  readonly timeZone: string;
+  /** When the next report leaves and which week it covers, or null while it is off. */
+  readonly nextSend: {
+    readonly at: string;
+    readonly week: { readonly firstDay: string; readonly lastDay: string };
+  } | null;
   /** The Monday of the last week sent, or null. */
   readonly lastSentWeek: string | null;
   /** Whether a mailbox is set up on the server: nothing can be sent until it is. */
   readonly emailConfigured: boolean;
 };
+
+export type WeeklyReportSettingsInput = Pick<
+  WeeklyReportSettingsView,
+  'enabled' | 'recipients' | 'sendDay' | 'sendTime'
+>;
 
 export type WeeklyReportTestResult = {
   readonly sentTo: number;
@@ -320,10 +334,8 @@ export const createClinicsApi = (authed: AuthedFetch) => {
 
     weeklyReport: async (id: string): Promise<WeeklyReportSettingsView> =>
       parse<WeeklyReportSettingsView>(await authed(`${BASE}/${id}/weekly-report`)),
-    saveWeeklyReport: (
-      id: string,
-      input: { readonly enabled: boolean; readonly recipients: readonly string[] },
-    ) => section(id, 'weekly-report', input),
+    saveWeeklyReport: (id: string, input: WeeklyReportSettingsInput) =>
+      section(id, 'weekly-report', input),
     sendWeeklyReportTest: async (id: string): Promise<WeeklyReportTestResult> =>
       parse<WeeklyReportTestResult>(await authed(`${BASE}/${id}/weekly-report/test`, 'POST')),
 

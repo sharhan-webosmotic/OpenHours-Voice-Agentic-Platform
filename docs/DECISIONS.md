@@ -1562,12 +1562,13 @@ record that is not rewritten. The STATUS still is: a correction never changes a 
 transition out of COMPLETED, CANCELLED or NO_SHOW exists. What can now be corrected is the record's
 other fields, by one role, with the old values kept.
 
-## D-048 A weekly report is emailed to each clinic every Monday, from a mailbox the platform owns
+## D-048 A weekly report is emailed to each clinic every week, from a mailbox the platform owns
 
 Decided 2026-12-24 with the product owner. Amends D-003 for this one purpose: an email provider
 now exists, as SMTP through a mailbox the platform owns, sent with Nodemailer.
 
-**What:** every Monday from 9:00 AM clinic time, each clinic with the report switched on is
+**What:** every week, on the day and at the clinic time the platform team chose for it (Monday at
+9:00 AM until changed), each clinic with the report switched on is
 emailed a short report of last Monday to Sunday, written for an owner who is not technical, with
 the full report attached as a one-page PDF.
 
@@ -1618,12 +1619,22 @@ at the product owner's request: the team sends a test to its own inbox first, th
 clinic's address and switches it on. Off by default. A clinic owner can see the setting for their
 own clinic (`organisations: read`) and cannot change it. At most five recipients.
 
-**How it is sent:** a pg-boss job at the top of every hour sends each due clinic's report once.
-Due means switched on, with recipients, from Monday 9:00 AM clinic time, and not already sent for
-that week (the week sent is kept in the clinic's settings). A run missed while the API was down
-sends later the same week. Each send reads the figures in the clinic's scope, sends outside any
-transaction, and only then records the week and an audit row (`weekly_report.sent`, with the week
-and how many recipients, never an address). A failed send records nothing and the next hour tries
+**How it is sent:** a pg-boss job every quarter of an hour sends each due clinic's report once.
+(It was hourly until 2026-12-29. The schedule is in UTC, so in India an hourly run fell at half past
+and the report would have left at 9:30.)
+Due means switched on, with recipients, past the clinic's chosen day and time, and not already sent
+for that week (the week sent is kept in the clinic's settings). A run missed while the API was down
+sends late, until the next chosen moment.
+
+**The day and time are chosen per clinic (added 2026-12-29, at the product owner's request):** in the
+admin console, any weekday and any quarter hour, on the clinic's clock. Whatever the day, the report
+covers the last full Monday to Sunday, so it still matches the dashboard's weeks. Switching the
+report on, or changing its day or time, never sends one at once: the first is the next chosen
+moment, and the console shows when that is and which week it covers. A week already sent is not sent
+again after a change of day.
+
+Each send reads the figures in the clinic's scope, sends outside any transaction, and only then records the week and an audit row (`weekly_report.sent`, with the week
+and how many recipients, never an address). A failed send records nothing and the next run tries
 again.
 
 **The mailbox:** `REPORT_EMAIL_HOST`, `REPORT_EMAIL_PORT`, `REPORT_EMAIL_USER`,

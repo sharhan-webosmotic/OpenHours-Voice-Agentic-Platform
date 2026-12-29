@@ -266,7 +266,7 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
         await request(app)
           .put(`/api/v1/organisations/${org.organisationId}/weekly-report`)
           .set('Authorization', `Bearer ${token}`)
-          .send({ enabled: false, recipients: [] })
+          .send({ enabled: false, recipients: [], sendDay: 'MONDAY', sendTime: '09:00' })
       ).status,
   ],
   [

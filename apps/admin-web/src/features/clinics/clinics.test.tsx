@@ -1018,6 +1018,10 @@ describe('the weekly report', () => {
   const settings = {
     enabled: false,
     recipients: [] as string[],
+    sendDay: 'MONDAY',
+    sendTime: '09:00',
+    timeZone: 'Asia/Kolkata',
+    nextSend: null,
     lastSentWeek: null,
     emailConfigured: true,
   };
@@ -1035,7 +1039,7 @@ describe('the weekly report', () => {
     expect(screen.getByRole('button', { name: 'Send a test now' })).toBeDisabled();
   });
 
-  it('saves the addresses, one per line, and the switch', async () => {
+  it('saves the addresses, one per line, the switch, and the day and time', async () => {
     weeklyReport.mockResolvedValue(settings);
     saveWeeklyReport.mockResolvedValue(undefined);
     await open();
@@ -1044,15 +1048,42 @@ describe('the weekly report', () => {
       await screen.findByLabelText('Send it to'),
       'me@team.test{enter}clinic@clinic.test',
     );
-    await userEvent.click(screen.getByLabelText('Send the weekly report every Monday at 9:00 AM'));
+    await userEvent.click(screen.getByLabelText('Send the weekly report every week'));
+    await userEvent.selectOptions(screen.getByLabelText('Day'), 'Friday');
+    await userEvent.selectOptions(screen.getByLabelText('Time'), '6:15 PM');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       expect(saveWeeklyReport).toHaveBeenCalledWith(CLINIC_ID, {
         enabled: true,
         recipients: ['me@team.test', 'clinic@clinic.test'],
+        sendDay: 'FRIDAY',
+        sendTime: '18:15',
       });
     });
+    expect(await screen.findByText('Saved. The report is on.')).toBeInTheDocument();
+  });
+
+  it('says when the next report leaves, in the clinic’s time, until something is changed', async () => {
+    weeklyReport.mockResolvedValue({
+      ...settings,
+      enabled: true,
+      recipients: ['me@team.test'],
+      sendDay: 'TUESDAY',
+      sendTime: '18:15',
+      nextSend: {
+        at: '2026-12-29T12:45:00.000Z',
+        week: { firstDay: '2026-12-21', lastDay: '2026-12-27' },
+      },
+    });
+    await open();
+
+    const next =
+      'Next report: Tuesday 29 December 2026 at 6:15 PM, for the week of 21 December 2026.';
+    expect(await screen.findByText(next)).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText('Day'), 'Friday');
+    expect(screen.queryByText(next)).not.toBeInTheDocument();
   });
 
   it('refuses something that is not an email address, and saves nothing', async () => {

@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PgBoss } from 'pg-boss';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/common/passwords.js';
 import { uuidV7 } from '../src/common/uuid.js';
 import type { Mailer, OutgoingEmail } from '../src/email/mailer.js';
+import { WEEKLY_REPORT_CRON } from '../src/jobs/queue.js';
 import { sendDueReports } from '../src/modules/weekly-report/weekly-report.service.js';
 import { jsonBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
@@ -85,7 +87,7 @@ describe('the weekly report settings (D-048)', () => {
     const write = await request(app)
       .put(path())
       .set('Authorization', `Bearer ${token}`)
-      .send({ enabled: false, recipients: [] });
+      .send({ enabled: false, recipients: [], sendDay: 'MONDAY', sendTime: '09:00' });
     expect(write.status).toBe(403);
     const test = await request(app).post(`${path()}/test`).set('Authorization', `Bearer ${token}`);
     expect(test.status).toBe(403);
@@ -99,8 +101,23 @@ describe('the weekly report settings (D-048)', () => {
     expect(jsonBody(response)).toMatchObject({
       enabled: false,
       recipients: [],
+      sendDay: 'MONDAY',
+      sendTime: '09:00',
+      timeZone: 'Asia/Kolkata',
+      nextSend: null,
       lastSentWeek: null,
     });
+  }, 120_000);
+
+  it('takes only a real weekday, and a time the schedule runs at', async () => {
+    const token = await tokenFor(adminEmail);
+    for (const wrong of [{ sendDay: 'FUNDAY' }, { sendTime: '09:10' }, { sendTime: '24:00' }]) {
+      const response = await request(app)
+        .put(path())
+        .set('Authorization', `Bearer ${token}`)
+        .send({ enabled: false, recipients: [], sendDay: 'MONDAY', sendTime: '09:00', ...wrong });
+      expect(response.status).toBe(400);
+    }
   }, 120_000);
 
   it('cannot be switched on with nobody to send to', async () => {
@@ -108,7 +125,7 @@ describe('the weekly report settings (D-048)', () => {
     const response = await request(app)
       .put(path())
       .set('Authorization', `Bearer ${token}`)
-      .send({ enabled: true, recipients: [] });
+      .send({ enabled: true, recipients: [], sendDay: 'MONDAY', sendTime: '09:00' });
 
     expect(response.status).toBe(400);
   }, 120_000);
@@ -121,6 +138,8 @@ describe('the weekly report settings (D-048)', () => {
       .send({
         enabled: true,
         recipients: ['Owner@Clinic.test', 'owner@clinic.test', 'doctor@clinic.test'],
+        sendDay: 'THURSDAY',
+        sendTime: '18:15',
       });
     expect(saved.status).toBe(204);
 
@@ -128,7 +147,14 @@ describe('the weekly report settings (D-048)', () => {
     expect(jsonBody(read)).toMatchObject({
       enabled: true,
       recipients: ['owner@clinic.test', 'doctor@clinic.test'],
+      sendDay: 'THURSDAY',
+      sendTime: '18:15',
     });
+    // The next Thursday at 18:15 in Kolkata, and never sooner: switching it on sends nothing.
+    const next = jsonBody<{ nextSend: { at: string } }>(read).nextSend.at;
+    expect(new Date(next).getTime()).toBeGreaterThan(Date.now());
+    expect(new Date(next).getUTCDay()).toBe(4);
+    expect(next).toMatch(/T12:45:00\.000Z$/);
 
     const { settings, audit } = await asPlatform(ownerClient(), async (tx) => ({
       settings: (await tx.organisation.findUnique({ where: { id: clinic.organisationId } }))
@@ -139,7 +165,12 @@ describe('the weekly report settings (D-048)', () => {
       }),
     }));
     expect(settings).toMatchObject({ recordings_visible_to_staff: true });
-    expect(audit?.metadata).toEqual({ enabled: true, recipients: 2 });
+    expect(audit?.metadata).toEqual({
+      enabled: true,
+      recipients: 2,
+      sendDay: 'THURSDAY',
+      sendTime: '18:15',
+    });
   }, 120_000);
 
   it('sends a test to the saved recipients, for last week, and audits a count', async () => {
@@ -160,7 +191,25 @@ describe('the weekly report settings (D-048)', () => {
   }, 120_000);
 });
 
-describe('the Monday run', () => {
+describe('the scheduled run', () => {
+  // As a clinic is before anybody chooses a day: Monday at 9:00 AM.
+  beforeAll(async () => {
+    await asPlatform(ownerClient(), (tx) =>
+      tx.organisation.update({
+        where: { id: clinic.organisationId },
+        data: {
+          settings: {
+            weeklyReport: {
+              enabled: true,
+              recipients: ['owner@clinic.test', 'doctor@clinic.test'],
+              lastSentWeek: null,
+            },
+          },
+        },
+      }),
+    );
+  });
+
   const sent: OutgoingEmail[] = [];
   const mailer: Mailer = {
     configured: true,
@@ -250,7 +299,12 @@ describe('the Monday run', () => {
         where: { id: clinic.organisationId },
         data: {
           settings: {
-            weeklyReport: { enabled: true, recipients: ['early@clinic.test'], lastSentWeek: null },
+            weeklyReport: {
+              enabled: true,
+              recipients: ['early@clinic.test'],
+              scheduledSince: '2026-12-20T06:00:00.000Z',
+              lastSentWeek: null,
+            },
           },
         },
       }),
@@ -259,5 +313,157 @@ describe('the Monday run', () => {
     await sendDueReports(mailer, new Date('2026-12-21T03:00:00.000Z')); // 08:30 in Kolkata
 
     expect(sent.slice(before).some((email) => email.to.includes('early@clinic.test'))).toBe(false);
+  }, 120_000);
+});
+
+/**
+ * Whole weeks, at the times the scheduler itself says it fires. The run times come from pg-boss,
+ * so a schedule that misses 9:00 AM in the clinic's zone fails here.
+ */
+describe('the schedule, over whole weeks', () => {
+  const RECIPIENT = 'schedule@clinic.test';
+  /** Every run pg-boss makes in a period. Listing them opens no connection. */
+  const runsBetween = (from: string, to: string): readonly Date[] => {
+    const scheduler = new PgBoss({ connectionString: 'postgresql://unused:unused@127.0.0.1:1/x' });
+    const end = new Date(to);
+    const runs: Date[] = [];
+    let after = new Date(new Date(from).getTime() - 1);
+    for (;;) {
+      const [next] = scheduler.previewSchedule(WEEKLY_REPORT_CRON, { from: after, count: 1 });
+      if (next === undefined || next >= end) {
+        return runs;
+      }
+      runs.push(next);
+      after = next;
+    }
+  };
+
+  const setClinic = async (
+    enabled: boolean,
+    timezone = 'Asia/Kolkata',
+    schedule: Readonly<Record<string, string>> = {},
+  ): Promise<void> => {
+    await asPlatform(ownerClient(), (tx) =>
+      tx.organisation.update({
+        where: { id: clinic.organisationId },
+        data: {
+          timezone,
+          settings: {
+            weeklyReport: {
+              enabled,
+              recipients: [RECIPIENT],
+              // Switched on the Sunday before the first Monday these runs cover.
+              scheduledSince: '2026-12-20T06:00:00.000Z',
+              lastSentWeek: null,
+              ...schedule,
+            },
+          },
+        },
+      }),
+    );
+  };
+
+  /** Runs the job at each time and returns when our clinic's email left, and which week it was. */
+  const sentDuring = async (
+    runs: readonly Date[],
+    isDown: (at: Date) => boolean = () => false,
+  ): Promise<readonly string[]> => {
+    const out: string[] = [];
+    for (const at of runs) {
+      await sendDueReports(
+        {
+          configured: true,
+          send: (email) => {
+            if (isDown(at)) {
+              return Promise.reject(new Error('mailbox unavailable'));
+            }
+            if (email.to.includes(RECIPIENT)) {
+              out.push(`${at.toISOString()} ${String(email.attachments?.[0]?.filename)}`);
+            }
+            return Promise.resolve();
+          },
+        },
+        at,
+      );
+    }
+    return out;
+  };
+
+  it('sends at exactly 9:00 AM on each Monday in India, and at no other time', async () => {
+    await setClinic(true);
+
+    // Sunday night to Monday noon in Kolkata, some of Wednesday, then the next Monday morning.
+    const sent = await sentDuring([
+      ...runsBetween('2026-12-20T18:30:00Z', '2026-12-21T06:30:00Z'),
+      ...runsBetween('2026-12-23T03:00:00Z', '2026-12-23T04:30:00Z'),
+      ...runsBetween('2026-12-28T01:30:00Z', '2026-12-28T05:30:00Z'),
+    ]);
+
+    expect(sent).toEqual([
+      '2026-12-21T03:30:00.000Z weekly-report-2026-12-14.pdf',
+      '2026-12-28T03:30:00.000Z weekly-report-2026-12-21.pdf',
+    ]);
+  }, 180_000);
+
+  it('sends at 9:00 AM where the offset is three quarters of an hour', async () => {
+    await setClinic(true, 'Asia/Kathmandu');
+
+    const sent = await sentDuring(runsBetween('2026-12-21T00:00:00Z', '2026-12-21T06:00:00Z'));
+
+    expect(sent).toEqual(['2026-12-21T03:15:00.000Z weekly-report-2026-12-14.pdf']);
+  }, 120_000);
+
+  it('sends on the day and at the time chosen for the clinic, for the last full week', async () => {
+    await setClinic(true, 'Asia/Kolkata', { sendDay: 'FRIDAY', sendTime: '18:15' });
+
+    // Around Monday 9:00, which is no longer the time, then Friday evening in Kolkata.
+    const sent = await sentDuring([
+      ...runsBetween('2026-12-21T03:00:00Z', '2026-12-21T04:15:00Z'),
+      ...runsBetween('2026-12-25T12:00:00Z', '2026-12-25T14:00:00Z'),
+    ]);
+
+    expect(sent).toEqual(['2026-12-25T12:45:00.000Z weekly-report-2026-12-14.pdf']);
+  }, 120_000);
+
+  it('does not send at once when a day already past is chosen', async () => {
+    await setClinic(true, 'Asia/Kolkata', {
+      sendDay: 'FRIDAY',
+      sendTime: '18:15',
+      scheduledSince: '2026-12-22T06:00:00.000Z',
+    });
+
+    const sent = await sentDuring([
+      ...runsBetween('2026-12-22T06:15:00Z', '2026-12-22T07:15:00Z'),
+      ...runsBetween('2026-12-25T12:30:00Z', '2026-12-25T13:15:00Z'),
+    ]);
+
+    expect(sent).toEqual(['2026-12-25T12:45:00.000Z weekly-report-2026-12-14.pdf']);
+  }, 120_000);
+
+  it('tries again after a failed send, and then sends once', async () => {
+    await setClinic(true);
+
+    const sent = await sentDuring(
+      runsBetween('2026-12-21T03:00:00Z', '2026-12-21T06:00:00Z'),
+      (at) => at < new Date('2026-12-21T04:00:00Z'),
+    );
+
+    expect(sent).toEqual(['2026-12-21T04:00:00.000Z weekly-report-2026-12-14.pdf']);
+  }, 120_000);
+
+  it('sends late, once, when the API was down all Monday', async () => {
+    await setClinic(true);
+
+    const sent = await sentDuring(runsBetween('2026-12-22T05:00:00Z', '2026-12-22T08:00:00Z'));
+
+    expect(sent).toEqual(['2026-12-22T05:00:00.000Z weekly-report-2026-12-14.pdf']);
+  }, 120_000);
+
+  it('sends nothing while switched off', async () => {
+    await setClinic(false);
+
+    const sent = await sentDuring(runsBetween('2026-12-21T03:00:00Z', '2026-12-21T05:00:00Z'));
+
+    expect(sent).toEqual([]);
   }, 120_000);
 });

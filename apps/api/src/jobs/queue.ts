@@ -37,9 +37,19 @@ export const VOICE_QUEUES = {
 } as const;
 
 export const REPORT_QUEUES = {
-  /** Hourly: send each clinic's weekly report once it is due (D-048). */
+  /** Every quarter of an hour: send each clinic's weekly report once it is due (D-048). */
   weeklyReport: 'reports.weekly.send-due',
 } as const;
+
+/**
+ * When the weekly report run fires, in UTC as pg-boss reads it.
+ *
+ * EVERY QUARTER, NOT EVERY HOUR: the platform team chooses the time to a quarter hour, and a
+ * clinic's 9:00 AM is on the UTC hour only where the offset is a whole number of hours. India is
+ * five and a half ahead, so an hourly run fired at half past and a 9:00 report left at 9:30.
+ * Every zone's offset is a multiple of fifteen minutes.
+ */
+export const WEEKLY_REPORT_CRON = '*/15 * * * *';
 
 /** Every queue this process runs, created before any is scheduled or worked. */
 const ALL_QUEUES = [...Object.values(VOICE_QUEUES), ...Object.values(REPORT_QUEUES)];

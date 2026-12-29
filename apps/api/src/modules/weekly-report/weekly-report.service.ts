@@ -1,4 +1,4 @@
-import { addDays, clinicDayOf, weekdayOf, zonedParts } from '@clinicai/shared';
+import { addDays } from '@clinicai/shared';
 import { NotFoundError, ServiceUnavailableError, ValidationError } from '../../common/errors.js';
 import { logger } from '../../common/logger.js';
 import { requirePermission, type Principal } from '../../common/permissions.js';
@@ -21,23 +21,22 @@ import {
 } from './weekly-report.figures.js';
 import { renderReportPdf } from './weekly-report.pdf.js';
 import * as repository from './weekly-report.repository.js';
+import { dueWeek, nextSend, type NextSend } from './weekly-report.schedule.js';
 import type { WeeklyReportSettingsInput } from './weekly-report.schemas.js';
 
 /**
- * The weekly report (D-048): last Monday to Sunday, emailed every Monday from 9:00 AM clinic
- * time to the people the platform team set, with a test the team can send to themselves first.
+ * The weekly report (D-048): last Monday to Sunday, emailed every week on the day and at the
+ * clinic time the platform team chose, to the people it set, with a test the team can send to
+ * themselves first.
  *
  * THREE STEPS, NEVER ONE TRANSACTION: the figures are read in the clinic's scope, the email is
  * sent outside any transaction (apps/api/CLAUDE.md: no external call inside one), and the send is
- * recorded after. A send that fails records nothing, so the next hourly run tries again.
+ * recorded after. A send that fails records nothing, so the next run tries again.
  *
  * PLATFORM ONLY: the setting is `organisations` (platform roles), so a clinic cannot change who
  * receives it, as the team asked (2026-12-24). The audit rows name the week and how many people
  * it went to, never an address.
  */
-
-/** The hour, clinic time, from which Monday's report goes out. */
-const SEND_FROM_MINUTE = 9 * 60;
 
 const facts = async (
   db: TenantDb,
@@ -114,7 +113,9 @@ const reachable = async (
   return clinic;
 };
 
-export type WeeklyReportSettingsView = repository.WeeklyReportSettings & {
+export type WeeklyReportSettingsView = Omit<repository.WeeklyReportSettings, 'scheduledSince'> & {
+  readonly timeZone: string;
+  readonly nextSend: NextSend | null;
   readonly emailConfigured: boolean;
 };
 
@@ -122,6 +123,7 @@ export const getSettings = async (
   principal: Principal,
   organisationId: string,
   mailer: Mailer,
+  now: Date = new Date(),
 ): Promise<WeeklyReportSettingsView> => {
   requirePermission('organisations', 'read', principal);
   const clinic = await withClinicScope(
@@ -130,30 +132,50 @@ export const getSettings = async (
     'weekly_report.settings.read',
     (db) => reachable(db, organisationId),
   );
-  return { ...clinic.settings, emailConfigured: mailer.configured };
+  const { scheduledSince: _internal, ...settings } = clinic.settings;
+  return {
+    ...settings,
+    timeZone: clinic.timeZone,
+    nextSend: nextSend(clinic.settings, now, clinic.timeZone),
+    emailConfigured: mailer.configured,
+  };
 };
 
 export const updateSettings = async (
   principal: Principal,
   organisationId: string,
   input: WeeklyReportSettingsInput,
+  now: Date = new Date(),
 ): Promise<void> => {
   requirePermission('organisations', 'write', principal);
   await withClinicScope(principal, organisationId, 'weekly_report.settings.updated', async (db) => {
     const clinic = await reachable(db, organisationId);
     // Unique, in the order given: the same inbox twice would get the email twice.
     const recipients = [...new Set(input.recipients.map((address) => address.toLowerCase()))];
+    const before = clinic.settings;
+    // Switched on, or moved: the first report is the next chosen moment, never one already past.
+    const rescheduled =
+      input.enabled &&
+      (!before.enabled || before.sendDay !== input.sendDay || before.sendTime !== input.sendTime);
     await repository.saveSettings(db, organisationId, {
       enabled: input.enabled,
       recipients,
-      lastSentWeek: clinic.settings.lastSentWeek,
+      sendDay: input.sendDay,
+      sendTime: input.sendTime,
+      scheduledSince: rescheduled ? now.toISOString() : before.scheduledSince,
+      lastSentWeek: before.lastSentWeek,
     });
     await record(db, {
       organisationId,
       action: 'weekly_report.settings.updated',
       entityType: 'organisation',
       entityId: organisationId,
-      metadata: { enabled: input.enabled, recipients: recipients.length },
+      metadata: {
+        enabled: input.enabled,
+        recipients: recipients.length,
+        sendDay: input.sendDay,
+        sendTime: input.sendTime,
+      },
     });
   });
 };
@@ -218,27 +240,9 @@ export const sendTest = async (
   };
 };
 
-/** Whether a clinic's report for last week is due now: from Monday 9:00 AM, until sent. */
-export const isDue = (
-  settings: repository.WeeklyReportSettings,
-  now: Date,
-  timeZone: string,
-): boolean => {
-  if (!settings.enabled || settings.recipients.length === 0) {
-    return false;
-  }
-  const week = lastFullWeek(now, timeZone);
-  if (settings.lastSentWeek === week.firstDay) {
-    return false;
-  }
-  const today = clinicDayOf(now, timeZone);
-  // On Monday, not before 9:00 AM. Later in the week it is late, and still worth sending.
-  return weekdayOf(today) !== 'MONDAY' || zonedParts(now, timeZone).minuteOfDay >= SEND_FROM_MINUTE;
-};
-
 /**
- * The scheduled run, hourly. Sends each due clinic's report once, and records the week so the
- * next hours skip it. One clinic failing does not stop the others.
+ * The scheduled run, every quarter of an hour. Sends each due clinic's report once, and records the
+ * week so the next runs skip it. One clinic failing does not stop the others.
  */
 export const sendDueReports = async (
   mailer: Mailer,
@@ -257,10 +261,10 @@ export const sendDueReports = async (
     try {
       const due = await withTenant({ organisationId }, async (db) => {
         const clinic = await reachable(db, organisationId);
-        if (!isDue(clinic.settings, now, clinic.timeZone)) {
+        const week = dueWeek(clinic.settings, now, clinic.timeZone);
+        if (week === undefined) {
           return undefined;
         }
-        const week = lastFullWeek(now, clinic.timeZone);
         return {
           report: await buildReport(db, organisationId, clinic, week),
           recipients: clinic.settings.recipients,
@@ -293,7 +297,7 @@ export const sendDueReports = async (
       sent += 1;
     } catch (error) {
       failed += 1;
-      logger.error({ err: error, organisationId }, 'weekly report not sent; the next hour retries');
+      logger.error({ err: error, organisationId }, 'weekly report not sent; the next run retries');
     }
   }
   return { sent, failed };

@@ -3,7 +3,7 @@ import type { WeeklyReportSettingsView } from '@clinicai/api-client';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
-import { TextAreaField } from '../../../components/ui/Input';
+import { SelectField, TextAreaField } from '../../../components/ui/Input';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import {
   toProblemDetails,
@@ -11,10 +11,11 @@ import {
   useSendWeeklyReportTestMutation,
   useWeeklyReportQuery,
 } from '../useClinics';
+import { DAY_OPTIONS, TIME_OPTIONS, dayOf, nextSendText, weekdayFrom } from './weeklyReportTimes';
 
 /**
- * The clinic's weekly report (D-048): every Monday at 9:00 AM clinic time, last Monday to
- * Sunday's AI calls, bookings and billing, emailed to the people set here.
+ * The clinic's weekly report (D-048): last Monday to Sunday's AI calls, bookings and billing,
+ * emailed every week to the people set here, on the day and at the clinic time chosen here.
  *
  * THE PLATFORM TEAM SETS IT, not the clinic (2026-12-24): the team sends a test to itself, checks
  * it, and only then puts in the clinic's address and switches it on. It is off until then.
@@ -30,29 +31,31 @@ const addressesIn = (text: string): readonly string[] =>
     .map((entry) => entry.trim())
     .filter((entry) => entry !== '');
 
-const weekOf = (monday: string): string =>
-  new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(`${monday}T00:00:00.000Z`));
-
 const Form = ({
   organisationId,
   settings,
+  notice,
+  setNotice,
 }: {
   readonly organisationId: string;
   readonly settings: WeeklyReportSettingsView;
+  /** Held above the form, which starts again after a save and would lose it. */
+  readonly notice: string | undefined;
+  readonly setNotice: (notice: string | undefined) => void;
 }) => {
   const [enabled, setEnabled] = useState(settings.enabled);
   const [recipients, setRecipients] = useState(settings.recipients.join('\n'));
+  const [sendDay, setSendDay] = useState(settings.sendDay);
+  const [sendTime, setSendTime] = useState(settings.sendTime);
   const [problem, setProblem] = useState<string>();
-  const [notice, setNotice] = useState<string>();
   const [save, saving] = useSaveWeeklyReportMutation();
   const [sendTest, sending] = useSendWeeklyReportTestMutation();
 
-  const saved = settings.recipients.join('\n') === recipients && settings.enabled === enabled;
+  const saved =
+    settings.recipients.join('\n') === recipients &&
+    settings.enabled === enabled &&
+    settings.sendDay === sendDay &&
+    settings.sendTime === sendTime;
 
   const onSave = async (): Promise<void> => {
     setNotice(undefined);
@@ -72,12 +75,11 @@ const Form = ({
     }
     setProblem(undefined);
     try {
-      await save({ organisationId, input: { enabled, recipients: addresses } }).unwrap();
-      setNotice(
-        enabled
-          ? 'Saved. The report goes out every Monday at 9:00 AM.'
-          : 'Saved. The report is off.',
-      );
+      await save({
+        organisationId,
+        input: { enabled, recipients: addresses, sendDay, sendTime },
+      }).unwrap();
+      setNotice(enabled ? 'Saved. The report is on.' : 'Saved. The report is off.');
     } catch (caught) {
       setProblem(toProblemDetails(caught)?.detail ?? 'The weekly report could not be saved.');
     }
@@ -89,7 +91,7 @@ const Form = ({
     try {
       const result = await sendTest(organisationId).unwrap();
       setNotice(
-        `Test sent to ${String(result.sentTo)} ${result.sentTo === 1 ? 'address' : 'addresses'}, for the week of ${weekOf(result.week.firstDay)}. Check the inbox, and the spam folder the first time.`,
+        `Test sent to ${String(result.sentTo)} ${result.sentTo === 1 ? 'address' : 'addresses'}, for the week of ${dayOf(result.week.firstDay)}. Check the inbox, and the spam folder the first time.`,
       );
     } catch (caught) {
       setProblem(toProblemDetails(caught)?.detail ?? 'The test could not be sent.');
@@ -113,8 +115,28 @@ const Form = ({
             setEnabled(event.target.checked);
           }}
         />
-        Send the weekly report every Monday at 9:00 AM
+        Send the weekly report every week
       </label>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <SelectField
+          label="Day"
+          options={DAY_OPTIONS}
+          value={sendDay}
+          onChange={(event) => {
+            setSendDay(weekdayFrom(event.target.value));
+          }}
+        />
+        <SelectField
+          label="Time"
+          hint={`Clinic time (${settings.timeZone}).`}
+          options={TIME_OPTIONS}
+          value={sendTime}
+          onChange={(event) => {
+            setSendTime(event.target.value);
+          }}
+        />
+      </div>
 
       <TextAreaField
         label="Send it to"
@@ -148,10 +170,16 @@ const Form = ({
         )}
       </div>
 
+      {saved && settings.nextSend !== null && (
+        <p className="m-0 text-sm text-default">
+          Next report: {nextSendText(settings.nextSend, settings.timeZone)}.
+        </p>
+      )}
+
       <p className="m-0 text-xs text-muted">
         {settings.lastSentWeek === null
           ? 'No weekly report has been sent to the clinic yet.'
-          : `Last sent for the week of ${weekOf(settings.lastSentWeek)}.`}
+          : `Last sent for the week of ${dayOf(settings.lastSentWeek)}.`}
       </p>
     </div>
   );
@@ -159,15 +187,15 @@ const Form = ({
 
 export const WeeklyReportSection = ({ organisationId }: { readonly organisationId: string }) => {
   const report = useWeeklyReportQuery(organisationId);
+  const [notice, setNotice] = useState<string>();
 
   return (
     <Card className="scroll-mt-6">
       <div id="weeklyReport" className="mb-4 flex flex-col gap-1">
         <h2 className="m-0 text-md font-semibold text-default">Weekly report</h2>
         <p className="m-0 max-w-prose text-xs text-muted">
-          Every Monday at 9:00 AM: last week&rsquo;s calls answered by the AI, appointments it
-          booked, and what those visits were billed, as an email with a PDF. Totals only, no patient
-          names.
+          The last full Monday to Sunday: calls answered by the AI, appointments it booked, and what
+          those visits were billed, as an email with a PDF. Totals only, no patient names.
         </p>
       </div>
 
@@ -183,9 +211,16 @@ export const WeeklyReportSection = ({ organisationId }: { readonly organisationI
       {report.data !== undefined && (
         // Keyed by what was saved, so the form starts again from it after a save.
         <Form
-          key={`${String(report.data.enabled)}:${report.data.recipients.join(',')}`}
+          key={[
+            String(report.data.enabled),
+            report.data.sendDay,
+            report.data.sendTime,
+            ...report.data.recipients,
+          ].join(',')}
           organisationId={organisationId}
           settings={report.data}
+          notice={notice}
+          setNotice={setNotice}
         />
       )}
     </Card>

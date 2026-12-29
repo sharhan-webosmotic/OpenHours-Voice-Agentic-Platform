@@ -15,6 +15,7 @@ import {
   enqueue,
   REPORT_QUEUES,
   VOICE_QUEUES,
+  WEEKLY_REPORT_CRON,
   type CatchUpJob,
   type DownloadRecordingJob,
   type ProcessWebhookEventJob,
@@ -145,10 +146,10 @@ export const registerVoiceHandlers = async (boss: PgBoss): Promise<void> => {
   } satisfies CatchUpJob);
 
   /**
-   * THE WEEKLY REPORT (D-048), checked at the top of every hour rather than once on Monday at
-   * 9:00: a clinic's 9:00 is its own time zone's, and a run missed while the API restarted is
-   * caught by the next hour instead of waiting a week. Each clinic's week is sent once, and the
-   * week sent is recorded, so the other hours of the week skip it.
+   * THE WEEKLY REPORT (D-048), checked every quarter of an hour rather than at one time:
+   * each clinic has its own day, time and time zone, and a run missed while the API restarted is
+   * caught by the next one instead of waiting a week. Each clinic's week is sent once, and the
+   * week sent is recorded, so the other runs of the week skip it.
    */
   const mailer = createMailer();
   await boss.work(REPORT_QUEUES.weeklyReport, { batchSize: 1 }, async (jobs) => {
@@ -162,7 +163,7 @@ export const registerVoiceHandlers = async (boss: PgBoss): Promise<void> => {
       });
     }
   });
-  await boss.schedule(REPORT_QUEUES.weeklyReport, '0 * * * *');
+  await boss.schedule(REPORT_QUEUES.weeklyReport, WEEKLY_REPORT_CRON);
 
   logger.info('voice job handlers registered');
 };

@@ -28,7 +28,7 @@ const BASE = '/api/v1/organisations/:organisationId/weekly-report';
 registerRoute({
   method: 'get',
   path: BASE,
-  summary: "A clinic's weekly report switch and recipients",
+  summary: "A clinic's weekly report switch, recipients and schedule",
   params: schemas.organisationParamsSchema,
   response: schemas.weeklyReportSettingsResponseSchema,
   permission: 'organisations:read',
@@ -38,7 +38,7 @@ registerRoute({
 registerRoute({
   method: 'put',
   path: BASE,
-  summary: "Switch a clinic's weekly report on or off and set who receives it",
+  summary: "Switch a clinic's weekly report on or off, and set who receives it and when",
   params: schemas.organisationParamsSchema,
   body: schemas.weeklyReportSettingsSchema,
   permission: 'organisations:write',

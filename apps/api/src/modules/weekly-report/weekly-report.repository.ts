@@ -1,5 +1,7 @@
+import { WEEKDAYS, type Weekday } from '@clinicai/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { TenantDb } from '../../db/tenant-client.js';
+import type { ReportSchedule } from './weekly-report.schedule.js';
 
 /**
  * The weekly report's reads and its one write (D-048). The only Prisma in the module.
@@ -9,14 +11,20 @@ import type { TenantDb } from '../../db/tenant-client.js';
  * is the setting kept in the clinic's settings document.
  */
 
-export type WeeklyReportSettings = {
-  readonly enabled: boolean;
-  readonly recipients: readonly string[];
-  /** The first day (a Monday) of the last week sent, so a week is never sent twice. */
-  readonly lastSentWeek: string | null;
+export type WeeklyReportSettings = ReportSchedule;
+
+/** Monday at 9:00 AM until the platform team chooses otherwise. */
+const DEFAULTS: WeeklyReportSettings = {
+  enabled: false,
+  recipients: [],
+  sendDay: 'MONDAY',
+  sendTime: '09:00',
+  scheduledSince: null,
+  lastSentWeek: null,
 };
 
-const DEFAULTS: WeeklyReportSettings = { enabled: false, recipients: [], lastSentWeek: null };
+const weekdayFrom = (value: unknown): Weekday =>
+  WEEKDAYS.find((day) => day === value) ?? DEFAULTS.sendDay;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -32,6 +40,9 @@ const settingsFrom = (settings: Prisma.JsonValue): WeeklyReportSettings => {
     recipients: Array.isArray(stored.recipients)
       ? stored.recipients.filter((entry): entry is string => typeof entry === 'string')
       : [],
+    sendDay: weekdayFrom(stored.sendDay),
+    sendTime: typeof stored.sendTime === 'string' ? stored.sendTime : DEFAULTS.sendTime,
+    scheduledSince: typeof stored.scheduledSince === 'string' ? stored.scheduledSince : null,
     lastSentWeek: typeof stored.lastSentWeek === 'string' ? stored.lastSentWeek : null,
   };
 };
@@ -77,6 +88,9 @@ export const saveSettings = async (
         weeklyReport: {
           enabled: next.enabled,
           recipients: [...next.recipients],
+          sendDay: next.sendDay,
+          sendTime: next.sendTime,
+          scheduledSince: next.scheduledSince,
           lastSentWeek: next.lastSentWeek,
         },
       },

@@ -35,6 +35,7 @@ export type {
   OrganisationSummary,
   ReadinessRequirementView,
   PromptPreviewView,
+  WeeklyReportSettingsInput,
   WeeklyReportSettingsView,
   WeeklyReportTestResult,
   ReadinessView,

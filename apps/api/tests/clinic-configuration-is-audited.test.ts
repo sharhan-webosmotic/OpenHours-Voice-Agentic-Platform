@@ -186,17 +186,23 @@ const RECIPES = new Map<string, () => Promise<number>>([
     `PUT ${base}/:organisationId/weekly-report`,
     async () =>
       (
-        await authed
-          .put(`${base}/${organisationId}/weekly-report`)
-          .send({ enabled: false, recipients: ['team@clinic.test'] })
+        await authed.put(`${base}/${organisationId}/weekly-report`).send({
+          enabled: false,
+          recipients: ['team@clinic.test'],
+          sendDay: 'MONDAY',
+          sendTime: '09:00',
+        })
       ).status,
   ],
   [
     `POST ${base}/:organisationId/weekly-report/test`,
     async () => {
-      await authed
-        .put(`${base}/${organisationId}/weekly-report`)
-        .send({ enabled: false, recipients: ['team@clinic.test'] });
+      await authed.put(`${base}/${organisationId}/weekly-report`).send({
+        enabled: false,
+        recipients: ['team@clinic.test'],
+        sendDay: 'MONDAY',
+        sendTime: '09:00',
+      });
       return (await authed.post(`${base}/${organisationId}/weekly-report/test`)).status;
     },
   ],
