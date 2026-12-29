@@ -1646,7 +1646,9 @@ What the calls were about is left out: nothing writes `calls.outcome` for a real
 appointments by the day they were booked, while the billed amount was by the day of the visit. An
 owner comparing the email with the Reports page for the same dates found 23 in one and 19 in the
 other. Both are now by visit date, whatever the appointment's status, which is what the Reports page
-counts, and a test compares the two. The Overview's "AI Bookings" card still counts bookings by the
+counts. The Reports page is the reference for every figure the two share (appointments, the AI
+receptionist's part of them, the amount billed and the calls answered), and a test compares them.
+The Overview's "AI Bookings" card still counts bookings by the
 day they were made, so it can differ from this email.
 
 **It reports and never sells (amended 2026-12-28, at the product owner's request):** the first

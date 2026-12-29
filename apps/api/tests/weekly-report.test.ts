@@ -292,7 +292,7 @@ describe('the scheduled run', () => {
     expect(record?.metadata).toEqual({ week: '2026-12-14', recipients: 2, test: false });
   }, 120_000);
 
-  it('counts the same appointments and money as the Reports page for the same dates', async () => {
+  it('shows the same appointments, money and calls as the Reports page for the same dates', async () => {
     // Booked in the reported week for a visit after it: in neither. The first version counted it.
     const later = uuidV7();
     await asPlatform(ownerClient(), (tx) =>
@@ -338,12 +338,38 @@ describe('the scheduled run', () => {
       }),
     );
 
+    const calls = [
+      { status: 'COMPLETED', direction: 'INBOUND' },
+      { status: 'COMPLETED', direction: 'OUTBOUND' },
+      { status: 'MISSED', direction: 'INBOUND' },
+    ] as const;
+    await asPlatform(ownerClient(), async (tx) => {
+      for (const call of calls) {
+        const startedAt = new Date('2026-12-18T14:00:00.000Z');
+        await tx.call.create({
+          data: {
+            id: uuidV7(),
+            organisationId: clinic.organisationId,
+            externalCallId: `weekly-${uuidV7()}`,
+            fromE164: '+919900000001',
+            toE164: '+919900000002',
+            startedAt,
+            ...call,
+          },
+        });
+      }
+    });
+
     await sendDueReports(mailer, monday);
     const text = sent.find((email) => email.to.includes('same@clinic.test'))?.text ?? '';
-    const page = await request(app)
-      .get('/api/v1/reports/appointments?from=2026-12-14&to=2026-12-20')
-      .set('Authorization', `Bearer ${await tokenFor(ownerEmail)}`);
-    const { summary } = jsonBody<{ summary: readonly { label: string; value: string }[] }>(page);
+    const token = await tokenFor(ownerEmail);
+    const summary: { label: string; value: string }[] = [];
+    for (const type of ['appointments', 'calls']) {
+      const page = await request(app)
+        .get(`/api/v1/reports/${type}?from=2026-12-14&to=2026-12-20`)
+        .set('Authorization', `Bearer ${token}`);
+      summary.push(...jsonBody<{ summary: typeof summary }>(page).summary);
+    }
     const onPage = (label: string): string =>
       summary.find((item) => item.label === label)?.value ?? 'missing';
 
@@ -354,6 +380,8 @@ describe('the scheduled run', () => {
     );
     expect(onPage('Amount charged').replace('Rs ', '₹')).toBe('₹1,000');
     expect(text).toContain('₹300 of ₹1,000.');
+    expect(onPage('Answered')).toBe('2');
+    expect(text).toContain(`Calls answered by AI: ${onPage('Answered')} calls`);
   }, 120_000);
 
   it('sends nothing before 9:00 AM on Monday', async () => {

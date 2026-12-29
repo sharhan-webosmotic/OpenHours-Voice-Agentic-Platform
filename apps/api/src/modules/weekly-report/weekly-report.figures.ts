@@ -15,7 +15,7 @@ import type { CallFact } from '../analytics/analytics.repository.js';
  *
  * THE SAME COUNTING AS THE REPORTS PAGE: an appointment belongs to the week its VISIT is in, never
  * the week it was booked, so an owner who opens Reports for the same dates finds the same numbers.
- * A call answered is an incoming call that completed. Money from AI bookings is D-023's (bills of
+ * A call answered is a call that completed, as that page counts it. Money from AI bookings is D-023's (bills of
  * completed visits the agent booked), by visit date too.
  */
 
@@ -52,7 +52,7 @@ export type WeekFacts = {
 };
 
 export type WeekFigures = {
-  /** Calls the agent answered: it answers only while the clinic is closed (D-042). */
+  /** Calls answered, as the Reports page counts them. */
   readonly callsAnswered: number;
   /** How long those calls ran, together. */
   readonly callSeconds: number;
@@ -66,8 +66,7 @@ export type WeekFigures = {
   readonly totalBilledMinor: number;
 };
 
-const answered = (call: CallFact): boolean =>
-  call.direction === 'INBOUND' && call.status === 'COMPLETED';
+const answered = (call: CallFact): boolean => call.status === 'COMPLETED';
 
 export const figuresOf = (facts: WeekFacts): WeekFigures => {
   const calls = facts.calls.filter(answered);
