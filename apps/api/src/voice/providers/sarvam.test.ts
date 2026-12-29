@@ -393,6 +393,43 @@ describe('the interactions list', () => {
   });
 });
 
+describe('who ended the call', () => {
+  const enderFrom = async (overrides: Record<string, unknown>) => {
+    answering(envelope([row(overrides)]));
+    const [interaction] = await sarvamProvider.listInteractions(agent, {
+      from: new Date('2026-11-24T00:00:00Z'),
+      to: new Date('2026-11-26T00:00:00Z'),
+    });
+    return interaction?.endedBy;
+  };
+
+  it.each([
+    [{ ended_by: 'user' }, 'CALLER'],
+    [{ ended_by: 'USER_ENDS' }, 'CALLER'],
+    [{ ended_by: 'AGENT_ENDS' }, 'AGENT'],
+    [{ ended_by: 'agent' }, 'AGENT'],
+    [{ ended_by: 'bot', failure_reason: null }, 'AGENT'],
+  ])('reads %o as %s', async (overrides, expected) => {
+    expect(await enderFrom(overrides)).toBe(expected);
+  });
+
+  it('falls back to the failure reason when `ended_by` is missing', async () => {
+    expect(await enderFrom({ ended_by: null, failure_reason: 'call_ended_by_user' })).toBe(
+      'CALLER',
+    );
+  });
+
+  it('calls a value that names neither side OTHER, never a guess', async () => {
+    expect(await enderFrom({ ended_by: 'NETWORK_DROP', failure_reason: null })).toBe('OTHER');
+    expect(await enderFrom({ ended_by: 'user_or_agent', failure_reason: null })).toBe('OTHER');
+  });
+
+  it('is null when Sarvam says nothing', async () => {
+    expect(await enderFrom({ ended_by: null, failure_reason: null })).toBeNull();
+    expect(await enderFrom({ ended_by: '  ', failure_reason: undefined })).toBeNull();
+  });
+});
+
 describe('looking up one call', () => {
   it('searches around the time it is given, not around now', async () => {
     const fetchMock = answering(envelope([row()]));

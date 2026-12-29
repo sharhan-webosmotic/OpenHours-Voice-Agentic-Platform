@@ -64,6 +64,9 @@ export type CallTranscriptTurn = {
   readonly text: string;
 };
 
+/** Who ended a call. `OTHER` is neither party: the line dropped, a limit, or a value unknown. */
+export type CallEnder = 'CALLER' | 'AGENT' | 'OTHER';
+
 /** One interaction as the provider's own records have it, for the re-read and the catch-up. */
 export type ProviderInteraction = {
   readonly externalCallId: string;
@@ -73,7 +76,8 @@ export type ProviderInteraction = {
   readonly direction: 'INBOUND' | 'OUTBOUND';
   readonly fromE164: string | null;
   readonly toE164: string | null;
-  readonly endedBy: string | null;
+  /** Who hung up, in our words. Null when the provider did not say. */
+  readonly endedBy: CallEnder | null;
   readonly failureReason: string | null;
 };
 

@@ -21,6 +21,7 @@ import {
   saidOnTheCall,
   directionLabel,
   durationLabel,
+  endedByLabel,
   statusBadge,
   statusLabel,
 } from './status';
@@ -321,12 +322,13 @@ export const CallDetail = ({
             </p>
           )}
 
-          <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2.5 border-accent/15 border-t pt-3 sm:grid-cols-4">
+          <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2.5 border-accent/15 border-t pt-3 sm:grid-cols-3">
             <Fact label="When">
               {formatDate(started, timeZone)}, {formatTime(started, timeZone)}
             </Fact>
             <Fact label="Duration">{durationLabel(call.durationSeconds)}</Fact>
             <Fact label="Direction">{directionLabel(call.direction)}</Fact>
+            <Fact label="Ended by">{endedByLabel(call.endedBy)}</Fact>
             <Fact label="Number">
               {call.fromE164 === null ? 'Hidden' : formatPhone(call.fromE164)}
             </Fact>

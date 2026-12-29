@@ -85,6 +85,23 @@ export const outcomeLabel = (outcome: string): string => {
 export const directionLabel = (direction: CallView['direction']): string =>
   direction === 'INBOUND' ? 'Incoming' : 'Outgoing';
 
+/**
+ * Who hung up. A dash for a call Sarvam has not been asked about yet, and for calls from before
+ * this was stored. `OTHER` is neither party: the line dropped, or a reason we do not know yet.
+ */
+export const endedByLabel = (endedBy: CallView['endedBy']): string => {
+  switch (endedBy) {
+    case 'CALLER':
+      return 'Caller';
+    case 'AGENT':
+      return 'AI receptionist';
+    case 'OTHER':
+      return 'Other';
+    default:
+      return '—';
+  }
+};
+
 /** `4m 18s`, as the prototype's duration column reads. */
 export const durationLabel = (seconds: number | null): string => {
   if (seconds === null) {

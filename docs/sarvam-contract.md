@@ -122,7 +122,8 @@ Workable mitigations until Sarvam answers (use all):
 | webhook metadata                                         | clinic id / outbound_call id (cross-check only)      |
 | transcript                                               | `call_transcripts` (PHI, tenant-scoped, not logged)  |
 | recording wav                                            | S3 object, `calls.recording_key`                     |
-| `ended_by`, `failure_reason`, `status`                   | `calls.outcome`, `outbound_calls.status`             |
+| `ended_by` (else `failure_reason`), from the list        | `calls.ended_by` (CALLER, AGENT or OTHER)            |
+| `failure_reason`, `status`                               | `calls.outcome`, `outbound_calls.status`             |
 
 ## 9. Questions to send Sarvam (blockers marked *)
 

@@ -578,6 +578,11 @@ export type CallView = {
    */
   readonly verification: 'UNCHECKED' | 'VERIFIED' | 'NOT_FOUND';
   /**
+   * Who hung up: the caller, the AI receptionist, or neither (the line dropped). Null until
+   * the call is checked against Sarvam's records, and on calls from before this was stored.
+   */
+  readonly endedBy: 'CALLER' | 'AGENT' | 'OTHER' | null;
+  /**
    * Sarvam's summary of the call and the name the caller gave, from the agent's output
    * variables (2026-11-30). Model-written and unverified; null for a platform role.
    */

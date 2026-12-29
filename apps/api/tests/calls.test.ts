@@ -96,6 +96,7 @@ beforeAll(async () => {
         toE164: '+918000000001',
         durationSeconds: 61,
         recordingKey: `recordings/${clinic.organisationId}/${recordedCallId}.wav`,
+        endedBy: 'CALLER',
       },
     });
 
@@ -183,6 +184,7 @@ type ListBody = {
     readonly patient: unknown;
     readonly hasRecording: boolean;
     readonly knownCaller: boolean | null;
+    readonly endedBy: string | null;
   }[];
   readonly nextCursor: string | null;
   readonly total: number;
@@ -210,6 +212,13 @@ describe('a clinic role reads its own calls', () => {
     expect(recorded?.hasRecording).toBe(true);
     // The key is a path in our bucket. A client that never learns it cannot try to use it.
     expect(JSON.stringify(body)).not.toContain('recordings/');
+  });
+
+  it('says who ended the call, and null where Sarvam has not said yet', async () => {
+    const body = jsonBody<ListBody>(await list('CLINIC_OWNER'));
+
+    expect(body.items.find((item) => item.id === recordedCallId)?.endedBy).toBe('CALLER');
+    expect(body.items.find((item) => item.id === unlinkedCallId)?.endedBy).toBeNull();
   });
 
   it('filters by the caller’s number, not the clinic’s', async () => {
@@ -332,6 +341,9 @@ describe('a platform role reads the call and not the people on it', () => {
       expect(item.patient).toBeNull();
       expect(item.knownCaller).toBeNull();
     }
+
+    // Who hung up says nothing about the caller, so support sees it.
+    expect(body.items.find((item) => item.id === recordedCallId)?.endedBy).toBe('CALLER');
 
     // The flag says nothing about the caller, so it shows. The agent's reason is PHI.
     const flagged = jsonBody<{

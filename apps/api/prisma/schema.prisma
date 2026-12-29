@@ -637,6 +637,16 @@ enum CallDirection {
 ///
 /// The webhook is not signed, so its call is created first and checked after: the recording
 /// job looks the interaction up in Sarvam's interactions list.
+/// Who ended a call, as Sarvam's interactions list reports it.
+enum CallEndedBy {
+  /// The caller hung up.
+  CALLER
+  /// The voice agent ended the call.
+  AGENT
+  /// Neither: the line dropped, a time limit, or a value we do not recognise yet.
+  OTHER
+}
+
 enum CallVerification {
   /// Not looked up yet, or could not be (the clinic has no Sarvam app id).
   UNCHECKED
@@ -1008,6 +1018,9 @@ model Call {
   /// Whether Sarvam's own interactions list holds this call (D-006, after the fact).
   verification    CallVerification @default(UNCHECKED)
   verifiedAt      DateTime?        @map("verified_at") @db.Timestamptz(6)
+  /// Who hung up, from Sarvam's interactions list. NULL until the call is verified, and on
+  /// calls verified before this column existed.
+  endedBy         CallEndedBy?     @map("ended_by")
   transcript      String?
   /// PHI: Sarvam's own summary of the call, its `call_summary` output variable. Written by a
   /// model after the call, so it is shown as such and never taken as a clinical record.

@@ -91,6 +91,48 @@ describe('the call list', () => {
     expect(await screen.findByText('+919876543210')).toBeInTheDocument();
   });
 
+  it('says who ended each call, and a dash where Sarvam has not said', async () => {
+    renderWith(
+      <CallsPage />,
+      signedIn({
+        ...baseRoutes,
+        'GET /api/v1/calls': {
+          body: {
+            items: [
+              call,
+              {
+                ...call,
+                id: 'call-agent',
+                patient: null,
+                fromE164: '+919800000002',
+                endedBy: 'AGENT',
+              },
+              {
+                ...call,
+                id: 'call-unknown',
+                patient: null,
+                fromE164: '+919800000003',
+                endedBy: null,
+              },
+            ],
+            nextCursor: null,
+            total: 3,
+          },
+        },
+      }),
+    );
+
+    expect(await screen.findByRole('columnheader', { name: 'Ended by' })).toBeInTheDocument();
+    const patientRow = await screen.findByRole('row', { name: /Test Patient One/ });
+    expect(within(patientRow).getByText('Caller')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('row', { name: /\+919800000002/ })).getByText('AI receptionist'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('row', { name: /\+919800000003/ })).getByText('—'),
+    ).toBeInTheDocument();
+  });
+
   it('sends the search to the server rather than filtering the page', async () => {
     const stub = signedIn();
     renderWith(<CallsPage />, stub);
@@ -423,6 +465,18 @@ describe('the call drawer', () => {
     // Removed at the clinic's request (2026-12-01): they were disabled, marked "Soon".
     expect(within(dialog).queryByRole('button', { name: /Mark as reviewed/ })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: /Create follow-up/ })).toBeNull();
+  });
+
+  it('says who ended the call in the overview', async () => {
+    renderWith(<CallsPage />, signedIn());
+    await openDetails();
+
+    const overview = within(await screen.findByRole('dialog')).getByRole('region', {
+      name: 'Overview',
+    });
+
+    expect(within(overview).getByText('Ended by')).toBeInTheDocument();
+    expect(within(overview).getByText('Caller')).toBeInTheDocument();
   });
 
   it('links to the related appointment from the overview', async () => {
