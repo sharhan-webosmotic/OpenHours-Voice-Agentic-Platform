@@ -1,6 +1,7 @@
 import type { TenantDb } from '../../db/tenant-client.js';
 import type {
   CallDirection,
+  CallEndedBy,
   CallStatus,
   CallTranscriptRole,
   CallVerification,
@@ -37,6 +38,8 @@ export type CallRow = {
   /** NULL until the recording job has asked Sarvam. */
   readonly hasRecording: boolean | null;
   readonly verification: CallVerification;
+  /** Who hung up, from Sarvam's interactions list. NULL until the call is verified. */
+  readonly endedBy: CallEndedBy | null;
   readonly patient: { readonly id: string; readonly fullName: string } | null;
   readonly appointmentId: string | null;
   /** PHI: the provider's summary and the name the caller gave (2026-11-30). */
@@ -62,6 +65,7 @@ const CALL_SELECT = {
   recordingKey: true,
   hasRecording: true,
   verification: true,
+  endedBy: true,
   appointmentId: true,
   summary: true,
   callerName: true,
@@ -93,6 +97,8 @@ export type UpsertCallInput = {
    * has verified it by construction. The webhook leaves it to the recording job.
    */
   readonly verification?: CallVerification;
+  /** Who hung up. Only the interactions list says, so only the catch-up job sets it here. */
+  readonly endedBy?: CallEndedBy | null;
 };
 
 /**
@@ -143,6 +149,9 @@ export const upsertFromProvider = async (
         ...(input.verification === undefined
           ? {}
           : { verification: input.verification, verifiedAt: new Date() }),
+        ...(input.endedBy === undefined || input.endedBy === null
+          ? {}
+          : { endedBy: input.endedBy }),
       },
     });
 
@@ -181,6 +190,7 @@ export const upsertFromProvider = async (
         callerName: input.callerName ?? null,
         needsAttention: input.needsAttention ?? false,
         attentionReason: input.attentionReason ?? null,
+        endedBy: input.endedBy ?? null,
         ...(input.verification === undefined
           ? {}
           : { verification: input.verification, verifiedAt: new Date() }),
@@ -259,7 +269,8 @@ export const setRecordingResult = async (
  * Whether Sarvam's interactions list holds the call (D-006, after the fact).
  *
  * Only an UNCHECKED call is changed, so a retried job, or a catch-up that already verified it,
- * cannot overwrite an answer with a later one.
+ * cannot overwrite an answer with a later one. `endedBy` rides along because the same lookup
+ * is the only place that says who hung up.
  */
 export const setVerification = async (
   db: TenantDb,
@@ -267,10 +278,11 @@ export const setVerification = async (
   callId: string,
   verification: Exclude<CallVerification, 'UNCHECKED'>,
   at: Date,
+  endedBy: CallEndedBy | null = null,
 ): Promise<void> => {
   await db.call.updateMany({
     where: { id: callId, organisationId, verification: 'UNCHECKED' },
-    data: { verification, verifiedAt: at },
+    data: { verification, verifiedAt: at, ...(endedBy === null ? {} : { endedBy }) },
   });
 };
 

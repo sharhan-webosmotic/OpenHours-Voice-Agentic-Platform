@@ -9,7 +9,12 @@ import {
   recordingKey,
   type StorageClient,
 } from '../storage/object-storage.js';
-import { ProviderContractError, type CallEvent, type VoiceProvider } from './provider.js';
+import {
+  ProviderContractError,
+  type CallEvent,
+  type ProviderInteraction,
+  type VoiceProvider,
+} from './provider.js';
 import { sarvamProvider } from './providers/sarvam.js';
 import * as repository from './voice.repository.js';
 
@@ -401,11 +406,10 @@ const verifyCall = async (
   call: { readonly id: string; readonly externalCallId: string; readonly createdAt: Date },
   at: Date,
 ): Promise<'VERIFIED' | 'NOT_FOUND'> => {
-  let found: boolean;
+  let interaction: ProviderInteraction | null;
 
   try {
-    found =
-      (await provider.getInteraction({ appId }, call.externalCallId, call.createdAt)) !== null;
+    interaction = await provider.getInteraction({ appId }, call.externalCallId, call.createdAt);
   } catch (error) {
     // The lookup failed, which says nothing about the call. It stays UNCHECKED and the job
     // retries. The error's message, never a body: a provider error may quote the caller.
@@ -416,6 +420,8 @@ const verifyCall = async (
     throw error;
   }
 
+  const found = interaction !== null;
+
   if (!found && at.getTime() - call.createdAt.getTime() < VERIFICATION_SETTLE_MS) {
     throw new VerificationPendingError(call.id);
   }
@@ -423,7 +429,14 @@ const verifyCall = async (
   const verification = found ? 'VERIFIED' : 'NOT_FOUND';
 
   await withTenant({ organisationId }, async (db) => {
-    await calls.setVerification(db, organisationId, call.id, verification, at);
+    await calls.setVerification(
+      db,
+      organisationId,
+      call.id,
+      verification,
+      at,
+      interaction?.endedBy ?? null,
+    );
 
     await record(db, {
       action: 'call.verified',
@@ -506,6 +519,7 @@ export const catchUpInteractions = async (
           patientId,
           // Built from Sarvam's own interactions list, so verified by construction.
           verification: 'VERIFIED',
+          endedBy: interaction.endedBy,
         });
 
         if (call.claimedElsewhere === true) {

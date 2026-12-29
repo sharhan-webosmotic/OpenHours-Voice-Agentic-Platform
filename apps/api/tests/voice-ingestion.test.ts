@@ -117,7 +117,7 @@ const confirmed = (externalCallId: string): ProviderInteraction => ({
   direction: 'INBOUND',
   fromE164: null,
   toE164: null,
-  endedBy: 'caller',
+  endedBy: 'CALLER',
   failureReason: null,
 });
 
@@ -191,6 +191,7 @@ const callFor = async (externalCallId: string) =>
         hasRecording: true,
         verification: true,
         verifiedAt: true,
+        endedBy: true,
         createdAt: true,
         startedAt: true,
       },
@@ -603,6 +604,23 @@ describe('verifying a call after it arrived', () => {
     expect(call?.verifiedAt).not.toBeNull();
   });
 
+  it('stores who ended the call from the same lookup', async () => {
+    const interactionId = `20261229/verify_ender_${Date.now()}`;
+    const callId = await ingest(interactionId);
+    expect((await callFor(interactionId))?.endedBy).toBeNull();
+
+    await downloadRecording(
+      callId,
+      clinic.organisationId,
+      stub({
+        interaction: { ...confirmed(interactionId), endedBy: 'AGENT' },
+        recording: RECORDING,
+      }),
+    );
+
+    expect((await callFor(interactionId))?.endedBy).toBe('AGENT');
+  });
+
   it('keeps "no audio" and "not a real call" apart: a verified call with no recording', async () => {
     const interactionId = `20261104/verify_silent_${Date.now()}`;
     const callId = await ingest(interactionId);
@@ -752,6 +770,9 @@ describe('catching up on calls no webhook delivered', () => {
     // catch-up created, and the one a webhook had already delivered unchecked.
     expect((await callFor(missing))?.verification).toBe('VERIFIED');
     expect((await callFor(existing))?.verification).toBe('VERIFIED');
+    // The catch-up is the one place that verifies the webhook's row, so it fills who hung up.
+    expect((await callFor(missing))?.endedBy).toBe('CALLER');
+    expect((await callFor(existing))?.endedBy).toBe('CALLER');
 
     const duplicates = await asPlatform(ownerClient(), (tx) =>
       tx.call.count({ where: { externalCallId: existing } }),
