@@ -552,6 +552,16 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
     },
   ],
   [
+    'POST /voice/tools/identify-caller',
+    async () => {
+      const response = await request(app)
+        .post('/voice/tools/identify-caller')
+        .set('Authorization', `Bearer ${toolSecret}`)
+        .send({ callerNumber: org.patientPhone });
+      return { status: response.status, actorUserId: null };
+    },
+  ],
+  [
     'POST /voice/tools/lookup-patient',
     async () => {
       const response = await request(app)

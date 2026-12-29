@@ -5,6 +5,7 @@ import { timedExternalCall } from '../../common/external-call.js';
 import {
   ProviderContractError,
   ProviderNotConfiguredError,
+  type CallEnder,
   type CallEvent,
   type CallTranscriptTurn,
   type ProviderAgentRef,
@@ -410,6 +411,34 @@ const interactionListSchema = z.union([
 const phoneOf = (value: string | null | undefined): string | null =>
   value === null || value === undefined ? null : e164(value);
 
+/**
+ * Who ended the call, from Sarvam's words for it.
+ *
+ * THE EXACT VALUES ARE NOT DOCUMENTED. The dashboard's End Reason column shows `USER_ENDS` and
+ * `AGENT_ENDS` (seen 2026-12-29), and an earlier reading of the API gave `ended_by: "user"` with
+ * `failure_reason: "call_ended_by_user"`. So the words are matched, not the whole value, and
+ * `ended_by` is read first with `failure_reason` as the fallback. Anything that names neither
+ * side is `OTHER`, never a guess.
+ */
+const enderOf = (
+  endedBy: string | null | undefined,
+  failureReason: string | null | undefined,
+): CallEnder | null => {
+  const said = [endedBy, failureReason].find(
+    (value): value is string => typeof value === 'string' && value.trim() !== '',
+  );
+
+  if (said === undefined) {
+    return null;
+  }
+
+  const words = said.toLowerCase();
+  const caller = /user|caller|customer/.test(words);
+  const agent = /agent|bot|assistant/.test(words);
+
+  return caller === agent ? 'OTHER' : caller ? 'CALLER' : 'AGENT';
+};
+
 const toInteraction = (row: z.infer<typeof interactionSchema>): ProviderInteraction => ({
   externalCallId: row.interaction_id,
   startedAt: instant(row.start_datetime ?? undefined),
@@ -418,7 +447,7 @@ const toInteraction = (row: z.infer<typeof interactionSchema>): ProviderInteract
   direction: row.channel_direction?.toLowerCase() === 'outbound' ? 'OUTBOUND' : 'INBOUND',
   fromE164: phoneOf(row.user_phone_number ?? row.user_contact),
   toE164: phoneOf(row.agent_phone_number ?? row.bot_contact_identifier),
-  endedBy: row.ended_by ?? null,
+  endedBy: enderOf(row.ended_by, row.failure_reason),
   failureReason: row.failure_reason ?? null,
 });
 

@@ -1562,6 +1562,44 @@ record that is not rewritten. The STATUS still is: a correction never changes a 
 transition out of COMPLETED, CANCELLED or NO_SHOW exists. What can now be corrected is the record's
 other fields, by one role, with the old values kept.
 
+## D-047 The call's start hands the agent the clinic's week, and a shared line is asked by name
+
+Decided 2026-12-28 with the clinic, after real calls in which the agent asked questions in a
+different order on every call, learned a day was closed only after three questions, and asked a
+registered patient for their name twice.
+
+**What:**
+
+- **A new tool endpoint, `POST /voice/tools/identify-caller`**, for Sarvam's "Identify Caller"
+  tool that runs before the greeting. It answers exactly what `lookup-patient` answers, plus
+  `data.clinicContext`: one sentence with the clinic's name and address, its opening hours and
+  each doctor's week, the free consultation times of the next 7 days from today, and every fee.
+  The agent keeps it for the whole call and checks availability again only for a day beyond it,
+  or when the booking itself finds the time gone. `lookup-patient` is unchanged and still used
+  during the call.
+- **The context names nobody.** It is clinic data only. The free times are read for the
+  consultation this line would book: the matched patient's own, a new caller's first visit, or,
+  on a shared line that has not said who it is, the longest consultation, because a time with
+  room for the longest has room for any. D-025 and its amendments are unchanged.
+- **A shared line is asked by name, not for a full name.** Where a reply needs to know which of
+  a line's patients it is for (a fee, a booking), it now names them, "Which patient is this for:
+  A or B? Or is it for someone new?", on a line of two to four records. A line of five or more is
+  still asked for the full name and nothing is read out (the D-025 amendment of 2026-12-21).
+- **Availability does not wait for the patient.** `check-availability` on a shared line reads the
+  day for the longest consultation instead of asking who it is for. The booking settles the
+  patient, as it always has.
+- **A day with nothing free says the doctor's week before the question**, so "Sunday: the clinic
+  is closed" is followed by when the doctor does sit, then "Which other day would you like?".
+
+**Why:** the agent cannot plan a call it does not know the shape of. With the week in hand it
+answers "Sunday?" at once, and the questions that only matter for a booking can wait until a time
+is agreed. A caller asked for "the full name" on a family's phone had already been greeted as
+that family, and naming the choices is what a receptionist would do.
+
+**Not done, deliberately:** the other tools do not set the agent's caller variables. Sarvam saves
+a tool's reply fields into variables, and a reply without the field could clear the name and the
+summary mid-call. The prompt asks `lookup_patient` once a name is heard instead.
+
 ## D-048 A weekly report is emailed to each clinic every week, from a mailbox the platform owns
 
 Decided 2026-12-24 with the product owner. Amends D-003 for this one purpose: an email provider

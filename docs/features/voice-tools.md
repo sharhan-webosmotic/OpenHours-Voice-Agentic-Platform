@@ -3,7 +3,7 @@
 What the Sarvam agent calls while a patient is on the telephone. Phase 3 of the clinic
 dashboard feature, first half. Binding choices: D-004, D-006, D-012, D-021, D-022.
 
-## The six endpoints
+## The seven endpoints
 
 All are `POST`, all under `/voice/tools`, all authenticated by the per-clinic tool secret as
 `Authorization: Bearer <secret>`, and all answer `{ ok, message, data }`.
@@ -11,6 +11,7 @@ All are `POST`, all under `/voice/tools`, all authenticated by the per-clinic to
 | Endpoint             | Takes                                                                                                                                                                                        | Answers                                                                                  | PHI                        |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------- |
 | `clinic-info`        | `topic` (`hours`, `address`, `services`, `fees`, `visit_fee`, `general`); for `visit_fee` also `callerNumber`, `fullName`, `newPatient`, `angiography`                                       | name, address, hours, services, the clinic's own answers, this caller's consultation fee | `visit_fee` only, audited  |
+| `identify-caller`    | the same as `lookup-patient`; called once, before the greeting (D-047)                                                                                                                       | everything `lookup-patient` answers, plus `data.clinicContext`                           | yes, audited               |
 | `lookup-patient`     | `callerNumber`, optional `fullName`                                                                                                                                                          | whether the caller's own line has a record                                               | yes, audited               |
 | `check-availability` | `date`, the doctor and service by id or by name, or `consultation`; for a consultation also `callerNumber`, `fullName`, `newPatient`, `angiography`                                          | bookable times, or why there are none                                                    | consultation only, audited |
 | `book`               | `callerNumber`, optional `phone` and `fullName`, `date`, `time`, doctor and service or `consultation`, and the answers `angiography`, `bloodReport`, `otherReports`, `area`, `city`, `minor` | the appointment                                                                          | yes, audited               |
@@ -36,6 +37,14 @@ for the one record on the caller's own line that matched:
 
 - `service` on each item of `data.upcoming`, the service's name for the matched caller's own
   bookings and `null` for anybody else's on a family line.
+
+`identify-caller` adds `data.clinicContext` (D-047): the clinic's name, address, opening hours,
+each doctor's week, the free consultation times of the next 7 days and every fee, as one
+sentence the agent keeps for the call. It names no patient. It is read at the same time as the
+caller, and a failure to read it is logged and gives `""` rather than failing the call. It logs
+`voice tool identified the caller` with `clinicContextLength` and `ms`. Its latency has not been
+measured yet: it reads availability for each of the 7 days, so it must be timed with
+`pnpm voice:measure` against a database with no real patients before it goes live.
 
 Each lookup logs one line, `voice tool looked up the caller`, with the outcome, `hasName`,
 `contextLength` and `ms`, and never the number or the name.
@@ -86,13 +95,13 @@ section 2), never from anything the agent heard. The exact substitution syntax i
 confirmed with Sarvam (contract section 9, question 3), so it has to be checked on the first
 configured agent before the first real call.
 
-| The caller's line                   | What happens                                                                                                                                                        |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Matches a patient                   | Proceeds. The name is not said back, and is handed to the agent as `data.fullName`, with the summary as `data.patientContext`                                       |
-| Matches several (a family's line)   | Asks for the full name and narrows by what the caller says. Never lists names: `data.fullName` stays `null` and `data.patientContext` `""` until one record is left |
-| Unknown                             | A new caller. Details are taken, nothing is searched, and nothing says whether a record exists                                                                      |
-| Missing, withheld or unusable       | Still bookable, so the appointment is not lost: the caller's spoken `phone` becomes the new patient's contact number. It is never searched, so it reaches nobody    |
-| Any case, for reschedule and cancel | Acts only on that line's own upcoming appointments. Anything else, including an `appointmentId` that is not theirs, is a sentence offering a call back              |
+| The caller's line                   | What happens                                                                                                                                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Matches a patient                   | Proceeds. The name is not said back, and is handed to the agent as `data.fullName`, with the summary as `data.patientContext`                                                                                         |
+| Matches several (a family's line)   | Two to four records: the names are given and the caller picks one (D-025, 2026-12-21, and D-047). Five or more: the full name is asked and no name is read out. `data.fullName` stays `null` until one record is left |
+| Unknown                             | A new caller. Details are taken, nothing is searched, and nothing says whether a record exists                                                                                                                        |
+| Missing, withheld or unusable       | Still bookable, so the appointment is not lost: the caller's spoken `phone` becomes the new patient's contact number. It is never searched, so it reaches nobody                                                      |
+| Any case, for reschedule and cancel | Acts only on that line's own upcoming appointments. Anything else, including an `appointmentId` that is not theirs, is a sentence offering a call back                                                                |
 
 ## It adds no rules of its own
 

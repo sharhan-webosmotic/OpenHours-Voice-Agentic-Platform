@@ -7,9 +7,12 @@ import { jsonBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, mintToolSecret, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
 import { bookableLocal, markHoursCollected, nextBookableLocal } from './support/clinic-schedule.js';
-import { clinicDayOf } from '@clinicai/shared';
+import { addDays, clinicDayOf, weekdayOf } from '@clinicai/shared';
 import { spokenDay, spokenTime } from '../src/voice/spoken-day.js';
-import { lookupPatientResponseSchema } from '../src/voice/tools.schemas.js';
+import {
+  identifyCallerResponseSchema,
+  lookupPatientResponseSchema,
+} from '../src/voice/tools.schemas.js';
 
 /**
  * The voice tool endpoints, driven the way Sarvam will drive them.
@@ -213,6 +216,20 @@ describe('offering times', () => {
 
     expect(envelopeOf(response).ok).toBe(false);
     expect(envelopeOf(response).message).toMatch(/which doctor/i);
+  });
+});
+
+describe('a day the doctor does not sit (2026-12-28)', () => {
+  it('says the day is closed, then the doctor’s week, then asks for another day', async () => {
+    // The fixture sits on Mondays only, so the Tuesday after the next bookable Monday is shut.
+    const tuesday = addDays(nextBookableLocal().date, 1);
+    const envelope = envelopeOf(await tool('check-availability', secret).send({ date: tuesday }));
+
+    expect(envelope.message).toMatch(
+      new RegExp(
+        `^${spokenDay(tuesday)}: The (clinic is closed|doctor is not in) that day\\. The doctor sees patients only at these times: [^?]*\\. Which other day would you like\\?$`,
+      ),
+    );
   });
 });
 
@@ -651,7 +668,11 @@ describe('booking by voice', () => {
       date: when.date,
       time: when.time,
     });
-    expect(envelopeOf(booked).ok).toBe(false);
+    expect(envelopeOf(booked)).toMatchObject({
+      ok: false,
+      message:
+        'Nothing has been booked yet. Which patient is this for: Shared Number One or Shared Number Two? Or is it for someone new?',
+    });
 
     // With the name, the same number resolves to one record and books.
     const narrowed = await tool('book', secret).send({
@@ -2247,10 +2268,90 @@ describe('a consultation the server chooses (client requirements, 2026-12-10)', 
     expect(said).not.toContain('full name');
   });
 
-  it('still asks for the name on a shared number when the caller did not say they are new', async () => {
+  it('asks which of the line’s patients, by name, when the caller did not say they are new (2026-12-28)', async () => {
+    // Asked for "the full name", the agent put it twice to a registered patient in one call.
     expect(await info({ topic: 'visit_fee', callerNumber: sharedPhone })).toContain(
-      'Could I take the full name of the patient, please?',
+      'Which patient is this for: Shared Line Asha or Shared Line Ravi? Or is it for someone new?',
     );
+  });
+
+  it('reads a shared line’s times before the caller has said who it is for (2026-12-28)', async () => {
+    const offered = envelopeOf(
+      await tool('check-availability', consultingSecret).send({
+        consultation: true,
+        callerNumber: sharedPhone,
+        date: bookableLocal(3).date,
+      }),
+    );
+
+    expect(offered.ok).toBe(true);
+    expect(offered.message).toContain('there are free times');
+    expect(offered.message).not.toContain('Which patient');
+  });
+
+  describe('the call’s start: who is calling and the clinic’s week (2026-12-28)', () => {
+    const identify = async (body: Record<string, unknown>, token = consultingSecret) => {
+      const response = await tool('identify-caller', token).send(body);
+      // The documented schema and what the endpoint sends must not drift apart.
+      expect(identifyCallerResponseSchema.safeParse(response.body).success).toBe(true);
+      return envelopeOf(response);
+    };
+
+    const contextOf = (envelope: Envelope): string => String(envelope.data?.['clinicContext']);
+
+    it('hands over the clinic, its hours, every one of the next seven days and the fees', async () => {
+      const envelope = await identify({ callerNumber: returningPhone });
+      const context = contextOf(envelope);
+      const today = clinicDayOf(new Date(), 'Asia/Kolkata');
+
+      expect(envelope.data).toMatchObject({ found: true, fullName: 'Returning Caller' });
+      expect(context).toContain('Clinic: Test Clinic VoiceConsult.');
+      expect(context).toContain('Opening hours: Monday: open');
+      expect(context).toContain('The doctor sees patients only at these times:');
+      expect(context).toContain('Free consultation times for the next 7 days:');
+      expect(context).toContain(`Today, ${spokenDay(today)}: `);
+      for (let index = 1; index < 7; index += 1) {
+        expect(context).toContain(`${spokenDay(addDays(today, index))}: `);
+      }
+      // The fixture's doctor sits on Mondays only, and the coming Monday is within the week.
+      const monday = [0, 1, 2, 3, 4, 5, 6]
+        .map((index) => addDays(today, index))
+        .find((day) => weekdayOf(day) === 'MONDAY');
+      if (monday !== undefined && monday !== today) {
+        expect(context).toContain(`${spokenDay(monday)}: free between`);
+      }
+      expect(context).toContain('The consultation fees are:');
+      expect(context).toContain(`Today is ${spokenDay(today)}`);
+    });
+
+    it('names nobody in the clinic’s context, on a known line or a shared one', async () => {
+      for (const callerNumber of [returningPhone, sharedPhone]) {
+        const context = contextOf(await identify({ callerNumber }));
+
+        expect(context).not.toContain('Returning Caller');
+        expect(context).not.toContain('Shared Line');
+      }
+    });
+
+    it('on a shared line, gives the names to choose from and still the week’s free times', async () => {
+      const envelope = await identify({ callerNumber: sharedPhone });
+
+      expect(envelope.data).toMatchObject({
+        found: false,
+        fullName: null,
+        patientContext:
+          'Patients registered on this number: Shared Line Asha; Shared Line Ravi. The caller has not said which of them this call is about.',
+      });
+      expect(contextOf(envelope)).toContain('Free consultation times for the next 7 days:');
+    });
+
+    it('gives no free times, and announces no closure, for a clinic nobody has asked its hours', async () => {
+      const context = contextOf(await identify({}, unaskedSecret));
+
+      expect(context).not.toContain('Free consultation times');
+      expect(context).not.toMatch(/closed/i);
+      expect(context).toMatch(/call you back/i);
+    });
   });
 
   it('quotes a returning patient the follow-up their gap allows', async () => {
