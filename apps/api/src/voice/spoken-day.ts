@@ -181,6 +181,77 @@ export const resolveSpokenDay = (value: string, today: ClinicDay): ClinicDay | u
   return undefined;
 };
 
+/** How many days back a date with no year still means "already passed", not next year. */
+const RECENTLY_PASSED_DAYS = 31;
+
+/** This year's date for a day and month said without a year, or undefined. */
+const yearlessDate = (text: string, today: ClinicDay): ClinicDay | undefined => {
+  const year = Number(today.slice(0, 4));
+  const dayMonth = DAY_MONTH.exec(text);
+  if (dayMonth !== null && dayMonth[3] === undefined) {
+    const month = monthNumber(dayMonth[2] ?? '');
+    return month === undefined ? undefined : dayFrom(year, month, Number(dayMonth[1]));
+  }
+  const monthDay = MONTH_DAY.exec(text);
+  if (monthDay !== null && monthDay[3] === undefined) {
+    const month = monthNumber(monthDay[1] ?? '');
+    return month === undefined ? undefined : dayFrom(year, month, Number(monthDay[2]));
+  }
+  const numeric = NUMERIC.exec(text);
+  if (numeric !== null && numeric[3] === undefined) {
+    return dayFrom(year, Number(numeric[2]), Number(numeric[1]));
+  }
+  return undefined;
+};
+
+export type BookableDay =
+  | { readonly kind: 'day'; readonly day: ClinicDay }
+  | { readonly kind: 'unreadable' }
+  /** The weekday said is not the date's: `coming` is the next day with that weekday. */
+  | { readonly kind: 'weekday-mismatch'; readonly coming: ClinicDay }
+  /** A date with no year that went by this year, within `RECENTLY_PASSED_DAYS`. */
+  | { readonly kind: 'passed'; readonly day: ClinicDay };
+
+/**
+ * A day the agent wants to check or book, read so that a model's slip is caught, not guessed.
+ *
+ * WHY (2026-12-28). Asked for "Friday" on Monday 28 December, the agent worked a date out
+ * itself and sent "Friday 26 December". The date decided, a date with no year is the next one
+ * to come round, so the server checked Sunday 26 December 2027 and told the caller the clinic
+ * was closed. Two slips are now refused with the right day instead:
+ *   - a weekday that is not the date's weekday: the caller said the weekday, the model wrote
+ *     the date, so the coming day with that weekday is named back for the caller to confirm
+ *   - a day and month with no year that has just gone by: nobody books last week for next year
+ */
+export const readBookableDay = (value: string, today: ClinicDay): BookableDay => {
+  const text = value.trim().toLowerCase().replace(/\s+/g, ' ');
+  const leading = LEADING_WEEKDAY.exec(text);
+  const saidWeekday =
+    leading !== null && ENGLISH_WEEKDAYS.includes(leading[1] ?? '') ? leading[1] : undefined;
+  const dateText = saidWeekday === undefined ? text : (leading?.[2] ?? '');
+
+  const thisYear = yearlessDate(dateText, today);
+  if (
+    thisYear !== undefined &&
+    thisYear < today &&
+    addDays(thisYear, RECENTLY_PASSED_DAYS) >= today
+  ) {
+    return { kind: 'passed', day: thisYear };
+  }
+
+  const day = resolveSpokenDay(value, today);
+  if (day === undefined) {
+    return { kind: 'unreadable' };
+  }
+
+  if (saidWeekday !== undefined && weekdayOf(day).toLowerCase() !== saidWeekday) {
+    const coming = nextWeekday(saidWeekday, today);
+    return coming === undefined ? { kind: 'unreadable' } : { kind: 'weekday-mismatch', coming };
+  }
+
+  return { kind: 'day', day };
+};
+
 /**
  * Whether a value is worth handing to `resolveSpokenDay`. Deliberately loose: only the
  * service knows the clinic's today, so a spelling is checked properly there.

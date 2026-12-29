@@ -204,6 +204,9 @@ const DOCTOR_ASK: Asked = {
   many: (matches) => `Which doctor would you like to see: ${listed(matches)}?`,
 };
 
+/** What a model writes as a service name when the caller only wants to see the doctor. */
+const DOCTOR_VISIT_WORDS: ReadonlySet<string> = new Set(['yes', 'true', 'doctor']);
+
 const SERVICE_ASK: Asked = {
   none: (all) => `I could not find that treatment. Which is the visit for: ${listed(all)}?`,
   many: (matches) => `Which is the visit for: ${listed(matches)}?`,
@@ -335,9 +338,18 @@ const resolveDoctorService = (
     spoken !== undefined &&
     byName(consultations, spoken, (row) => row.name).length > 0 &&
     !rows.some((row) => comparable(row.name) === comparable(spoken));
+  /**
+   * NOTHING NAMED IS A DOCTOR VISIT (2026-12-29). A booking that arrived without the
+   * consultation flag, and with no service or only "yes" as its name, read every service
+   * out to a caller who had asked to see the doctor. The prompt already treats an appointment
+   * with no named service as a consultation, so the server now does too.
+   */
+  const namesNothing =
+    spoken === undefined || DOCTOR_VISIT_WORDS.has(comparable(spoken)) || comparable(spoken) === '';
   const meansConsultation =
     consultations.length > 0 &&
-    (input.consultation === true || (input.serviceId === undefined && namesConsultation));
+    (input.consultation === true ||
+      (input.serviceId === undefined && (namesConsultation || namesNothing)));
 
   const resolved = resolveTarget(
     rows,
