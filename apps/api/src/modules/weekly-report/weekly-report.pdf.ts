@@ -1,6 +1,8 @@
 import PDFDocument from 'pdfkit';
+import { LOGO_ATTACHMENT } from '../../email/logo.js';
 import {
   attentionLine,
+  BRAND_GRADIENT,
   CLOSING,
   COLOURS,
   dayBars,
@@ -92,10 +94,16 @@ export const renderReportPdf = async (report: WeeklyReport): Promise<Buffer> => 
   };
 
   // The header band, edge to edge.
-  pdf.rect(0, 0, pdf.page.width, HEADER_HEIGHT).fill(COLOURS.brand);
+  const gradient = pdf.linearGradient(0, 0, pdf.page.width, HEADER_HEIGHT);
+  for (const [at, colour] of BRAND_GRADIENT) {
+    gradient.stop(at, colour);
+  }
+  pdf.rect(0, 0, pdf.page.width, HEADER_HEIGHT).fill(gradient);
   const onBand = { colour: COLOURS.white };
-  write('ClinicAI', MARGIN, 18, { ...onBand, size: 11, bold: true });
-  write(TITLE, MARGIN, 35, { ...onBand, size: 19, bold: true });
+  pdf.image(LOGO_ATTACHMENT.content, MARGIN, 26, { width: 38 });
+  const beside = MARGIN + 50;
+  write('ClinicAI', beside, 18, { ...onBand, size: 11, bold: true });
+  write(TITLE, beside, 35, { ...onBand, size: 16, bold: true });
 
   // The week, highlighted in the band as in the email.
   const label = weekLabel(report);
@@ -110,14 +118,10 @@ export const renderReportPdf = async (report: WeeklyReport): Promise<Buffer> => 
     width: labelWidth + 14,
   });
   // Beside the week, so a long name wraps rather than running under it.
-  write(report.clinicName, MARGIN, 60, { ...onBand, size: 10, width: pill - MARGIN - 14 });
+  write(report.clinicName, beside, 58, { ...onBand, size: 10, width: pill - beside - 14 });
 
-  const opening = openingOf(report);
   write(greeting(report), MARGIN, HEADER_HEIGHT + 14, { size: 10.5 });
-  write(opening.headline, MARGIN, pdf.y + 5, { size: 14, bold: true });
-  if (opening.support !== '') {
-    write(opening.support, MARGIN, pdf.y + 1, { size: 10.5, colour: COLOURS.muted });
-  }
+  write(openingOf(report), MARGIN, pdf.y + 5, { size: 14, bold: true });
   write(summary(report), MARGIN, pdf.y + 6, { size: 10 });
 
   /** A result in its box: whose it is, the number out of the clinic's total, and the change. */
@@ -167,7 +171,7 @@ export const renderReportPdf = async (report: WeeklyReport): Promise<Buffer> => 
       pdf.polygon([left, base], [left + 7, base], [left + 3.5, tip]).fill(COLOURS.accent);
     }
     write(
-      `${result.changeInFull}  |  ${result.before}`,
+      `${result.change}  |  ${result.before}`,
       left + (result.direction === 0 ? 0 : 11),
       at + 13,
       { ...inside, size: 9 },
@@ -258,8 +262,10 @@ export const renderReportPdf = async (report: WeeklyReport): Promise<Buffer> => 
   y += 71;
 
   write(CLOSING, MARGIN, y + 6, { size: 10.5 });
-  write(SIGN_OFF.join(' '), MARGIN, pdf.y + 2, { size: 10.5, bold: true });
   y = pdf.y + 8;
+  write(SIGN_OFF[0], MARGIN, y, { size: 9.5, colour: COLOURS.muted });
+  write(SIGN_OFF[1], MARGIN, y + 13, { size: 11, bold: true });
+  y += 36;
   pdf
     .moveTo(MARGIN, y)
     .lineTo(MARGIN + width, y)

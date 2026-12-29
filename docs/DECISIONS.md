@@ -1575,15 +1575,15 @@ the full report attached as a one-page PDF.
 read in a few seconds and holds only:
 
 - the week's dates, highlighted under the title;
-- a short, warm opening about the patients behind the numbers ("Your patients reached out. Your AI
-  receptionist was there for them."). It says only what is true of that week, and never what would
-  have been lost without the AI, which nobody can measure;
+- one warm line from the team ("It was a pleasure taking care of your patients' calls last week.").
+  It says only what is true of that week, and never what would have been lost without the AI, which
+  nobody can measure;
 - the figure that matters most, set large and as real amounts, so nobody has to work anything out:
   "₹30,090 of ₹78,790", billed from appointments the AI receptionist booked. With no money billed
   it is the bookings, then the calls. The total billed is D-023's figure without the source filter,
   so the AI receptionist's amount is always a part of it;
-- the other two results as cards. Every figure says whose it is, what it is out of, and the
-  difference from the week before;
+- the other two results as cards, the calls with how many minutes they ran in total. Every figure says whose it is and what it is out of. The
+  difference from the week before is in the PDF only (product review, 2026-12-29);
 - a line saying the full report is in the PDF. There is no link or button: it informs, and nobody
   is expected to go from it to the dashboard.
 
@@ -1609,7 +1609,9 @@ and this money would have been missed". Both are removed. They read as a sales p
 is measured: the report counts every call the agent answered, at any hour, and nobody can know
 what a caller would have done. The report is a courteous business letter with its figures, and
 a quieter week is stated in the same tone as a busy one, with no red or green. The email and the
-PDF take their figures from the same place, and use the design system's colours.
+PDF take their figures from the same place, and use the clinic
+dashboard's theme: its brand gradient, its colours and the ClinicAI mark, which travels inside the
+email as a picture so it shows without the reader allowing pictures from the web.
 
 **Who sets it:** the platform team, in the admin console (`organisations: write`), not the clinic,
 at the product owner's request: the team sends a test to its own inbox first, then sets the

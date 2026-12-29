@@ -4,6 +4,7 @@ import { logger } from '../../common/logger.js';
 import { requirePermission, type Principal } from '../../common/permissions.js';
 import { withClinicScope } from '../../db/principal-scope.js';
 import { asSystem, withTenant, type TenantDb } from '../../db/tenant-client.js';
+import { LOGO_ATTACHMENT } from '../../email/logo.js';
 import type { Mailer } from '../../email/mailer.js';
 import * as analytics from '../analytics/analytics.repository.js';
 import { record } from '../audit/audit.service.js';
@@ -94,6 +95,7 @@ const deliver = async (
         content: pdf,
         contentType: 'application/pdf',
       },
+      LOGO_ATTACHMENT,
     ],
   });
 };

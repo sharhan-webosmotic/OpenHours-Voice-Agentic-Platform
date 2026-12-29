@@ -17,6 +17,8 @@ export type EmailAttachment = {
   readonly filename: string;
   readonly content: Buffer;
   readonly contentType: string;
+  /** Set on a picture the message shows itself, as `<img src="cid:...">`, not as a file. */
+  readonly cid?: string;
 };
 
 export type OutgoingEmail = {
@@ -71,7 +73,10 @@ export const createMailer = (appConfig: Config = config): Mailer => {
             subject: email.subject,
             html: email.html,
             text: email.text,
-            attachments: (email.attachments ?? []).map((attachment) => ({ ...attachment })),
+            attachments: (email.attachments ?? []).map((attachment) => ({
+              ...attachment,
+              contentDisposition: attachment.cid === undefined ? 'attachment' : 'inline',
+            })),
           });
         },
       );

@@ -106,6 +106,8 @@ export type CallFact = {
   readonly outcome: string;
   /** The agent's flag (D-037): a call it could not handle. */
   readonly needsAttention: boolean;
+  /** How long the call ran. Null when the provider did not say. */
+  readonly durationSeconds: number | null;
 };
 
 /**
@@ -138,6 +140,7 @@ export const callsBetween = async (
       direction: true,
       outcome: true,
       needsAttention: true,
+      durationSeconds: true,
     },
     take: ROW_CAP,
   });
@@ -148,6 +151,7 @@ export const callsBetween = async (
     direction: row.direction,
     outcome: row.outcome,
     needsAttention: row.needsAttention,
+    durationSeconds: row.durationSeconds,
   }));
 };
 

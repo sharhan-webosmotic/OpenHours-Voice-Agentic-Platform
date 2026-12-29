@@ -227,6 +227,8 @@ describe('the Monday run', () => {
     expect(ours[0]?.text).toContain('₹300 of ₹1,000. 30% of everything your clinic billed.');
     expect(ours[0]?.attachments?.[0]?.filename).toBe('weekly-report-2026-12-14.pdf');
     expect(ours[0]?.attachments?.[0]?.content.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    // The logo the message shows is in the message, under the name the HTML asks for.
+    expect(ours[0]?.html).toContain(`cid:${String(ours[0]?.attachments?.[1]?.cid)}`);
 
     const record = await asPlatform(ownerClient(), (tx) =>
       tx.auditLog.findFirst({

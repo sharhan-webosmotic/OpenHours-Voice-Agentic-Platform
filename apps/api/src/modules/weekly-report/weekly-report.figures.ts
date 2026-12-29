@@ -52,6 +52,8 @@ export type WeekFacts = {
 export type WeekFigures = {
   /** Calls the agent answered: it answers only while the clinic is closed (D-042). */
   readonly callsAnswered: number;
+  /** How long those calls ran, together. */
+  readonly callSeconds: number;
   /** Appointments the agent booked that week. */
   readonly aiBookings: number;
   /** Appointments the front desk booked that week. */
@@ -73,6 +75,7 @@ export const figuresOf = (facts: WeekFacts): WeekFigures => {
   const made = facts.bookings.filter((booking) => booking.rescheduledFromId === null);
   return {
     callsAnswered: calls.length,
+    callSeconds: calls.reduce((total, call) => total + (call.durationSeconds ?? 0), 0),
     aiBookings: made.filter((booking) => booking.source === AGENT).length,
     deskBookings: made.filter((booking) => booking.source !== AGENT).length,
     aiBilledMinor: facts.aiBilledMinor,

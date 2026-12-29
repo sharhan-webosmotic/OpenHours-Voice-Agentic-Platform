@@ -25,11 +25,19 @@ describe('the week a report covers (D-048)', () => {
 describe('the figures', () => {
   it('counts as the overview does: answered calls, bookings made, and no reschedule twice', () => {
     const at = new Date('2026-12-14T13:00:00.000Z');
-    const call = { at, direction: 'INBOUND', outcome: 'BOOKED', needsAttention: false };
+    const call = {
+      at,
+      direction: 'INBOUND',
+      outcome: 'BOOKED',
+      needsAttention: false,
+      durationSeconds: 90,
+    };
     const booking = { createdAt: at, status: 'CONFIRMED' };
     const figures = figuresOf({
       calls: [
         { ...call, status: 'COMPLETED' },
+        // No length recorded: still a call answered, adding no time.
+        { ...call, status: 'COMPLETED', durationSeconds: null },
         { ...call, status: 'MISSED' },
       ],
       bookings: [
@@ -42,7 +50,8 @@ describe('the figures', () => {
     });
 
     expect(figures).toEqual({
-      callsAnswered: 1,
+      callsAnswered: 2,
+      callSeconds: 90,
       aiBookings: 1,
       deskBookings: 1,
       aiBilledMinor: 600_000,
@@ -58,6 +67,7 @@ describe('calls by day', () => {
       status: 'COMPLETED',
       outcome: 'NONE',
       needsAttention: false,
+      durationSeconds: 90,
     };
     const counts = callsByDay(
       [
@@ -76,7 +86,13 @@ describe('calls by day', () => {
 
 describe('calls to look at', () => {
   it('counts missed, dropped and flagged calls once each, as the dashboard does', () => {
-    const call = { at: MONDAY_10AM, direction: 'INBOUND', outcome: 'NONE', needsAttention: false };
+    const call = {
+      at: MONDAY_10AM,
+      direction: 'INBOUND',
+      outcome: 'NONE',
+      needsAttention: false,
+      durationSeconds: 90,
+    };
 
     expect(
       attentionCount([

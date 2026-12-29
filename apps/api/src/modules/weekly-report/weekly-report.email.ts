@@ -1,4 +1,5 @@
 import { addDays } from '@clinicai/shared';
+import { LOGO_CID } from '../../email/logo.js';
 import type { ReportWeek, WeekFigures, WeeklyReport } from './weekly-report.figures.js';
 
 /**
@@ -25,10 +26,10 @@ const escapeHtml = (value: string): string =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
-const rupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+const indian = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 
 /** Paise to "₹84,000", in Indian grouping. */
-export const money = (minor: number): string => `₹${rupees.format(Math.round(minor / 100))}`;
+export const money = (minor: number): string => `₹${indian.format(Math.round(minor / 100))}`;
 
 const dayOnly = new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: 'UTC' });
 const dayMonth = new Intl.DateTimeFormat('en-GB', {
@@ -64,27 +65,17 @@ export const weekLabel = ({ week }: WeeklyReport): string => {
 const plural = (count: number, one: string, many: string): string =>
   `${String(count)} ${count === 1 ? one : many}`;
 
-/** "57 fewer", "₹3,000 more" or "No change", against the week before. */
-const difference = (
-  now: number,
-  before: number,
-  show: (value: number) => string,
-  lower: string,
-): string => {
-  if (now === before) {
-    return 'No change';
-  }
-  return now > before ? `${show(now - before)} more` : `${show(before - now)} ${lower}`;
-};
-
-/** The same with the percentage: "57 fewer (41%)". */
+/** "57 fewer (41%)", "₹3,000 more (4%)" or "No change", against the week before. */
 export const change = (
   now: number,
   before: number,
   show: (value: number) => string = String,
   lower = 'fewer',
 ): string => {
-  const words = difference(now, before, show, lower);
+  if (now === before) {
+    return 'No change';
+  }
+  const words = now > before ? `${show(now - before)} more` : `${show(before - now)} ${lower}`;
   // A percentage of nothing means nothing, and one that rounds to 0 says the opposite of a change.
   const percent = before === 0 ? 0 : Math.round((Math.abs(now - before) / before) * 100);
   return percent === 0 ? words : `${words} (${String(percent)}%)`;
@@ -248,36 +239,40 @@ const ATTACHED = 'The full report is in the attached PDF.';
 const EMAIL_FOOTNOTE =
   'The amount billed is for visits completed during the week, including those booked earlier.';
 
-export type Opening = { readonly headline: string; readonly support: string };
+/** The line the email and the PDF open with: people writing to people, and true of the week. */
+export const openingOf = ({ current: now }: WeeklyReport): string => {
+  if (now.callsAnswered > 0) {
+    return 'It was a pleasure taking care of your patients’ calls last week.';
+  }
+  return now.aiBookings > 0 || now.aiBilledMinor > 0
+    ? 'It was a pleasure helping your clinic last week.'
+    : 'It was a quiet week for your AI receptionist.';
+};
 
-/** The people behind the numbers, in words that are true of any week with calls or bookings. */
-export const openingOf = ({ current: now }: WeeklyReport): Opening => ({
-  headline:
-    now.callsAnswered > 0
-      ? 'Your patients reached out. Your AI receptionist was there for them.'
-      : now.aiBookings > 0 || now.aiBilledMinor > 0
-        ? 'Your AI receptionist kept working for your clinic.'
-        : 'It was a quiet week for your AI receptionist.',
-  support:
-    now.aiBookings > 0
-      ? 'Behind these numbers are people who needed a doctor and got an appointment.'
-      : '',
-});
+/** "177 minutes", to the nearest minute, or nothing when no time was recorded. */
+const talkTime = (seconds: number): string => {
+  if (seconds === 0) {
+    return '';
+  }
+  const minutes = Math.round(seconds / 60);
+  return minutes === 0
+    ? 'under 1 minute'
+    : `${indian.format(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}`;
+};
 
 export type Result = {
   readonly label: string;
   readonly value: string;
-  /** The clinic's own total beside it: "of ₹78,790", or nothing when there is none. */
+  /** The clinic's own total beside it, "of ₹78,790", or what the number counts. */
   readonly outOf: string;
-  /** The AI's part of that total beside the number: "38% of total", or nothing. */
+  /** The AI's part of that total beside the number: "38% of total", or the calls' minutes. */
   readonly share: string;
   /** The same in full, for the PDF and plain text, or how the number came about. */
   readonly context: string;
   /** The same part, 0 to 100, or null when there is no total. */
   readonly filled: number | null;
+  /** The PDF only: the change with its percentage, and the week before's number. */
   readonly change: string;
-  /** The PDF's longer version: the change with its percentage, and the week before's number. */
-  readonly changeInFull: string;
   readonly before: string;
   /** 1 up, -1 down, 0 the same: which way the arrow points. Never good or bad. */
   readonly direction: number;
@@ -299,11 +294,7 @@ export const resultsOf = ({
     lower = 'fewer',
   ) => ({
     value: show(now),
-    change:
-      now === before
-        ? 'Same as the week before'
-        : `${difference(now, before, show, lower)} than the week before`,
-    changeInFull: change(now, before, show, lower),
+    change: change(now, before, show, lower),
     before: `Previous week: ${show(before)}`,
     direction: Math.sign(now - before),
   });
@@ -328,12 +319,13 @@ export const resultsOf = ({
       'No appointments were booked at your clinic',
     ),
   };
+  const minutes = talkTime(current.callSeconds);
   const calls: Result = {
     label: 'Calls answered by AI',
     ...compared(current.callsAnswered, previous.callsAnswered),
-    outOf: '',
-    share: '',
-    context: 'Without your front desk picking up',
+    outOf: current.callsAnswered === 1 ? 'call' : 'calls',
+    share: minutes,
+    context: minutes === '' ? 'Without your front desk picking up' : minutes,
     filled: null,
   };
   if (current.aiBilledMinor > 0) {
@@ -345,46 +337,53 @@ export const resultsOf = ({
 export const subjectOf = (report: WeeklyReport): string =>
   `Weekly Performance Report | ${report.clinicName} | ${shortWeek(report.week)}`;
 
-/** The design system's colours (docs/design-system.md), as values: mail apps read no variables. */
+/**
+ * The clinic dashboard's theme (apps/clinic-web/src/styles/tokens.css), as values: mail apps read
+ * no variables. A change to the theme there is made here too.
+ */
 export const COLOURS = {
-  brand: '#214fc2',
-  accent: '#356ae6',
-  soft: '#c3d2f8',
-  ink: '#17264b',
-  muted: '#64728f',
-  quiet: '#8d98ae',
-  border: '#e6eaf4',
-  panel: '#f6f7fc',
-  highlight: '#e4ebfc',
-  page: '#f3f5fd',
+  navy: '#0a2540',
+  brand: '#0a649f',
+  accent: '#0b78bd',
+  soft: '#cfe4f4',
+  ink: '#0b1a2c',
+  muted: '#475467',
+  quiet: '#8a94a6',
+  border: '#e4e7ec',
+  panel: '#f8f9fb',
+  highlight: '#e3f0f9',
+  page: '#f2f4f7',
   white: '#ffffff',
 } as const;
 
-/** One colour whichever way it points: a quieter week is not a fault. */
-const arrow = (direction: number): string =>
-  direction === 0
-    ? ''
-    : `<span style="color:${COLOURS.accent};">${direction > 0 ? '&#9650;' : '&#9660;'}</span> `;
+/** The dashboard's brand gradient, dark to light: where each colour sits, 0 to 1. */
+export const BRAND_GRADIENT = [
+  [0, '#06101c'],
+  [0.42, COLOURS.navy],
+  [0.78, '#08507f'],
+  [1, COLOURS.accent],
+] as const;
 
 /** One result as a sentence, for the plain-text email. */
-const resultLine = ({ label, value, outOf, context, change: changed }: Result): string =>
-  `${label}: ${value}${outOf === '' ? '' : ` ${outOf}`}. ${context}. ${changed}.`;
+const resultLine = ({ label, value, outOf, context }: Result): string =>
+  `${label}: ${value}${outOf === '' ? '' : ` ${outOf}`}. ${context}.`;
 
-/** The AI's part of the clinic's total. The same height when there is none, so cards line up. */
+/** The AI's part of the clinic's total, for a number that has one. */
 const partBar = (filled: number | null, height: number, rest: string): string => {
-  const box = `height="${String(height)}" style="font-size:0;line-height:0;`;
+  if (filled === null) {
+    return '';
+  }
   const cell = (width: number, colour: string): string =>
-    width === 0 ? '' : `<td width="${String(width)}%" ${box}background:${colour};">&nbsp;</td>`;
+    width === 0
+      ? ''
+      : `<td width="${String(width)}%" height="${String(height)}" style="font-size:0;line-height:0;background:${colour};">&nbsp;</td>`;
   return (
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:12px 0;border-radius:${String(height / 2)}px;overflow:hidden;"><tr>` +
-    (filled === null
-      ? `<td ${box}">&nbsp;</td>`
-      : cell(filled, COLOURS.accent) + cell(100 - filled, rest)) +
-    `</tr></table>`
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;border-radius:${String(height / 2)}px;overflow:hidden;"><tr>` +
+    `${cell(filled, COLOURS.accent)}${cell(100 - filled, rest)}</tr></table>`
   );
 };
 
-/** Whose it is, the number with its share at the far side, the bar, and the difference. */
+/** Whose it is, the number with its share at the far side, and the bar. */
 const resultBlock = (
   result: Result,
   size: { readonly number: number; readonly outOf: number; readonly bar: number },
@@ -397,8 +396,7 @@ const resultBlock = (
     ? ''
     : ` <span style="font-size:${String(size.outOf)}px;font-weight:bold;white-space:nowrap;">${escapeHtml(result.outOf)}</span>`) +
   `</td><td class="row" align="right" valign="bottom" style="font-size:13px;line-height:1.7;white-space:nowrap;">${result.share === '' ? '&nbsp;' : escapeHtml(result.share)}</td></tr></table>` +
-  partBar(result.filled, size.bar, rest) +
-  `<div style="font-size:13px;line-height:1.5;">${arrow(result.direction)}${escapeHtml(result.change)}</div>`;
+  partBar(result.filled, size.bar, rest);
 
 /** The figure that matters most, set large. */
 const mainFigure = (result: Result): string =>
@@ -409,44 +407,55 @@ const card = (result: Result): string =>
   `<td class="box" width="48%" valign="top" style="background:${COLOURS.white};border:1px solid ${COLOURS.border};border-radius:12px;padding:16px 20px;">` +
   `${resultBlock(result, { number: 24, outOf: 15, bar: 6 }, COLOURS.highlight)}</td>`;
 
+/** The mark. Its name is written beside it, so it says nothing itself to a screen reader. */
+const LOGO = `<img src="cid:${LOGO_CID}" width="44" height="44" alt="" style="display:block;border:0;">`;
+
+const GRADIENT_CSS = `linear-gradient(110deg,${BRAND_GRADIENT.map(
+  ([at, colour]) => `${colour} ${String(at * 100)}%`,
+).join(',')})`;
+
+/** Who it is from, in words only: the mark is at the top. */
+const signature = (): string =>
+  `<div style="margin-top:18px;padding-top:16px;border-top:1px solid ${COLOURS.border};">` +
+  `<div style="font-size:13px;line-height:1.5;color:${COLOURS.muted};">${escapeHtml(SIGN_OFF[0])}</div>` +
+  `<div style="font-size:15px;line-height:1.4;font-weight:bold;">${escapeHtml(SIGN_OFF[1])}</div></div>`;
+
 export const renderHtml = (report: WeeklyReport): string => {
-  const opening = openingOf(report);
   const [main, second, third] = resultsOf(report);
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(subjectOf(report))}</title>
-<style>@media (max-width:560px){.pad{padding-left:18px!important;padding-right:18px!important}.box{padding:14px!important}.row{display:block!important;width:auto!important;text-align:left!important}.week{padding:12px 0 0!important}.label{min-height:39px}}</style></head>
+<style>@media (max-width:560px){.pad{padding-left:18px!important;padding-right:18px!important}.box{padding:14px!important}.row{display:block!important;white-space:normal!important;width:auto!important;text-align:left!important}.week{padding:12px 0 0!important}.label{min-height:39px}}</style></head>
 <body style="margin:0;padding:0;background:${COLOURS.page};">
 <div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(resultLine(main))}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${COLOURS.page};"><tr><td align="center" style="padding:16px 12px;">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:${COLOURS.white};border:1px solid ${COLOURS.border};border-radius:12px;overflow:hidden;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:${COLOURS.ink};text-align:left;">
-<tr><td class="pad" bgcolor="${COLOURS.brand}" style="background:${COLOURS.brand};padding:20px 28px;color:${COLOURS.white};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td class="row" style="color:${COLOURS.white};"><div style="font-size:12px;line-height:1.4;font-weight:bold;">ClinicAI</div>
-<h1 style="margin:2px 0 0;font-size:19px;line-height:1.3;font-weight:bold;color:${COLOURS.white};">${escapeHtml(TITLE)}</h1>
-<div style="font-size:13px;line-height:1.5;">${escapeHtml(report.clinicName)}</div></td>
-<td class="row week" align="right" style="padding-left:12px;"><div style="display:inline-block;background:${COLOURS.white};border-radius:8px;padding:7px 12px;text-align:left;font-size:14px;line-height:1.4;font-weight:bold;color:${COLOURS.brand};"><span style="font-size:12px;font-weight:normal;color:${COLOURS.ink};">${WEEK_LABEL}</span><br>${escapeHtml(weekLabel(report))}</div></td></tr></table></td></tr>
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:${COLOURS.white};border:1px solid ${COLOURS.border};border-radius:12px;overflow:hidden;font-family:Inter,'Segoe UI',Arial,Helvetica,sans-serif;color:${COLOURS.ink};text-align:left;">
+<tr><td class="pad" bgcolor="${COLOURS.navy}" style="background-color:${COLOURS.navy};background-image:${GRADIENT_CSS};padding:20px 28px;color:${COLOURS.white};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td class="row"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="44" valign="middle" style="padding-right:14px;">${LOGO}</td>
+<td valign="middle" style="color:${COLOURS.white};"><div style="font-size:13px;line-height:1.4;font-weight:bold;">Clinic<span style="color:${COLOURS.soft};">AI</span></div>
+<h1 style="margin:1px 0 0;font-size:19px;line-height:1.3;font-weight:bold;color:${COLOURS.white};">${escapeHtml(TITLE)}</h1>
+<div style="font-size:13px;line-height:1.5;">${escapeHtml(report.clinicName)}</div></td></tr></table></td>
+<td class="row week" align="right" style="padding-left:12px;"><div style="display:inline-block;background:${COLOURS.white};border-radius:10px;padding:7px 12px;text-align:left;font-size:14px;line-height:1.4;font-weight:bold;color:${COLOURS.brand};"><span style="font-size:12px;font-weight:normal;color:${COLOURS.ink};">${WEEK_LABEL}</span><br>${escapeHtml(weekLabel(report))}</div></td></tr></table></td></tr>
 <tr><td class="pad" style="padding:22px 28px;">
 <p style="margin:0 0 10px;font-size:14px;line-height:1.5;">${escapeHtml(greeting(report))}</p>
-<h2 style="margin:0;font-size:17px;line-height:1.4;font-weight:bold;">${escapeHtml(opening.headline)}</h2>
-${opening.support === '' ? '' : `<p style="margin:4px 0 0;font-size:14px;line-height:1.5;color:${COLOURS.muted};">${escapeHtml(opening.support)}</p>`}
+<h2 style="margin:0;font-size:17px;line-height:1.4;font-weight:bold;">${escapeHtml(openingOf(report))}</h2>
 <div style="height:18px;font-size:0;line-height:0;">&nbsp;</div>
 ${mainFigure(main)}
 <div style="height:16px;font-size:0;line-height:0;">&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${card(second)}<td width="4%" style="font-size:0;line-height:0;">&nbsp;</td>${card(third)}</tr></table>
-<p style="margin:20px 0 0;font-size:14px;line-height:1.6;">${escapeHtml(ATTACHED)}<br>${escapeHtml(SIGN_OFF[0])} <strong>${escapeHtml(SIGN_OFF[1])}</strong></p></td></tr>
+<p style="margin:20px 0 0;font-size:14px;line-height:1.6;">${escapeHtml(ATTACHED)}</p>
+${signature()}</td></tr>
 <tr><td class="pad" style="padding:12px 28px;background:${COLOURS.panel};border-top:1px solid ${COLOURS.border};font-size:12px;line-height:1.5;color:${COLOURS.muted};">${escapeHtml(EMAIL_FOOTNOTE)}</td></tr>
 </table></td></tr></table></body></html>`;
 };
 
-export const renderText = (report: WeeklyReport): string => {
-  const opening = openingOf(report);
-  return [
+export const renderText = (report: WeeklyReport): string =>
+  [
     `${TITLE}: ${report.clinicName}`,
     `${WEEK_LABEL} ${weekLabel(report)}`,
     '',
     greeting(report),
     '',
-    opening.headline,
-    ...(opening.support === '' ? [] : [opening.support]),
+    openingOf(report),
     '',
     ...resultsOf(report).map(resultLine),
     '',
@@ -456,4 +465,3 @@ export const renderText = (report: WeeklyReport): string => {
     '',
     EMAIL_FOOTNOTE,
   ].join('\n');
-};

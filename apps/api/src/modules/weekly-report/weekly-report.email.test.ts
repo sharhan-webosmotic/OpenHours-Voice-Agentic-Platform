@@ -18,6 +18,7 @@ import { renderReportPdf } from './weekly-report.pdf.js';
 
 const figures = (over: Partial<WeekFigures> = {}): WeekFigures => ({
   callsAnswered: 42,
+  callSeconds: 5_390,
   aiBookings: 18,
   deskBookings: 25,
   aiBilledMinor: 8_400_000,
@@ -71,13 +72,10 @@ describe('the weekly report email (D-048)', () => {
     for (const words of [
       '14 to 20 December 2026',
       'Dear Sudhir Heart Care team,',
-      'Your patients reached out. Your AI receptionist was there for them.',
-      'Behind these numbers are people who needed a doctor and got an appointment.',
+      'It was a pleasure taking care of your patients’ calls last week.',
       '₹84,000',
       'of ₹2,10,000',
-      '₹12,000 more than the week before',
       'of 43',
-      '6 more than the week before',
       'The full report is in the attached PDF.',
     ]) {
       expect(html).toContain(words);
@@ -95,7 +93,18 @@ describe('the weekly report email (D-048)', () => {
       'Billed from appointments your AI receptionist booked: ₹84,000 of ₹2,10,000. 40% of everything your clinic billed.',
     );
     expect(text).toContain('Appointments booked by AI: 18 of 43.');
-    expect(text).toContain('Calls answered by AI: 42. Without your front desk picking up.');
+    expect(text).toContain('Calls answered by AI: 42 calls. 90 minutes.');
+  });
+
+  it('says how long the calls ran, to the nearest minute', () => {
+    const minutes = (callSeconds: number): string | undefined =>
+      resultsOf({ ...report(), current: figures({ callSeconds }) })[1].share;
+
+    expect(minutes(10_606)).toBe('177 minutes');
+    expect(minutes(125_000)).toBe('2,083 minutes');
+    expect(minutes(60)).toBe('1 minute');
+    expect(minutes(20)).toBe('under 1 minute');
+    expect(minutes(0)).toBe('');
   });
 
   it('sets large the strongest thing that is true: the money, the bookings, then the calls', () => {
@@ -110,26 +119,33 @@ describe('the weekly report email (D-048)', () => {
   });
 
   it('opens with words that are true of the week', () => {
-    const opening = (over: Partial<WeekFigures>) =>
+    const opening = (over: Partial<WeekFigures>): string =>
       openingOf({ ...report(), current: figures(over) });
 
     // Nobody called: it does not say anybody did.
-    expect(opening({ callsAnswered: 0 }).headline).toBe(
-      'Your AI receptionist kept working for your clinic.',
+    expect(opening({ callsAnswered: 0 })).toBe('It was a pleasure helping your clinic last week.');
+    expect(opening({ callsAnswered: 0, aiBookings: 0, aiBilledMinor: 0 })).toBe(
+      'It was a quiet week for your AI receptionist.',
     );
-    // Nobody was given an appointment: it does not say anybody was.
-    expect(opening({ aiBookings: 0 }).support).toBe('');
   });
 
-  it('says a lower week and an unchanged one plainly', () => {
-    const text = renderText({
-      ...report(),
-      previous: figures({ callsAnswered: 42, aiBookings: 20, aiBilledMinor: 9_000_000 }),
-    });
+  it('leaves the comparison with the week before to the PDF', () => {
+    for (const body of [renderHtml(report()), renderText(report())]) {
+      expect(body).not.toMatch(/week before|previous week|more|fewer|less/i);
+    }
+    expect(resultsOf(report()).map((result) => [result.change, result.before])).toEqual([
+      ['₹12,000 more (17%)', 'Previous week: ₹72,000'],
+      ['6 more (17%)', 'Previous week: 36'],
+      ['4 more (29%)', 'Previous week: 14'],
+    ]);
+  });
 
-    expect(text).toContain('Same as the week before.');
-    expect(text).toContain('2 fewer than the week before.');
-    expect(text).toContain('₹6,000 less than the week before.');
+  it('shows the logo once, at the top, and signs off in words', () => {
+    const html = renderHtml(report());
+
+    expect(html.match(/<img /g)).toHaveLength(1);
+    expect(html.slice(html.indexOf('Kind regards,'))).not.toContain('<img ');
+    expect(html).toContain('The ClinicAI Team');
   });
 
   it('is for reading only: it has nothing to click', () => {
@@ -187,6 +203,7 @@ describe('the weekly report email (D-048)', () => {
       ...report(),
       current: figures({
         callsAnswered: 0,
+        callSeconds: 0,
         aiBookings: 0,
         deskBookings: 0,
         aiBilledMinor: 0,
@@ -198,7 +215,7 @@ describe('the weekly report email (D-048)', () => {
     const text = renderText(empty);
 
     expect(text).toContain('It was a quiet week for your AI receptionist.');
-    expect(text).toContain('Calls answered by AI: 0.');
+    expect(text).toContain('Calls answered by AI: 0 calls.');
     expect(text).toContain('No appointments were booked at your clinic.');
     expect(summary(empty)).toContain('It was a quiet week, with no calls answered');
     expect(renderHtml(empty)).not.toContain('(0%)');
