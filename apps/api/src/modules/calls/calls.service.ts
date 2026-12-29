@@ -56,6 +56,11 @@ export type CallView = {
   readonly hasRecording: boolean;
   readonly verification: 'UNCHECKED' | 'VERIFIED' | 'NOT_FOUND';
   /**
+   * Who hung up: the caller, the voice agent, or neither. Null until the call is verified
+   * against Sarvam's interactions list. It says nothing about the caller, so every reader sees it.
+   */
+  readonly endedBy: 'CALLER' | 'AGENT' | 'OTHER' | null;
+  /**
    * Sarvam's summary of the call and the name the caller gave, from the agent's output
    * variables (2026-11-30). PHI, so null for a platform role, as the numbers are.
    */
@@ -106,6 +111,7 @@ const toView = (row: repository.CallRow, registered: ReadonlyMap<string, Date>):
   // Whether Sarvam's own records hold the call (D-006, after the fact). Independent of the
   // recording: a clinic that does not record has real calls with no audio.
   verification: row.verification,
+  endedBy: row.endedBy,
   summary: row.summary,
   callerName: row.callerName,
   knownCaller: isKnownCaller(row, registered),

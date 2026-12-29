@@ -329,6 +329,7 @@ export const call: CallView = {
   appointmentId: APPOINTMENT_ID,
   hasRecording: true,
   verification: 'VERIFIED',
+  endedBy: 'CALLER',
   summary: null,
   callerName: null,
   knownCaller: true,

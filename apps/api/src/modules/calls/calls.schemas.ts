@@ -65,6 +65,8 @@ const callViewSchema = z.object({
   hasRecording: z.boolean(),
   /** Whether Sarvam's interactions list holds the call. NOT_FOUND is the one to flag. */
   verification: z.enum(['UNCHECKED', 'VERIFIED', 'NOT_FOUND']),
+  /** Who hung up. Null until the call is verified, and on calls from before it was stored. */
+  endedBy: z.enum(['CALLER', 'AGENT', 'OTHER']).nullable(),
   /** Sarvam's summary and the name the caller gave. PHI; null for a platform role. */
   summary: z.string().nullable(),
   callerName: z.string().nullable(),

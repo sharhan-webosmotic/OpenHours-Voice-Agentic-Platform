@@ -34,6 +34,7 @@ import {
   saidOnTheCall,
   directionLabel,
   durationLabel,
+  endedByLabel,
   outcomeBadge,
   outcomeLabel,
   statusBadge,
@@ -376,7 +377,7 @@ export const CallsPage = () => {
         </div>
       </div>
 
-      {(isLoading || clinicLoading) && <TableSkeleton label="Loading the calls" columns={6} />}
+      {(isLoading || clinicLoading) && <TableSkeleton label="Loading the calls" columns={7} />}
 
       {isError && (
         <div className="flex flex-col items-start gap-3">
@@ -432,7 +433,15 @@ export const CallsPage = () => {
         <>
           <Table
             caption="Calls at this clinic, newest first"
-            head={['Time & date', 'Caller', 'Call type', 'Outcome', 'Duration', 'Actions']}
+            head={[
+              'Time & date',
+              'Caller',
+              'Call type',
+              'Outcome',
+              'Duration',
+              'Ended by',
+              'Actions',
+            ]}
             stacked
           >
             {data.items.map((call) => {
@@ -520,6 +529,11 @@ export const CallsPage = () => {
                   </Cell>
                   <Cell className="max-md:order-4 max-md:justify-self-end">
                     <span className="tabular-nums">{durationLabel(call.durationSeconds)}</span>
+                  </Cell>
+                  <Cell className="max-md:order-5">
+                    <span className="whitespace-nowrap text-default">
+                      {endedByLabel(call.endedBy)}
+                    </span>
                   </Cell>
                   <Cell className="max-md:order-6 max-md:justify-self-end">
                     <span className="flex items-center gap-2">
