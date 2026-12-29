@@ -161,7 +161,7 @@ describe('the weekly report email (D-048)', () => {
       expect(body).not.toContain('It answered 42 calls');
     }
     expect(summary(report())).toContain(
-      'It answered 42 calls and booked 18 appointments, which is 42% of all appointments booked. Completed visits from its bookings were billed at ₹84,000.',
+      'It answered 42 calls. Of the week’s 43 appointments, it had booked 18 (42%). Completed visits from its bookings were billed at ₹84,000.',
     );
     expect(dayLine(report())).toBe('Tuesday was the busiest day, with 9 calls.');
     expect(attentionLine(report())).toContain('2 calls were missed, cut short or flagged');
@@ -194,7 +194,14 @@ describe('the weekly report email (D-048)', () => {
     }
     const one = figures({ callsAnswered: 1, aiBookings: 1, deskBookings: 3, aiBilledMinor: 0 });
     expect(summary({ ...report(), current: one })).toBe(
-      'Here is the summary of your AI receptionist’s work for 14 to 20 December 2026. It answered 1 call and booked 1 appointment, which is 25% of all appointments booked.',
+      'Here is the summary of your AI receptionist’s work for 14 to 20 December 2026. It answered 1 call. Of the week’s 4 appointments, it had booked 1 (25%).',
+    );
+  });
+
+  it('says there were no appointments, rather than none of none', () => {
+    const calls = figures({ aiBookings: 0, deskBookings: 0, aiBilledMinor: 0 });
+    expect(summary({ ...report(), current: calls })).toContain(
+      'It answered 42 calls. There were no appointments during the week.',
     );
   });
 
@@ -216,7 +223,7 @@ describe('the weekly report email (D-048)', () => {
 
     expect(text).toContain('It was a quiet week for your AI receptionist.');
     expect(text).toContain('Calls answered by AI: 0 calls.');
-    expect(text).toContain('No appointments were booked at your clinic.');
+    expect(text).toContain('There were no appointments at your clinic.');
     expect(summary(empty)).toContain('It was a quiet week, with no calls answered');
     expect(renderHtml(empty)).not.toContain('(0%)');
   });

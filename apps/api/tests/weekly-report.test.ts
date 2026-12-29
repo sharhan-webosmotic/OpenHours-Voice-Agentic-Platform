@@ -292,6 +292,70 @@ describe('the scheduled run', () => {
     expect(record?.metadata).toEqual({ week: '2026-12-14', recipients: 2, test: false });
   }, 120_000);
 
+  it('counts the same appointments and money as the Reports page for the same dates', async () => {
+    // Booked in the reported week for a visit after it: in neither. The first version counted it.
+    const later = uuidV7();
+    await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.create({
+        data: {
+          id: later,
+          organisationId: clinic.organisationId,
+          patientId: clinic.ids.patients ?? '',
+          doctorId: clinic.ids.doctors ?? '',
+          serviceId: clinic.ids.services ?? '',
+          startAt: new Date('2026-12-30T05:00:00.000Z'),
+          endAt: new Date('2026-12-30T05:30:00.000Z'),
+          createdAt: new Date('2026-12-16T05:00:00.000Z'),
+          status: 'CONFIRMED',
+          source: 'VOICE_AGENT',
+        },
+      }),
+    );
+    // A cancelled visit in the week: the Reports page lists it, so both count it.
+    await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.create({
+        data: {
+          id: uuidV7(),
+          organisationId: clinic.organisationId,
+          patientId: clinic.ids.patients ?? '',
+          doctorId: clinic.ids.doctors ?? '',
+          serviceId: clinic.ids.services ?? '',
+          startAt: new Date('2026-12-17T05:00:00.000Z'),
+          endAt: new Date('2026-12-17T05:30:00.000Z'),
+          status: 'CANCELLED',
+          source: 'DASHBOARD',
+        },
+      }),
+    );
+    await asPlatform(ownerClient(), (tx) =>
+      tx.organisation.update({
+        where: { id: clinic.organisationId },
+        data: {
+          settings: {
+            weeklyReport: { enabled: true, recipients: ['same@clinic.test'], lastSentWeek: null },
+          },
+        },
+      }),
+    );
+
+    await sendDueReports(mailer, monday);
+    const text = sent.find((email) => email.to.includes('same@clinic.test'))?.text ?? '';
+    const page = await request(app)
+      .get('/api/v1/reports/appointments?from=2026-12-14&to=2026-12-20')
+      .set('Authorization', `Bearer ${await tokenFor(ownerEmail)}`);
+    const { summary } = jsonBody<{ summary: readonly { label: string; value: string }[] }>(page);
+    const onPage = (label: string): string =>
+      summary.find((item) => item.label === label)?.value ?? 'missing';
+
+    expect(onPage('Appointments')).toBe('3');
+    expect(onPage('Booked by the AI receptionist')).toBe('1');
+    expect(text).toContain(
+      `${onPage('Booked by the AI receptionist')} of ${onPage('Appointments')}.`,
+    );
+    expect(onPage('Amount charged').replace('Rs ', '₹')).toBe('₹1,000');
+    expect(text).toContain('₹300 of ₹1,000.');
+  }, 120_000);
+
   it('sends nothing before 9:00 AM on Monday', async () => {
     const before = sent.length;
     await asPlatform(ownerClient(), (tx) =>

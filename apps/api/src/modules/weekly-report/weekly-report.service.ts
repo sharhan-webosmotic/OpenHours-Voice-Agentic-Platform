@@ -44,13 +44,13 @@ const facts = async (
   week: ReportWeek,
 ): Promise<WeekFacts> => {
   const visits = { gte: week.from, lt: week.to };
-  const [calls, bookings, aiBilledMinor, totalBilledMinor] = await Promise.all([
+  const [calls, appointments, aiBilledMinor, totalBilledMinor] = await Promise.all([
     analytics.callsBetween(db, organisationId, week.from, week.to, undefined),
-    analytics.appointmentsCreated(db, organisationId, week.from, week.to, undefined),
+    analytics.countAppointmentsVisiting(db, organisationId, visits),
     analytics.sumAiVisitCharges(db, organisationId, undefined, visits),
     analytics.sumAllVisitCharges(db, organisationId, visits),
   ]);
-  return { calls, bookings, aiBilledMinor, totalBilledMinor };
+  return { calls, appointments, aiBilledMinor, totalBilledMinor };
 };
 
 const buildReport = async (

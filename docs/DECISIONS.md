@@ -1638,9 +1638,16 @@ figure and the two cards), then adds:
   attention" rule;
 - calls answered on each day beside the same day of the week before, on the clinic's calendar;
 - the week's appointments and amount billed, each split between the AI receptionist and the front
-  desk, with each one's share as a percentage (a reschedule is not a new booking).
+  desk, with each one's share as a percentage (by visit date, as below).
 
 What the calls were about is left out: nothing writes `calls.outcome` for a real call yet.
+
+**An appointment belongs to the week its visit is in (amended 2026-12-29):** the first version counted
+appointments by the day they were booked, while the billed amount was by the day of the visit. An
+owner comparing the email with the Reports page for the same dates found 23 in one and 19 in the
+other. Both are now by visit date, whatever the appointment's status, which is what the Reports page
+counts, and a test compares the two. The Overview's "AI Bookings" card still counts bookings by the
+day they were made, so it can differ from this email.
 
 **It reports and never sells (amended 2026-12-28, at the product owner's request):** the first
 version said the calls came "while your clinic was closed" and that "without it, these patients

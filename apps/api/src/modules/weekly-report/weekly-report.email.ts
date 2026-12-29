@@ -90,13 +90,17 @@ export const summary = (report: WeeklyReport): string => {
   const now = report.current;
   const opening = `Here is the summary of your AI receptionist’s work for ${weekLabel(report)}.`;
   if (now.callsAnswered === 0 && now.aiBookings === 0 && now.aiBilledMinor === 0) {
-    return `${opening} It was a quiet week, with no calls answered and no appointments booked.`;
+    return `${opening} It was a quiet week, with no calls answered and no visits from its bookings.`;
   }
   const [ai] = splitsOf(now)[0].parts;
-  const share = now.aiBookings === 0 ? '' : `, which is ${ai.share} of all appointments booked`;
+  const total = now.aiBookings + now.deskBookings;
+  const share = now.aiBookings === 0 ? '' : ` (${ai.share})`;
   const work =
-    `It answered ${plural(now.callsAnswered, 'call', 'calls')} and booked ` +
-    `${plural(now.aiBookings, 'appointment', 'appointments')}${share}.`;
+    `It answered ${plural(now.callsAnswered, 'call', 'calls')}. ` +
+    (total === 0
+      ? 'There were no appointments during the week.'
+      : `Of the week’s ${plural(total, 'appointment', 'appointments')}, ` +
+        `it had booked ${String(now.aiBookings)}${share}.`);
   return now.aiBilledMinor > 0
     ? `${opening} ${work} Completed visits from its bookings were billed at ${money(now.aiBilledMinor)}.`
     : `${opening} ${work}`;
@@ -203,7 +207,7 @@ const splitFrom = (
 
 /** The clinic's own totals for the week, and who they came from: appointments, then money. */
 export const splitsOf = (now: WeekFigures): readonly [Split, Split] => [
-  splitFrom('All appointments booked', now.aiBookings, now.aiBookings + now.deskBookings, String),
+  splitFrom('All appointments', now.aiBookings, now.aiBookings + now.deskBookings, String),
   splitFrom('Total amount billed', now.aiBilledMinor, now.totalBilledMinor, money),
 ];
 
@@ -230,14 +234,14 @@ export const CLOSING = 'Thank you for trusting ClinicAI with your patients’ ca
 export const SIGN_OFF = ['Kind regards,', 'The ClinicAI Team'] as const;
 
 export const FOOTNOTE =
-  'Amount billed is the total of bills for visits completed during the week, including visits ' +
-  'booked in earlier weeks. This report contains totals only. It does not include patient names ' +
+  'Appointments and amounts are for visits during the week, including those booked earlier, as on ' +
+  'the Reports page of your dashboard. This report contains totals only. It does not include patient names ' +
   'or phone numbers.';
 
 export const WEEK_LABEL = 'Report for the week of';
 const ATTACHED = 'The full report is in the attached PDF.';
 const EMAIL_FOOTNOTE =
-  'The amount billed is for visits completed during the week, including those booked earlier.';
+  'Appointments and amounts are for visits during the week, including those booked earlier.';
 
 /** The line the email and the PDF open with: people writing to people, and true of the week. */
 export const openingOf = ({ current: now }: WeeklyReport): string => {
@@ -316,7 +320,7 @@ export const resultsOf = ({
     ...partOf(
       appointments,
       'all appointments at your clinic',
-      'No appointments were booked at your clinic',
+      'There were no appointments at your clinic',
     ),
   };
   const minutes = talkTime(current.callSeconds);

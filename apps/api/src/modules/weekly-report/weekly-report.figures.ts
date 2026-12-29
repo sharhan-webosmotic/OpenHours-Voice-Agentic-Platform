@@ -7,15 +7,16 @@ import {
   type ClinicDay,
 } from '@clinicai/shared';
 import { UNANSWERED_CALL_STATUSES } from '../calls/calls.repository.js';
-import type { AppointmentFact, CallFact } from '../analytics/analytics.repository.js';
+import type { CallFact } from '../analytics/analytics.repository.js';
 
 /**
  * What the weekly report says, worked out from facts (D-048). No database here, so every rule is
  * tested on its own.
  *
- * THE SAME COUNTING AS THE OVERVIEW: a call answered is an incoming call that completed; a booking
- * is an appointment MADE that week, and a reschedule's new row is not a new booking; money from AI
- * bookings is D-023's (bills of completed visits the agent booked, by visit date).
+ * THE SAME COUNTING AS THE REPORTS PAGE: an appointment belongs to the week its VISIT is in, never
+ * the week it was booked, so an owner who opens Reports for the same dates finds the same numbers.
+ * A call answered is an incoming call that completed. Money from AI bookings is D-023's (bills of
+ * completed visits the agent booked), by visit date too.
  */
 
 export type ReportWeek = {
@@ -44,7 +45,8 @@ export const weekStarting = (monday: ClinicDay, timeZone: string): ReportWeek =>
 
 export type WeekFacts = {
   readonly calls: readonly CallFact[];
-  readonly bookings: readonly AppointmentFact[];
+  /** By visit date: how many there were, and how many of those the agent booked. */
+  readonly appointments: { readonly byAgent: number; readonly total: number };
   readonly aiBilledMinor: number;
   readonly totalBilledMinor: number;
 };
@@ -54,9 +56,9 @@ export type WeekFigures = {
   readonly callsAnswered: number;
   /** How long those calls ran, together. */
   readonly callSeconds: number;
-  /** Appointments the agent booked that week. */
+  /** The week's appointments, by visit date, that the agent booked. */
   readonly aiBookings: number;
-  /** Appointments the front desk booked that week. */
+  /** The week's appointments, by visit date, that the front desk booked. */
   readonly deskBookings: number;
   /** What the visits the agent booked were billed (D-023). */
   readonly aiBilledMinor: number;
@@ -64,20 +66,16 @@ export type WeekFigures = {
   readonly totalBilledMinor: number;
 };
 
-const AGENT = 'VOICE_AGENT';
-
 const answered = (call: CallFact): boolean =>
   call.direction === 'INBOUND' && call.status === 'COMPLETED';
 
 export const figuresOf = (facts: WeekFacts): WeekFigures => {
   const calls = facts.calls.filter(answered);
-  // A booking is the row a person made; a reschedule's new row is not a new booking.
-  const made = facts.bookings.filter((booking) => booking.rescheduledFromId === null);
   return {
     callsAnswered: calls.length,
     callSeconds: calls.reduce((total, call) => total + (call.durationSeconds ?? 0), 0),
-    aiBookings: made.filter((booking) => booking.source === AGENT).length,
-    deskBookings: made.filter((booking) => booking.source !== AGENT).length,
+    aiBookings: facts.appointments.byAgent,
+    deskBookings: facts.appointments.total - facts.appointments.byAgent,
     aiBilledMinor: facts.aiBilledMinor,
     totalBilledMinor: facts.totalBilledMinor,
   };

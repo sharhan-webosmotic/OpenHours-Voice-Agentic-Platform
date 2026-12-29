@@ -99,6 +99,23 @@ export const appointmentsCreated = async (
   }));
 };
 
+/**
+ * Appointments whose VISIT is in the dates, whatever their status and whenever they were booked:
+ * the same rows the Reports page counts, so the weekly report and that page agree.
+ */
+export const countAppointmentsVisiting = async (
+  db: TenantDb,
+  organisationId: string,
+  visitDates: VisitDates,
+): Promise<{ readonly byAgent: number; readonly total: number }> => {
+  const where = { organisationId, startAt: visitDates };
+  const [byAgent, total] = await Promise.all([
+    db.appointment.count({ where: { ...where, source: 'VOICE_AGENT' } }),
+    db.appointment.count({ where }),
+  ]);
+  return { byAgent, total };
+};
+
 export type CallFact = {
   readonly at: Date;
   readonly status: string;

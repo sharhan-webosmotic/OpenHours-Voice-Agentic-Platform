@@ -22,7 +22,7 @@ describe('the week a report covers (D-048)', () => {
 });
 
 describe('the figures', () => {
-  it('counts as the overview does: answered calls, bookings made, and no reschedule twice', () => {
+  it('counts answered calls, and splits the week’s appointments between the agent and the desk', () => {
     const at = new Date('2026-12-14T13:00:00.000Z');
     const call = {
       at,
@@ -31,7 +31,6 @@ describe('the figures', () => {
       needsAttention: false,
       durationSeconds: 90,
     };
-    const booking = { createdAt: at, status: 'CONFIRMED' };
     const figures = figuresOf({
       calls: [
         { ...call, status: 'COMPLETED' },
@@ -39,11 +38,7 @@ describe('the figures', () => {
         { ...call, status: 'COMPLETED', durationSeconds: null },
         { ...call, status: 'MISSED' },
       ],
-      bookings: [
-        { ...booking, source: 'VOICE_AGENT', rescheduledFromId: null },
-        { ...booking, source: 'VOICE_AGENT', rescheduledFromId: 'moved' },
-        { ...booking, source: 'DASHBOARD', rescheduledFromId: null },
-      ],
+      appointments: { byAgent: 2, total: 19 },
       aiBilledMinor: 600_000,
       totalBilledMinor: 900_000,
     });
@@ -51,8 +46,8 @@ describe('the figures', () => {
     expect(figures).toEqual({
       callsAnswered: 2,
       callSeconds: 90,
-      aiBookings: 1,
-      deskBookings: 1,
+      aiBookings: 2,
+      deskBookings: 17,
       aiBilledMinor: 600_000,
       totalBilledMinor: 900_000,
     });
