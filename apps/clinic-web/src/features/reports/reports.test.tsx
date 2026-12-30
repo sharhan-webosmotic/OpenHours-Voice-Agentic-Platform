@@ -449,10 +449,8 @@ describe('the reports page', () => {
 
   it('previews a quick period as soon as it is chosen, and shows it as chosen', async () => {
     /**
-     * A FIXED DAY, mid-month. The page opens on this month, and on the 7th "This month" and
-     * "Last 7 days" are the same seven days, so "Last 7 days" is rightly already chosen and
-     * this test failed on the 7th of every month (CI, 2026-12-07). Only `Date` is faked, so
-     * the timers user-event and the queries wait on still run.
+     * A FIXED DAY, mid-month, when no two quick periods are the same days. Only `Date` is faked,
+     * so the timers user-event and the queries wait on still run.
      */
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-18T06:30:00.000Z'));
@@ -492,6 +490,33 @@ describe('the reports page', () => {
     await setRange('2020-01-01', '2020-01-31');
 
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it.each([
+    // The day, and the period that is the same days as "This month" on it.
+    ['2026-12-30T06:30:00.000Z', 'Last 30 days'],
+    ['2026-12-07T06:30:00.000Z', 'Last 7 days'],
+    ['2026-12-01T06:30:00.000Z', 'Today'],
+  ])('lights one quick period when two are the same days (%s)', async (now, twin) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(now));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    renderWith(<ReportsPage />, signedIn(), ['/reports']);
+
+    const periods = await screen.findByRole('group', { name: 'Quick periods' });
+    const lit = () =>
+      within(periods)
+        .getAllByRole('button', { pressed: true })
+        .map((button) => button.textContent);
+
+    // It opens on this month, and then whichever of the two was clicked is the one lit.
+    expect(lit()).toEqual(['This month']);
+    await userEvent.click(within(periods).getByRole('button', { name: twin }));
+    expect(lit()).toEqual([twin]);
+    await userEvent.click(within(periods).getByRole('button', { name: 'This month' }));
+    expect(lit()).toEqual(['This month']);
   });
 
   it('switches the report at once when another is chosen', async () => {

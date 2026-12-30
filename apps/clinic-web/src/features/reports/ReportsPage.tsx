@@ -61,6 +61,22 @@ const presets = (today: string): readonly { readonly label: string; readonly ran
   ];
 };
 
+/** The period the page opens on, and the one shown as chosen when nobody has clicked another. */
+const OPENING_PERIOD = 'This month';
+
+/**
+ * The ONE quick period to show as chosen, or none when the dates are nobody's.
+ *
+ * Two can be the same days: on the 30th, "This month" and "Last 30 days" both run from the 1st,
+ * and marking every match lit both. The one that was clicked wins.
+ */
+const chosenPeriod = (today: string, range: Range, clicked: string): string | undefined => {
+  const same = presets(today).filter(
+    (preset) => preset.range.from === range.from && preset.range.to === range.to,
+  );
+  return (same.find((preset) => preset.label === clicked) ?? same[0])?.label;
+};
+
 export const ReportsPage = () => {
   const { data: clinic, isLoading } = useClinic();
 
@@ -86,6 +102,7 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
   const [type, setType] = useState<ReportKind>(shown.type);
   const [from, setFrom] = useState(shown.from);
   const [to, setTo] = useState(shown.to);
+  const [clicked, setClicked] = useState(OPENING_PERIOD);
   const [rangeError, setRangeError] = useState<string | undefined>(undefined);
 
   const report = useReportQuery(shown);
@@ -106,6 +123,7 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
     setParams({ type: next.type, from: next.from, to: next.to }, { replace: true });
   };
 
+  const period = chosenPeriod(today, { from, to }, clicked);
   const draftDiffers = shown.type !== type || shown.from !== from || shown.to !== to;
 
   const downloadPdf = async (): Promise<void> => {
@@ -187,13 +205,14 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
           />
           <div className="flex flex-wrap gap-1.5" aria-label="Quick periods" role="group">
             {presets(today).map((preset) => {
-              const chosen = preset.range.from === from && preset.range.to === to;
+              const chosen = preset.label === period;
               return (
                 <button
                   key={preset.label}
                   type="button"
                   aria-pressed={chosen}
                   onClick={() => {
+                    setClicked(preset.label);
                     setFrom(preset.range.from);
                     setTo(preset.range.to);
                     show({ type, ...preset.range });
