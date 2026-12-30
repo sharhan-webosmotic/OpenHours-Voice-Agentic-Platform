@@ -114,15 +114,19 @@ export {
 
 export {
   groupReportSummary,
+  REPORT_BOOKED_BY,
   REPORT_KPI_CARDS,
   REPORT_KPI_OTHER_HEADING,
   REPORT_MAX_RANGE_DAYS,
   REPORT_MAX_ROWS,
   REPORT_TYPES,
+  reportQuerySchema,
   reportRangeSchema,
+  type ReportBookedBy,
   type ReportKpiCard,
   type ReportKpiFigure,
   type ReportKpiTone,
+  type ReportQuery,
   type ReportRange,
   type ReportType,
 } from './report.js';

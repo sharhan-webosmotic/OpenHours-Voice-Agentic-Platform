@@ -81,7 +81,11 @@ beforeAll(async () => {
     });
 
     // Midday UTC on days well apart, so no booking overlaps the fixture's own.
-    const book = (offset: number, status: 'CANCELLED' | 'COMPLETED' | 'CONFIRMED') => {
+    const book = (
+      offset: number,
+      status: 'CANCELLED' | 'COMPLETED' | 'CONFIRMED',
+      source: 'DASHBOARD' | 'VOICE_AGENT' = 'DASHBOARD',
+    ) => {
       const start = new Date(`${day(offset)}T06:30:00.000Z`);
       return tx.appointment.create({
         data: {
@@ -92,14 +96,14 @@ beforeAll(async () => {
           startAt: start,
           endAt: new Date(start.getTime() + 15 * 60_000),
           status,
-          source: 'DASHBOARD',
+          source,
           ...(status === 'CANCELLED' ? { cancelledAt: new Date() } : {}),
         },
       });
     };
     await book(-20, 'CANCELLED');
     await book(-10, 'COMPLETED');
-    await book(-5, 'CONFIRMED');
+    await book(-5, 'CONFIRMED', 'VOICE_AGENT');
   });
 }, 180_000);
 
@@ -252,6 +256,59 @@ describe('the reports', () => {
     expect(JSON.stringify(audited?.metadata)).not.toContain('Synthetic History Patient');
   }, 120_000);
 
+  it('holds only the appointments booked by whoever was asked for, and says so', async () => {
+    const token = await tokenFor('owner');
+    const read = async (bookedBy: string) =>
+      jsonBody<Document>(
+        await request(app)
+          .get(`/api/v1/reports/appointments?from=${day(-30)}&to=${day(1)}${bookedBy}`)
+          .set('Authorization', `Bearer ${token}`),
+      );
+    const [everyone, agent, desk] = await Promise.all([
+      read(''),
+      read('&bookedBy=VOICE_AGENT'),
+      read('&bookedBy=DASHBOARD'),
+    ]);
+    const bookers = (document: Document) => [...new Set(document.rows.map((row) => row.bookedBy))];
+
+    expect(everyone.title).toBe('Appointments report');
+    expect(agent.title).toBe('Appointments booked by the AI receptionist');
+    expect(bookers(agent)).toEqual(['AI receptionist']);
+    expect(desk.title).toBe('Appointments booked by the clinic desk');
+    expect(bookers(desk)).toEqual(['Clinic desk']);
+    expect(agent.rows.length + desk.rows.length).toBe(everyone.rows.length);
+    // The figures are the filtered rows' own, not the whole period's.
+    expect(agent.summary.find((item) => item.label === 'Appointments')?.value).toBe(
+      String(agent.rows.length),
+    );
+    // Still a follow-up: the visit before it is counted although this report does not hold it.
+    expect(agent.rows.find((row) => row.patient === HISTORY_PATIENT)?.visitType).toBe('Follow-up');
+  }, 120_000);
+
+  it('names a filtered file for its filter, and audits which it was', async () => {
+    const response = await request(app)
+      .get(`/api/v1/reports/appointments/xlsx?from=${day(-30)}&to=${day(1)}&bookedBy=VOICE_AGENT`)
+      .set('Authorization', `Bearer ${await tokenFor('owner')}`);
+
+    expect(response.status).toBe(200);
+    const body = jsonBody<{ fileName: string; contentBase64: string }>(response);
+    expect(body.fileName).toBe(`appointments-report-ai-receptionist-${day(-30)}-to-${day(1)}.xlsx`);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(new Uint8Array(Buffer.from(body.contentBase64, 'base64')).buffer);
+    expect(workbook.getWorksheet('Report')?.getCell(1, 1).value).toContain(
+      'Appointments booked by the AI receptionist',
+    );
+
+    const audited = await asPlatform(ownerClient(), (tx) =>
+      tx.auditLog.findFirst({
+        where: { organisationId: clinic.organisationId, action: 'report.exported' },
+        orderBy: { createdAt: 'desc' },
+        select: { metadata: true },
+      }),
+    );
+    expect(audited?.metadata).toMatchObject({ bookedBy: 'VOICE_AGENT', format: 'xlsx' });
+  }, 120_000);
+
   it('returns the Excel workbook, one value per column, and audits the export', async () => {
     const response = await request(app)
       .get(`/api/v1/reports/patients/xlsx?from=${day(-30)}&to=${day(1)}`)
@@ -295,6 +352,18 @@ describe('who may read a report', () => {
     const token = await tokenFor('owner');
     expect((await report(token, 'patients', day(0), day(-1))).status).toBe(400);
     expect((await report(token, 'patients', day(-400), day(0))).status).toBe(400);
+  });
+
+  it('refuses a booker it does not know, and one for a report nobody books', async () => {
+    const token = await tokenFor('owner');
+    const ask = (path: string) =>
+      request(app)
+        .get(`/api/v1/reports/${path}&from=${day(-30)}&to=${day(1)}`)
+        .set('Authorization', `Bearer ${token}`);
+
+    expect((await ask('appointments?bookedBy=SOMEBODY')).status).toBe(400);
+    expect((await ask('calls?bookedBy=VOICE_AGENT')).status).toBe(400);
+    expect((await ask('patients/pdf?bookedBy=DASHBOARD')).status).toBe(400);
   });
 
   it('refuses a report type that does not exist', async () => {

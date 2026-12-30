@@ -961,6 +961,13 @@ Counts and amounts are written as numbers so they can be added up. Text is writt
 never as a formula. Delivery follows `REPORT_PDF_DELIVERY` exactly as the PDF does, with the key
 ending in `.xlsx`. It uses `exceljs`, already a dependency for D-030.
 
+**"Booked by" on the appointments report (added 2026-12-30, at the product owner's request):**
+everyone, the AI receptionist or the clinic desk, as `?bookedBy=VOICE_AGENT` or `DASHBOARD`. The
+rows, the cards, the PDF and the workbook all hold only those appointments. The report's title says
+so on every page and the file name carries it, because a file that has left the platform must not be
+read as every appointment. An appointment the agent booked and the desk later moved stays the
+agent's, as the "Booking details" column shows it. The other two reports refuse the filter.
+
 **Why:** the clinic asked for exportable reports; storage is not settled for every environment,
 and a feature that only works once it is would not work today.
 
