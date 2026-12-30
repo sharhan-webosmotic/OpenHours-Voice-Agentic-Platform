@@ -36,6 +36,21 @@ export const reportRangeSchema = z
 
 export type ReportRange = z.infer<typeof reportRangeSchema>;
 
+/** Who can be picked in the appointments report's "Booked by": the agent or the front desk. */
+export const REPORT_BOOKED_BY = ['VOICE_AGENT', 'DASHBOARD'] as const;
+
+export type ReportBookedBy = (typeof REPORT_BOOKED_BY)[number];
+
+/**
+ * What a report is asked for with. `bookedBy` is for the appointments report alone, and absent
+ * means every appointment, however it was booked.
+ */
+export const reportQuerySchema = reportRangeSchema.safeExtend({
+  bookedBy: z.enum(REPORT_BOOKED_BY).optional(),
+});
+
+export type ReportQuery = z.infer<typeof reportQuerySchema>;
+
 /**
  * A summary figure's status, drawn as a coloured dot beside its label. The label is always
  * shown with it, so the colour is never the only signal.
@@ -95,7 +110,7 @@ export const REPORT_KPI_CARDS: Readonly<Record<ReportType, readonly ReportKpiCar
       heading: 'Answered',
       headline: 'Answered',
       items: [
-        { label: 'Missed', tone: 'danger' },
+        { label: 'Missed by the AI receptionist', tone: 'danger' },
         { label: 'Led to a booking', tone: 'success' },
         { label: 'Average answered call' },
       ],

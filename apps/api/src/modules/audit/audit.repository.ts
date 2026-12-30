@@ -124,3 +124,57 @@ export const findMany = async (db: TenantDb, args: FindManyArgs): Promise<readon
       createdAt: true,
     },
   });
+
+/** What the voice agent did to an appointment, read back from the audit trail. */
+export type AgentAppointmentAction = {
+  readonly kind: 'BOOKED' | 'RESCHEDULED' | 'CANCELLED';
+  readonly appointmentId: string;
+};
+
+const AGENT_ACTIONS: Readonly<Record<string, AgentAppointmentAction['kind']>> = {
+  'appointment.created': 'BOOKED',
+  'appointment.rescheduled': 'RESCHEDULED',
+  'appointment.cancelled': 'CANCELLED',
+};
+
+/**
+ * The agent's bookings, moves and cancellations between two moments, oldest first.
+ *
+ * READ FROM THE TRAIL, NOT FROM `appointments.source`: a move keeps the source of the booking
+ * it replaces, so the column cannot say whether the agent or the desk moved it.
+ */
+export const agentAppointmentActions = async (
+  db: TenantDb,
+  organisationId: string,
+  from: Date,
+  to: Date,
+): Promise<readonly AgentAppointmentAction[]> => {
+  const rows = await db.auditLog.findMany({
+    where: {
+      organisationId,
+      entityType: 'appointment',
+      createdAt: { gte: from, lte: to },
+      OR: [
+        {
+          action: 'appointment.created',
+          metadata: { path: ['source'], equals: 'VOICE_AGENT' },
+        },
+        {
+          action: { in: ['appointment.rescheduled', 'appointment.cancelled'] },
+          metadata: { path: ['actorSource'], equals: 'VOICE_AGENT' },
+        },
+      ],
+    },
+    select: { action: true, entityId: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    // Every call the clinic is on at once, over one call's length: far fewer than this.
+    take: 200,
+  });
+
+  return rows.flatMap((row) => {
+    const kind = AGENT_ACTIONS[row.action];
+    return kind === undefined || row.entityId === null
+      ? []
+      : [{ kind, appointmentId: row.entityId }];
+  });
+};

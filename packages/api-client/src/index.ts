@@ -115,6 +115,7 @@ export {
   type PatientReportList,
   type PatientReportUploadResult,
   type PatientSummary,
+  type ReportBookedBy,
   type ReportColumn,
   type ReportGroup,
   type ReportDocument,

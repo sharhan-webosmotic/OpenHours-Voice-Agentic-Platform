@@ -21,8 +21,8 @@ export type ReportRequest = { readonly type: ReportKind } & ReportQuery;
 export const reportsApi = api.injectEndpoints({
   endpoints: (build) => ({
     report: build.query<ReportDocument, ReportRequest>({
-      query: ({ type, from, to }) => ({
-        path: `${DASHBOARD_PATHS.report(type)}${toQueryString({ from, to })}`,
+      query: ({ type, ...query }) => ({
+        path: `${DASHBOARD_PATHS.report(type)}${toQueryString(query)}`,
       }),
       // Reports change whenever appointments, patients or calls do, so they keep no tag of
       // their own: each preview is asked for, and a fresh period is a fresh request.
@@ -30,14 +30,14 @@ export const reportsApi = api.injectEndpoints({
     }),
 
     reportPdf: build.mutation<ReportFile, ReportRequest>({
-      query: ({ type, from, to }) => ({
-        path: `${DASHBOARD_PATHS.reportPdf(type)}${toQueryString({ from, to })}`,
+      query: ({ type, ...query }) => ({
+        path: `${DASHBOARD_PATHS.reportPdf(type)}${toQueryString(query)}`,
       }),
     }),
 
     reportExcel: build.mutation<ReportFile, ReportRequest>({
-      query: ({ type, from, to }) => ({
-        path: `${DASHBOARD_PATHS.reportExcel(type)}${toQueryString({ from, to })}`,
+      query: ({ type, ...query }) => ({
+        path: `${DASHBOARD_PATHS.reportExcel(type)}${toQueryString(query)}`,
       }),
     }),
   }),

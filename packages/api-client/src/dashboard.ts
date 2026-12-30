@@ -327,7 +327,14 @@ export type PatientImportTemplate = { readonly fileName: string; readonly conten
 export type ReportKind = 'patients' | 'appointments' | 'calls';
 
 /** `from` and `to` are clinic-local days, `YYYY-MM-DD`, both included. */
-export type ReportQuery = { readonly from: string; readonly to: string };
+export type ReportQuery = {
+  readonly from: string;
+  readonly to: string;
+  /** The appointments report only. Absent for every appointment, however it was booked. */
+  readonly bookedBy?: ReportBookedBy | undefined;
+};
+
+export type ReportBookedBy = 'VOICE_AGENT' | 'DASHBOARD';
 
 export type ReportColumn = {
   readonly key: string;

@@ -3,11 +3,13 @@ import {
   clinicDayOf,
   endOfClinicDay,
   startOfClinicDay,
-  type ReportRange,
+  type ReportBookedBy,
+  type ReportQuery,
   type ReportType,
 } from '@clinicai/shared';
 import { config } from '../../config.js';
 import { organisationInScope } from '../../common/organisation-scope.js';
+import { ValidationError } from '../../common/errors.js';
 import { requirePermission, type Principal } from '../../common/permissions.js';
 import { uuidV7 } from '../../common/uuid.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
@@ -44,6 +46,7 @@ const build = async (
   window: repository.Window,
   timeZone: string,
   today: string,
+  bookedBy: ReportBookedBy | undefined,
 ): Promise<Built & { readonly fetched: number }> => {
   if (type === 'patients') {
     const patients = await repository.patientsRegistered(db, organisationId, window);
@@ -57,12 +60,17 @@ const build = async (
   }
 
   if (type === 'appointments') {
-    const appointments = await repository.appointmentsInWindow(db, organisationId, window);
+    const appointments = await repository.appointmentsInWindow(
+      db,
+      organisationId,
+      window,
+      bookedBy,
+    );
     const kept = appointments.slice(0, REPORT_MAX_ROWS);
     const firsts = await repository.firstVisits(db, organisationId, [
       ...new Set(kept.map((appointment) => appointment.patientId)),
     ]);
-    return { ...buildAppointments(kept, firsts, timeZone), fetched: appointments.length };
+    return { ...buildAppointments(kept, firsts, timeZone, bookedBy), fetched: appointments.length };
   }
 
   const calls = await repository.callsInWindow(db, organisationId, window);
@@ -75,12 +83,21 @@ const build = async (
 const generate = async (
   principal: Principal,
   type: ReportType,
-  range: ReportRange,
+  range: ReportQuery,
   action: 'report.generated' | 'report.exported',
   now: Date,
   format?: ExportFormat,
 ): Promise<{ readonly document: ReportDocument; readonly organisationId: string }> => {
   requirePermission('reports', 'read', principal);
+
+  // Refused rather than ignored: the file would look filtered to whoever asked for it.
+  if (range.bookedBy !== undefined && type !== 'appointments') {
+    throw new ValidationError(
+      `the ${type} report cannot be filtered by who booked`,
+      'Only the appointments report can be filtered by who booked.',
+    );
+  }
+
   const organisationId = organisationInScope(principal, undefined);
 
   const document = await withOrganisationScope(
@@ -97,7 +114,15 @@ const generate = async (
       };
       const [clinicName, built] = await Promise.all([
         repository.clinicName(db, organisationId),
-        build(db, organisationId, type, window, timeZone, clinicDayOf(now, timeZone)),
+        build(
+          db,
+          organisationId,
+          type,
+          window,
+          timeZone,
+          clinicDayOf(now, timeZone),
+          range.bookedBy,
+        ),
       ]);
 
       await record(db, {
@@ -109,6 +134,7 @@ const generate = async (
           from: range.from,
           to: range.to,
           rowCount: built.rows.length,
+          ...(range.bookedBy === undefined ? {} : { bookedBy: range.bookedBy }),
           ...(format === undefined ? {} : { format }),
         },
       });
@@ -143,7 +169,7 @@ const generate = async (
 export const previewReport = async (
   principal: Principal,
   type: ReportType,
-  range: ReportRange,
+  range: ReportQuery,
   now: Date = new Date(),
 ): Promise<ReportDocument> =>
   (await generate(principal, type, range, 'report.generated', now)).document;
@@ -153,6 +179,12 @@ type ExportFormat = 'pdf' | 'xlsx';
 const CONTENT_TYPES: Readonly<Record<ExportFormat, string>> = {
   pdf: 'application/pdf',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
+/** So a filtered file is told apart from the full one beside it in a downloads folder. */
+const FILE_NAME_PARTS: Readonly<Record<ReportBookedBy, string>> = {
+  VOICE_AGENT: 'ai-receptionist-',
+  DASHBOARD: 'clinic-desk-',
 };
 
 /** Each PDF appointment row links to that appointment in the dashboard, by its id alone. */
@@ -170,7 +202,7 @@ const rowLink = (id: string): string => appointmentLink(config.CLINIC_WEB_URL, i
 const exportReport = async (
   principal: Principal,
   type: ReportType,
-  range: ReportRange,
+  range: ReportQuery,
   format: ExportFormat,
   now: Date,
   storage: StorageClient,
@@ -188,7 +220,8 @@ const exportReport = async (
   // database connection.
   const file =
     format === 'pdf' ? await renderReportPdf(document, rowLink) : await renderReportXlsx(document);
-  const fileName = `${type}-report-${range.from}-to-${range.to}.${format}`;
+  const only = range.bookedBy === undefined ? '' : FILE_NAME_PARTS[range.bookedBy];
+  const fileName = `${type}-report-${only}${range.from}-to-${range.to}.${format}`;
 
   if (config.REPORT_PDF_DELIVERY === 'inline') {
     return { delivery: 'inline', fileName, contentBase64: file.toString('base64') };
@@ -214,7 +247,7 @@ const exportReport = async (
 export const exportReportPdf = async (
   principal: Principal,
   type: ReportType,
-  range: ReportRange,
+  range: ReportQuery,
   now: Date = new Date(),
   storage: StorageClient = createObjectStorage(),
 ): Promise<ReportFileResponse> => exportReport(principal, type, range, 'pdf', now, storage);
@@ -223,7 +256,7 @@ export const exportReportPdf = async (
 export const exportReportXlsx = async (
   principal: Principal,
   type: ReportType,
-  range: ReportRange,
+  range: ReportQuery,
   now: Date = new Date(),
   storage: StorageClient = createObjectStorage(),
 ): Promise<ReportFileResponse> => exportReport(principal, type, range, 'xlsx', now, storage);

@@ -1,27 +1,32 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarRange, Download, FileSpreadsheet } from 'lucide-react';
-import type { ReportKind } from '@clinicai/api-client';
-import { REPORT_TYPES, addDays, reportRangeSchema } from '@clinicai/shared';
+import type { ReportBookedBy, ReportKind } from '@clinicai/api-client';
+import { REPORT_BOOKED_BY, REPORT_TYPES, addDays, reportRangeSchema } from '@clinicai/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { PageSkeleton, TableSkeleton } from '../../components/ui/Skeleton';
-import { DateInput } from '../../components/ui/Toolbar';
+import { DateInput, FilterSelect } from '../../components/ui/Toolbar';
 import { cn } from '../../components/ui/cn';
 import { clinicToday } from '../../lib/clinicTime';
 import { errorMessage } from '../../lib/problem';
 import { useToast } from '../../components/ui/Toast';
 import { useClinic } from '../clinic/api';
-import { useReportExcelMutation, useReportPdfMutation, useReportQuery } from './api';
+import {
+  useReportExcelMutation,
+  useReportPdfMutation,
+  useReportQuery,
+  type ReportRequest,
+} from './api';
 import { EXCEL_TYPE, PDF_TYPE, saveReportFile } from './download';
 import { ReportPreview } from './ReportPreview';
 
 /**
  * Reports (D-029): pick a report and a period, preview it, download it as a PDF or Excel.
  *
- * THE PREVIEWED REPORT LIVES IN THE ADDRESS (`?type=&from=&to=`), as every screen's filters
- * do, so a reload or a shared link shows the same report. Days and a report type only, never
+ * THE PREVIEWED REPORT LIVES IN THE ADDRESS (`?type=&from=&to=&bookedBy=`), as every screen's
+ * filters do, so a reload or a shared link shows the same report. Days and a report type only, never
  * patient data.
  *
  * Appointments for this month preview when the page opens. Choosing a report, a quick period or
@@ -32,7 +37,7 @@ import { ReportPreview } from './ReportPreview';
  * report last shown stays, with its download held until the period is valid again.
  *
  * THE FILE IS THE PREVIEWED REPORT. "Download PDF" and "Download Excel" ask for exactly the
- * type and period on screen, so a file cannot be a different report from the one the person
+ * type, period and "Booked by" on screen, so a file cannot be a different report from the one the person
  * checked. The PDF is laid out as the preview is. The Excel file gives every value a column of
  * its own, so it can be sorted and filtered.
  */
@@ -45,6 +50,19 @@ const LABELS: Readonly<Record<ReportKind, string>> = {
 
 const isReportKind = (value: string | null): value is ReportKind =>
   REPORT_TYPES.some((type) => type === value);
+
+/** A value of its own, because the dropdown greys an empty one out as if nothing were chosen. */
+const EVERYONE = 'EVERYONE';
+
+/** In the words of the report's own "Booking details" column. */
+const BOOKED_BY_OPTIONS = [
+  { value: EVERYONE, label: 'Everyone' },
+  { value: 'VOICE_AGENT', label: 'AI receptionist' },
+  { value: 'DASHBOARD', label: 'Clinic desk' },
+];
+
+const bookedByOf = (value: string | null): ReportBookedBy | undefined =>
+  REPORT_BOOKED_BY.find((source) => source === value);
 
 type Range = { readonly from: string; readonly to: string };
 
@@ -59,6 +77,22 @@ const presets = (today: string): readonly { readonly label: string; readonly ran
     { label: 'Last month', range: { from: `${lastMonthEnd.slice(0, 7)}-01`, to: lastMonthEnd } },
     { label: 'Last 30 days', range: { from: addDays(today, -29), to: today } },
   ];
+};
+
+/** The period the page opens on, and the one shown as chosen when nobody has clicked another. */
+const OPENING_PERIOD = 'This month';
+
+/**
+ * The ONE quick period to show as chosen, or none when the dates are nobody's.
+ *
+ * Two can be the same days: on the 30th, "This month" and "Last 30 days" both run from the 1st,
+ * and marking every match lit both. The one that was clicked wins.
+ */
+const chosenPeriod = (today: string, range: Range, clicked: string): string | undefined => {
+  const same = presets(today).filter(
+    (preset) => preset.range.from === range.from && preset.range.to === range.to,
+  );
+  return (same.find((preset) => preset.label === clicked) ?? same[0])?.label;
 };
 
 export const ReportsPage = () => {
@@ -78,14 +112,26 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
   const shownType = params.get('type');
   const shownFrom = params.get('from') ?? '';
   const shownTo = params.get('to') ?? '';
-  const shown =
+  const shownBookedBy = bookedByOf(params.get('bookedBy'));
+  const shown: ReportRequest =
     isReportKind(shownType) && reportRangeSchema.safeParse({ from: shownFrom, to: shownTo }).success
-      ? { type: shownType, from: shownFrom, to: shownTo }
-      : { type: 'appointments' as const, from: `${today.slice(0, 7)}-01`, to: today };
+      ? {
+          type: shownType,
+          from: shownFrom,
+          to: shownTo,
+          // Appointments alone are booked by somebody: the other reports refuse it.
+          ...(shownType === 'appointments' && shownBookedBy !== undefined
+            ? { bookedBy: shownBookedBy }
+            : {}),
+        }
+      : { type: 'appointments', from: `${today.slice(0, 7)}-01`, to: today };
 
   const [type, setType] = useState<ReportKind>(shown.type);
   const [from, setFrom] = useState(shown.from);
   const [to, setTo] = useState(shown.to);
+  /** Kept while another report is shown, so coming back to Appointments keeps the choice. */
+  const [bookedBy, setBookedBy] = useState(shown.bookedBy);
+  const [clicked, setClicked] = useState(OPENING_PERIOD);
   const [rangeError, setRangeError] = useState<string | undefined>(undefined);
 
   const report = useReportQuery(shown);
@@ -94,7 +140,9 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
   const toast = useToast();
 
   /** Shows the given report, or says what is wrong with its period. */
-  const show = (next: { readonly type: ReportKind } & Range): void => {
+  const show = (
+    next: { readonly type: ReportKind; readonly bookedBy: ReportBookedBy | undefined } & Range,
+  ): void => {
     const parsed = reportRangeSchema.safeParse({ from: next.from, to: next.to });
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -103,10 +151,25 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
       return;
     }
     setRangeError(undefined);
-    setParams({ type: next.type, from: next.from, to: next.to }, { replace: true });
+    setParams(
+      {
+        type: next.type,
+        from: next.from,
+        to: next.to,
+        ...(next.type === 'appointments' && next.bookedBy !== undefined
+          ? { bookedBy: next.bookedBy }
+          : {}),
+      },
+      { replace: true },
+    );
   };
 
-  const draftDiffers = shown.type !== type || shown.from !== from || shown.to !== to;
+  const period = chosenPeriod(today, { from, to }, clicked);
+  const draftDiffers =
+    shown.type !== type ||
+    shown.from !== from ||
+    shown.to !== to ||
+    (type === 'appointments' && shown.bookedBy !== bookedBy);
 
   const downloadPdf = async (): Promise<void> => {
     try {
@@ -150,7 +213,7 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
                 aria-checked={type === kind}
                 onClick={() => {
                   setType(kind);
-                  show({ type: kind, from, to });
+                  show({ type: kind, from, to, bookedBy });
                 }}
                 className={cn(
                   'h-10 rounded-full border px-5 font-semibold text-sm transition-colors',
@@ -172,7 +235,7 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
             today={today}
             onChange={(value) => {
               setFrom(value);
-              show({ type, from: value, to });
+              show({ type, from: value, to, bookedBy });
             }}
           />
           <DateInput
@@ -182,21 +245,34 @@ const ReportsContent = ({ timeZone }: { readonly timeZone: string }) => {
             min={from}
             onChange={(value) => {
               setTo(value);
-              show({ type, from, to: value });
+              show({ type, from, to: value, bookedBy });
             }}
           />
+          {type === 'appointments' && (
+            <FilterSelect
+              label="Booked by"
+              value={bookedBy ?? EVERYONE}
+              onChange={(value) => {
+                const booker = bookedByOf(value);
+                setBookedBy(booker);
+                show({ type, from, to, bookedBy: booker });
+              }}
+              options={BOOKED_BY_OPTIONS}
+            />
+          )}
           <div className="flex flex-wrap gap-1.5" aria-label="Quick periods" role="group">
             {presets(today).map((preset) => {
-              const chosen = preset.range.from === from && preset.range.to === to;
+              const chosen = preset.label === period;
               return (
                 <button
                   key={preset.label}
                   type="button"
                   aria-pressed={chosen}
                   onClick={() => {
+                    setClicked(preset.label);
                     setFrom(preset.range.from);
                     setTo(preset.range.to);
-                    show({ type, ...preset.range });
+                    show({ type, ...preset.range, bookedBy });
                   }}
                   className={cn(
                     'inline-flex h-10 items-center gap-1.5 rounded-full border px-3 font-semibold text-xs transition-colors',

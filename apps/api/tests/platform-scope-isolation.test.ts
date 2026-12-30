@@ -158,6 +158,20 @@ const CASES: readonly {
       patients.findDoctorIdForUser(db, organisationId, other.ids.users ?? ''),
   },
   {
+    name: 'appointments.idsOfCaller',
+    /**
+     * Joins a finished call to the caller's bookings (D-049). Asked for the other clinic's own
+     * appointment by its own patient's line and id, so only the confinement can refuse it. Spread
+     * into an array because a Set reads as `{}` to the check below, whatever is in it.
+     */
+    run: async (db, organisationId) => [
+      ...(await appointments.idsOfCaller(db, organisationId, [other.ids.appointments ?? ''], {
+        lines: [other.patientPhone],
+        patientId: other.ids.patients ?? null,
+      })),
+    ],
+  },
+  {
     name: 'appointments.findById',
     run: (db, organisationId) =>
       appointments.findById(db, organisationId, other.ids.appointments ?? ''),

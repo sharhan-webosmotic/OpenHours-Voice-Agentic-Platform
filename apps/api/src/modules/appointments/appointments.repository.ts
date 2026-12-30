@@ -885,3 +885,28 @@ export const patientsWithPendingAgentFollowUps = async (
     distinct: ['organisationId', 'patientId'],
     take: 10_000,
   });
+
+/**
+ * Which of these appointments belong to a caller: a patient on their line, or the patient the
+ * call is already linked to, whose number the clinic may have changed since. Ids only.
+ */
+export const idsOfCaller = async (
+  db: TenantDb,
+  organisationId: string,
+  ids: readonly string[],
+  caller: { readonly lines: readonly string[]; readonly patientId: string | null },
+): Promise<ReadonlySet<string>> => {
+  const rows = await db.appointment.findMany({
+    where: {
+      organisationId,
+      id: { in: [...ids] },
+      OR: [
+        { patient: { phone: { in: [...caller.lines] } } },
+        ...(caller.patientId === null ? [] : [{ patientId: caller.patientId }]),
+      ],
+    },
+    select: { id: true },
+  });
+
+  return new Set(rows.map((row) => row.id));
+};
