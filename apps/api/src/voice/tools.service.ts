@@ -22,7 +22,7 @@ import {
   type VisitHistory,
 } from './consultation.js';
 import { isSameSpokenName } from './name-match.js';
-import { resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
+import { readBookableDay, resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
 import { doctorWeek, exactTimes } from './spoken-schedule.js';
 import { organisationInScope } from '../common/organisation-scope.js';
 import { lockDoctorTimeline } from '../db/advisory-lock.js';
@@ -1417,6 +1417,19 @@ const clinicContext = async (
   }
 
   const { clinic, today, plans } = setup;
+
+  /**
+   * HOURS BUT NO FREE TIMES (2026-12-30). A clinic with its hours collected and no doctor whose
+   * consultation can be planned gets no free times in the context, so every call starts with
+   * the agent knowing of none, and nothing else says why. Logged by the clinic's id only.
+   */
+  if (clinic.hoursCollected && plans.length === 0) {
+    logger.warn(
+      { organisationId },
+      'voice context has the clinic hours but no doctor consultation to offer free times for',
+    );
+  }
+
   const days = Array.from({ length: CONTEXT_DAYS }, (_, index) => addDays(today, index));
 
   // Every day of every doctor at once: this runs before the greeting, so it is silence.
@@ -1589,6 +1602,47 @@ const readDay = (value: string, today: ClinicDay): ClinicDay | undefined => {
   return day;
 };
 
+type DayToBook =
+  { readonly ok: true; readonly day: ClinicDay } | { readonly ok: false; readonly ask: string };
+
+/**
+ * The day a caller wants to check, book or move to, with the model's slips caught
+ * (`readBookableDay`). A mismatch or a passed date is answered with the day or days the
+ * caller can choose, never guessed. Logged by kind and spelling only: a day is not patient data.
+ */
+const readDayToBook = (value: string, today: ClinicDay): DayToBook => {
+  const read = readBookableDay(value, today);
+
+  if (read.kind === 'day') {
+    return { ok: true, day: read.day };
+  }
+
+  if (read.kind === 'unreadable') {
+    logger.warn({ unreadableDay: value, today }, 'voice tool could not read the day');
+    return { ok: false, ask: UNREADABLE_DAY };
+  }
+
+  logger.info(
+    { dayProblem: read.kind, requestedDay: value, today },
+    'voice tool caught a day slip',
+  );
+
+  if (read.kind === 'weekday-mismatch') {
+    return {
+      ok: false,
+      ask: `The day and the date do not match. Do you mean ${spokenDay(read.dated)}, or ${spokenDay(read.coming)}?`,
+    };
+  }
+
+  return {
+    ok: false,
+    ask:
+      read.coming === undefined
+        ? `${spokenDay(read.day)} has already passed. Which day would you like?`
+        : `${spokenDay(read.day)} has already passed. Do you mean ${spokenDay(read.coming)}?`,
+  };
+};
+
 type OfferedSlot = { readonly startAt: string; readonly endAt: string; readonly label: string };
 
 /**
@@ -1671,7 +1725,7 @@ export const checkAvailability = async (
             );
 
       return {
-        day: readDay(body.date, today),
+        day: readDayToBook(body.date, today),
         today,
         clock: clinicClock(now, timeZone),
         picked,
@@ -1684,16 +1738,11 @@ export const checkAvailability = async (
     ? { about: chosen.picked.about, ask: chosen.picked.ask }
     : !chosen.service.ok
       ? { about: 'service' as const, ask: chosen.service.ask }
-      : chosen.day === undefined
-        ? { about: 'day' as const, ask: UNREADABLE_DAY }
+      : !chosen.day.ok
+        ? { about: 'day' as const, ask: chosen.day.ask }
         : undefined;
 
-  if (
-    unresolved !== undefined ||
-    !chosen.picked.ok ||
-    !chosen.service.ok ||
-    chosen.day === undefined
-  ) {
+  if (unresolved !== undefined || !chosen.picked.ok || !chosen.service.ok || !chosen.day.ok) {
     const ask = unresolved?.ask ?? UNREADABLE_DAY;
 
     // Names of treatments and spellings of days, never a caller's details.
@@ -1720,14 +1769,14 @@ export const checkAvailability = async (
     {
       doctorId: chosen.picked.doctor.id,
       serviceId: chosen.service.value.id,
-      date: chosen.day,
+      date: chosen.day.day,
     },
     now,
   );
-  const on = spokenDay(chosen.day);
+  const on = spokenDay(chosen.day.day);
   // The doctor's whole week, so one day's answer also says what is possible on any day.
   const week = doctorWeek(chosen.picked.doctor.workingHours);
-  const isToday = chosen.day === chosen.today;
+  const isToday = chosen.day.day === chosen.today;
   const when = isToday ? `Today, ${on}, at ${spokenTime(chosen.clock)},` : `On ${on}`;
 
   // Dates and counts only: what was asked and what was found, so a call can be diagnosed.
@@ -1735,7 +1784,7 @@ export const checkAvailability = async (
     {
       requestedDay: body.date,
       requestedService: body.serviceName ?? body.serviceId ?? null,
-      resolvedDay: chosen.day,
+      resolvedDay: chosen.day.day,
       today: chosen.today,
       clock: chosen.clock,
       reason: result.reason,
@@ -1782,7 +1831,7 @@ export const checkAvailability = async (
       : `${on}: ${statement}${weekToo} ${question}`;
 
     return success(said, {
-      date: chosen.day,
+      date: chosen.day.day,
       day: on,
       today: chosen.today,
       now: chosen.clock,
@@ -1945,11 +1994,12 @@ export const book = async (
       const timeZone = await appointmentRepository.organisationTimeZone(db, organisationId);
 
       // Read before anything is created, so an unreadable day leaves no patient record behind.
-      const day = readDay(body.date, clinicDayOf(now, timeZone));
+      const read = readDayToBook(body.date, clinicDayOf(now, timeZone));
 
-      if (day === undefined) {
-        return { ok: false as const, ask: UNREADABLE_DAY };
+      if (!read.ok) {
+        return { ok: false as const, ask: read.ask };
       }
+      const { day } = read;
 
       /**
        * A replay is answered before anything is created. Without this a retried booking from a
@@ -2293,11 +2343,12 @@ export const reschedule = async (
     (db) => appointmentRepository.organisationTimeZone(db, organisationId),
   );
 
-  const day = readDay(body.date, clinicDayOf(now, timeZone));
+  const read = readDayToBook(body.date, clinicDayOf(now, timeZone));
 
-  if (day === undefined) {
-    return refusal(UNREADABLE_DAY);
+  if (!read.ok) {
+    return refusal(read.ask);
   }
+  const { day } = read;
 
   const startAt = zonedTimeToUtc(day, minuteOfDay(body.time), timeZone);
 

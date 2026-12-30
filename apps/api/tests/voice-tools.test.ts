@@ -272,6 +272,127 @@ describe('the day the caller named', () => {
     expect(envelope.message).toContain(slots.at(-1)?.spoken);
   });
 
+  /**
+   * The model's day slips (2026-12-28): a weekday that is not the date's, and a date with no
+   * year that has just gone by. Each is answered with the days to choose, and nothing is saved.
+   */
+  describe('a day the model wrote wrongly', () => {
+    /** The bookable day's date, said with the next day's weekday: "Wednesday 5 January". */
+    const mismatched = (date: string): string => {
+      const [, ...rest] = spokenDay(date).split(' ');
+      const [wrong] = spokenDay(addDays(date, 1)).split(' ');
+      return `${wrong ?? ''} ${rest.join(' ')}`;
+    };
+    const today = (): string => clinicDayOf(new Date(), 'Asia/Kolkata');
+    const yesterday = (): string => addDays(today(), -1);
+    // On 1 January yesterday was last year, which a date with no year does not mean.
+    const yesterdayThisYear = yesterday().slice(0, 4) === today().slice(0, 4);
+    const withoutWeekday = (day: string): string => spokenDay(day).split(' ').slice(1).join(' ');
+
+    it('names both days on check_availability when the weekday is not the date’s', async () => {
+      const { date } = bookableLocal(0);
+      const envelope = envelopeOf(
+        await tool('check-availability', secret).send({ date: mismatched(date) }),
+      );
+
+      expect(envelope.ok).toBe(false);
+      expect(envelope.message).toMatch(
+        new RegExp(
+          `^The day and the date do not match\\. Do you mean ${spokenDay(date)}, or [A-Z][a-z]+day \\d{1,2} [A-Z][a-z]+\\? \\(Today is `,
+        ),
+      );
+    });
+
+    it.skipIf(!yesterdayThisYear)('says a date that has just passed has passed', async () => {
+      const envelope = envelopeOf(
+        await tool('check-availability', secret).send({ date: withoutWeekday(yesterday()) }),
+      );
+
+      expect(envelope.ok).toBe(false);
+      expect(envelope.message).toMatch(
+        new RegExp(`^${spokenDay(yesterday())} has already passed\\. Which day would you like\\?`),
+      );
+    });
+
+    it('books nothing on a mismatched day, and says which days it could be', async () => {
+      const line = '+919812300931';
+      const { date, time } = bookableLocal(0);
+      const envelope = envelopeOf(
+        await tool('book', secret).send({
+          callerNumber: line,
+          fullName: 'Day Slip',
+          date: mismatched(date),
+          time,
+        }),
+      );
+
+      expect(envelope).toMatchObject({ ok: false, data: null });
+      expect(envelope.message).toMatch(
+        /^Nothing has been booked yet\. The day and the date do not match\./,
+      );
+      expect(
+        await asPlatform(ownerClient(), (tx) =>
+          tx.patient.count({ where: { organisationId: clinic.organisationId, phone: line } }),
+        ),
+      ).toBe(0);
+    });
+
+    it('moves nothing to a mismatched day', async () => {
+      const line = '+919812300932';
+      // A clinic of its own and fixed slots, so the file's shared slot counter does not move.
+      const first = bookableLocal(0);
+      const booked = envelopeOf(
+        await tool('book', otherSecret).send({
+          callerNumber: line,
+          fullName: 'Day Mover',
+          ...first,
+        }),
+      );
+      expect(booked.ok).toBe(true);
+      const later = bookableLocal(1);
+
+      const moved = envelopeOf(
+        await tool('reschedule', otherSecret).send({
+          callerNumber: line,
+          date: mismatched(later.date),
+          time: later.time,
+        }),
+      );
+
+      expect(moved.ok).toBe(false);
+      expect(moved.message).toContain('The day and the date do not match.');
+      const row = await asPlatform(ownerClient(), (tx) =>
+        tx.appointment.findUniqueOrThrow({
+          where: { id: String(booked.data?.['appointmentId']) },
+          select: { startAt: true },
+        }),
+      );
+      expect(row.startAt.toISOString()).toBe(booked.data?.['startAt']);
+    });
+
+    it('logs the slip by its kind and spelling, never the caller', async () => {
+      const info = vi.spyOn(logger, 'info');
+      const { date, time } = bookableLocal(0);
+      await tool('book', secret).send({
+        callerNumber: '+919812300933',
+        fullName: 'Logged Slip',
+        date: mismatched(date),
+        time,
+      });
+
+      const logged = info.mock.calls.find(
+        ([, message]) => message === 'voice tool caught a day slip',
+      );
+      expect(logged?.[0]).toMatchObject({
+        dayProblem: 'weekday-mismatch',
+        requestedDay: mismatched(date),
+      });
+      expect(JSON.stringify(logged)).not.toContain('Logged Slip');
+      expect(JSON.stringify(logged)).not.toContain('9812300933');
+      info.mockRestore();
+    });
+  });
+
   it('says the doctor’s own working week with the day’s free times (2026-12-21)', async () => {
     // A caller wanted "11 or 12 o'clock" and the agent checked six days in a row, because one
     // day's reply said nothing about the week. Every reply now says when the doctor sits.
@@ -2398,6 +2519,25 @@ describe('a consultation the server chooses (client requirements, 2026-12-10)', 
           'Patients registered on this number: Shared Line Asha; Shared Line Ravi. The caller has not said which of them this call is about.',
       });
       expect(contextOf(envelope)).toContain('Free consultation times for the next 7 days:');
+    });
+
+    it('warns when a clinic has its hours but no consultation to offer free times for', async () => {
+      const warn = vi.spyOn(logger, 'warn');
+      const message =
+        'voice context has the clinic hours but no doctor consultation to offer free times for';
+      const warned = () => warn.mock.calls.filter(([, said]) => said === message);
+
+      // The main test clinic has its hours and only an ordinary service, so no free times.
+      const context = contextOf(await identify({ callerNumber: '+919812300934' }, secret));
+      expect(context).not.toContain('Free consultation times');
+      expect(warned()).toEqual([[{ organisationId: clinic.organisationId }, message]]);
+
+      // Free times, or hours never asked: nothing to warn about.
+      warn.mockClear();
+      await identify({ callerNumber: returningPhone });
+      await identify({}, unaskedSecret);
+      expect(warned()).toEqual([]);
+      warn.mockRestore();
     });
 
     it('gives no free times, and announces no closure, for a clinic nobody has asked its hours', async () => {

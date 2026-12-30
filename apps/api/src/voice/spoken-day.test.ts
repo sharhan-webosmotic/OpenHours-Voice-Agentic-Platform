@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
+import { readBookableDay, resolveSpokenDay, spokenDay, spokenTime } from './spoken-day.js';
 
 /**
  * Days the agent may name, resolved against the clinic's today.
@@ -61,6 +61,57 @@ describe('resolveSpokenDay', () => {
     'Thursday soon',
   ])('refuses %s rather than guessing', (spoken) => {
     expect(resolveSpokenDay(spoken, MONDAY)).toBeUndefined();
+  });
+});
+
+/**
+ * A day to check or book, with the model's slips caught. 2026-12-28 is a Monday, the day the
+ * agent turned the caller's "Friday" into "Friday 26 December", a Saturday that had passed.
+ */
+describe('readBookableDay', () => {
+  const MONDAY_28 = '2026-12-28';
+
+  it.each([
+    ['Friday 1 January', '2027-01-01'],
+    ['Tuesday 5 January', '2027-01-05'],
+    ['5 January', '2027-01-05'],
+    ['Friday', '2027-01-01'],
+    ['tomorrow', '2026-12-29'],
+    // Gone by more than a month ago: the caller means next year's.
+    ['15 November', '2027-11-15'],
+  ])('reads %s as %s', (value, day) => {
+    expect(readBookableDay(value, MONDAY_28)).toEqual({ kind: 'day', day });
+  });
+
+  it('names both days when the weekday is not the date’s, since either half may be the slip', () => {
+    expect(readBookableDay('Monday 5 January', MONDAY_28)).toEqual({
+      kind: 'weekday-mismatch',
+      dated: '2027-01-05',
+      coming: '2027-01-04',
+    });
+  });
+
+  it('catches a date that has just passed, with the coming day of the weekday said', () => {
+    expect(readBookableDay('Friday 26 December', MONDAY_28)).toEqual({
+      kind: 'passed',
+      day: '2026-12-26',
+      coming: '2027-01-01',
+    });
+  });
+
+  it('catches a passed date with no weekday, and offers no day of its own', () => {
+    expect(readBookableDay('26 December', MONDAY_28)).toEqual({
+      kind: 'passed',
+      day: '2026-12-26',
+    });
+  });
+
+  it('reads a weekday on its own day as next week’s, like resolveSpokenDay', () => {
+    expect(readBookableDay('Monday', MONDAY_28)).toEqual({ kind: 'day', day: '2027-01-04' });
+  });
+
+  it('says it cannot read what is not a day', () => {
+    expect(readBookableDay('whenever', MONDAY_28)).toEqual({ kind: 'unreadable' });
   });
 });
 

@@ -207,10 +207,16 @@ const yearlessDate = (text: string, today: ClinicDay): ClinicDay | undefined => 
 export type BookableDay =
   | { readonly kind: 'day'; readonly day: ClinicDay }
   | { readonly kind: 'unreadable' }
-  /** The weekday said is not the date's: `coming` is the next day with that weekday. */
-  | { readonly kind: 'weekday-mismatch'; readonly coming: ClinicDay }
-  /** A date with no year that went by this year, within `RECENTLY_PASSED_DAYS`. */
-  | { readonly kind: 'passed'; readonly day: ClinicDay };
+  /**
+   * The weekday said is not the date's. `dated` is the date as written, `coming` the next day with
+   * the weekday said, as `resolveSpokenDay` reads a weekday. Either half may be the slip, so both go back to the caller.
+   */
+  | { readonly kind: 'weekday-mismatch'; readonly dated: ClinicDay; readonly coming: ClinicDay }
+  /**
+   * A date with no year that went by this year, within `RECENTLY_PASSED_DAYS`. `coming` is the
+   * next day with the weekday said, when one was said.
+   */
+  | { readonly kind: 'passed'; readonly day: ClinicDay; readonly coming?: ClinicDay };
 
 /**
  * A day the agent wants to check or book, read so that a model's slip is caught, not guessed.
@@ -219,8 +225,9 @@ export type BookableDay =
  * itself and sent "Friday 26 December". The date decided, a date with no year is the next one
  * to come round, so the server checked Sunday 26 December 2027 and told the caller the clinic
  * was closed. Two slips are now refused with the right day instead:
- *   - a weekday that is not the date's weekday: the caller said the weekday, the model wrote
- *     the date, so the coming day with that weekday is named back for the caller to confirm
+ *   - a weekday that is not the date's weekday. Either half can be the slip: the caller said
+ *     "Friday" and the model wrote the date, or the caller said "5 January" and the model added
+ *     the weekday. Both days are named back for the caller to choose (2026-12-30)
  *   - a day and month with no year that has just gone by: nobody books last week for next year
  */
 export const readBookableDay = (value: string, today: ClinicDay): BookableDay => {
@@ -230,13 +237,17 @@ export const readBookableDay = (value: string, today: ClinicDay): BookableDay =>
     leading !== null && ENGLISH_WEEKDAYS.includes(leading[1] ?? '') ? leading[1] : undefined;
   const dateText = saidWeekday === undefined ? text : (leading?.[2] ?? '');
 
+  const coming = saidWeekday === undefined ? undefined : nextWeekday(saidWeekday, today);
+
   const thisYear = yearlessDate(dateText, today);
   if (
     thisYear !== undefined &&
     thisYear < today &&
     addDays(thisYear, RECENTLY_PASSED_DAYS) >= today
   ) {
-    return { kind: 'passed', day: thisYear };
+    return coming === undefined
+      ? { kind: 'passed', day: thisYear }
+      : { kind: 'passed', day: thisYear, coming };
   }
 
   const day = resolveSpokenDay(value, today);
@@ -245,8 +256,9 @@ export const readBookableDay = (value: string, today: ClinicDay): BookableDay =>
   }
 
   if (saidWeekday !== undefined && weekdayOf(day).toLowerCase() !== saidWeekday) {
-    const coming = nextWeekday(saidWeekday, today);
-    return coming === undefined ? { kind: 'unreadable' } : { kind: 'weekday-mismatch', coming };
+    return coming === undefined
+      ? { kind: 'unreadable' }
+      : { kind: 'weekday-mismatch', dated: day, coming };
   }
 
   return { kind: 'day', day };
