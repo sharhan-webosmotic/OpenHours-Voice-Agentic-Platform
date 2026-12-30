@@ -194,7 +194,8 @@ const listed = (names: readonly string[]): string =>
  * options can be asked of the caller as it stands.
  */
 type Asked = {
-  readonly none: (all: readonly string[]) => string;
+  /** `wanted` is the name the caller used, when one was given and matched nothing. */
+  readonly none: (all: readonly string[], wanted?: string) => string;
   readonly many: (matches: readonly string[]) => string;
 };
 
@@ -207,8 +208,24 @@ const DOCTOR_ASK: Asked = {
 /** What a model writes as a service name when the caller only wants to see the doctor. */
 const DOCTOR_VISIT_WORDS: ReadonlySet<string> = new Set(['yes', 'true', 'doctor']);
 
+/**
+ * A NAMED SERVICE THE CLINIC DOES NOT HAVE IS SAID AS A FACT (2026-12-29). "I could not find
+ * that treatment" was read by the agent as "no free time", so a caller asking for an ECG was
+ * told there was nothing free tomorrow and the agent went on checking other days. The answer
+ * now says the clinic does not offer it, and names what it does.
+ */
+const notOffered = (wanted: string, all: readonly string[]): string => {
+  const [only] = all;
+  return all.length === 1 && only !== undefined
+    ? `The clinic does not offer ${wanted}. The clinic offers only ${only}. Would you like to book that instead?`
+    : `The clinic does not offer ${wanted}. The clinic offers: ${listed(all)}. Which would you like?`;
+};
+
 const SERVICE_ASK: Asked = {
-  none: (all) => `I could not find that treatment. Which is the visit for: ${listed(all)}?`,
+  none: (all, wanted) =>
+    wanted === undefined || all.length === 0
+      ? `I could not find that treatment. Which is the visit for: ${listed(all)}?`
+      : notOffered(wanted, all),
   many: (matches) => `Which is the visit for: ${listed(matches)}?`,
 };
 
@@ -234,7 +251,8 @@ const resolveTarget = <T extends { readonly id: string }>(
 
     return {
       ok: false,
-      ask: matches.length === 0 ? asked.none(all) : asked.many(matches.map(nameOf)),
+      ask:
+        matches.length === 0 ? asked.none(all, input.name.trim()) : asked.many(matches.map(nameOf)),
     };
   }
 

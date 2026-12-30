@@ -217,6 +217,19 @@ describe('offering times', () => {
     expect(envelopeOf(response).ok).toBe(false);
     expect(envelopeOf(response).message).toMatch(/which doctor/i);
   });
+
+  it('says plainly that a test is not offered when the clinic has only one service', async () => {
+    const response = await tool('check-availability', secret).send({
+      date: bookableLocal(0).date,
+      serviceName: 'ECG',
+    });
+    const envelope = envelopeOf(response);
+
+    expect(envelope.ok).toBe(false);
+    expect(envelope.message).toMatch(
+      /^The clinic does not offer ECG\. The clinic offers only .+\. Would you like to book that instead\? \(Today is /,
+    );
+  });
 });
 
 describe('a day the doctor does not sit (2026-12-28)', () => {
@@ -1391,6 +1404,48 @@ describe('a clinic that lists several services', () => {
     expect(envelope.message).toMatch(
       /^Nothing has been booked yet\. Which is the visit for: Consultation or Follow-up review\?$/,
     );
+  });
+
+  // 2026-12-29: "I could not find that treatment" was spoken as "nothing free tomorrow".
+  it('says the clinic does not offer a service it has not got, and names what it has', async () => {
+    const envelope = envelopeOf(
+      await tool('check-availability', severalSecret).send({
+        date: 'tomorrow',
+        serviceName: 'ECG',
+      }),
+    );
+
+    expect(envelope.ok).toBe(false);
+    expect(envelope.message).toMatch(
+      /^The clinic does not offer ECG\. The clinic offers: Consultation or Follow-up review\. Which would you like\? \(Today is /,
+    );
+    expect(envelope.message).not.toContain('could not find');
+  });
+
+  it('books nothing for a service the clinic has not got, and says it is not offered', async () => {
+    // Nothing is booked, so this takes no share of the file's slot counter.
+    const when = bookableLocal(0);
+    const phone = '+919812300791';
+    const envelope = envelopeOf(
+      await tool('book', severalSecret).send({
+        callerNumber: phone,
+        fullName: 'Ecg Asker',
+        date: when.date,
+        time: when.time,
+        serviceName: 'ECG',
+      }),
+    );
+
+    expect(envelope).toMatchObject({ ok: false, data: null });
+    expect(envelope.message).toMatch(
+      /^Nothing has been booked yet\. The clinic does not offer ECG\. The clinic offers: /,
+    );
+    const booked = await asPlatform(ownerClient(), (tx) =>
+      tx.appointment.count({
+        where: { organisationId: several.organisationId, patient: { phone } },
+      }),
+    );
+    expect(booked).toBe(0);
   });
 });
 
