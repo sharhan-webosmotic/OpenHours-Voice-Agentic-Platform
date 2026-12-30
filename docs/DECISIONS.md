@@ -1640,7 +1640,8 @@ figure and the two cards), then adds:
 - the week's appointments and amount billed, each split between the AI receptionist and the front
   desk, with each one's share as a percentage (by visit date, as below).
 
-What the calls were about is left out: nothing writes `calls.outcome` for a real call yet.
+What the calls were about is left out. (`calls.outcome` is written since D-049, for bookings, moves
+and cancellations only.)
 
 **An appointment belongs to the week its visit is in (amended 2026-12-29):** the first version counted
 appointments by the day they were booked, while the billed amount was by the day of the visit. An
@@ -1691,3 +1692,33 @@ the database. For the product's Gmail account: smtp.gmail.com, port 465, and a G
 admin console says so. Tests never use a real mailbox.
 
 **Totals only:** no patient name, phone number or note is in the email or the PDF.
+
+## D-049 A call is linked to what the agent did on it, by the caller's line and the time
+
+**Date:** 2026-12-30. The Call logs report said "Led to a booking: 0" in a week when the agent had
+booked appointments. The report counted `calls.outcome`, and nothing had ever written it.
+
+**The rule:** when a call is stored, the audit trail is read for what the AGENT did between the
+call's start and 30 seconds after its end (a caller can hang up while the booking is being saved).
+Only appointments of a patient on that caller's line, or of the patient the call is linked to,
+count. The call then gets its outcome (BOOKED, RESCHEDULED or CANCELLED) and its appointment.
+
+- **One call, one outcome.** A booking outranks a move, and a move outranks a cancellation. A call
+  that made two bookings is one call that led to a booking.
+- **Never guessed.** The transcript and Sarvam's summary are a model's words and are not read. A
+  change made by the front desk during the call is not counted. A call with no match stays NONE,
+  which the report shows as "No action": the caller only asked something, or the agent saved the
+  booking under a number other than the line it was made from.
+- **It is joined by line and time** because whether Sarvam names the call to a tool is still an open
+  question. If it does, the call's id replaces this rule.
+- **It repairs itself.** The hourly catch-up runs it again for the last six hours' calls. Calls from
+  before this decision are linked once with `pnpm --filter @clinicai/api db:backfill-call-outcomes`.
+
+**What it changes for a doctor:** a doctor sees the calls attached to their own appointments. No call
+was attached before, so a doctor's Call History was empty. It now lists those calls, as intended.
+
+**The two reports still count different things.** Call logs is by the day of the CALL, Appointments by
+the day of the VISIT, so a call this week for a visit next week is in one and not the other.
+
+**"Missed" is now "Missed by the AI receptionist":** a call that reached the agent and lasted no time.
+A call that rang at the clinic and was never forwarded is not known to the platform.

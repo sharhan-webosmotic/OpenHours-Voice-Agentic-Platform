@@ -95,7 +95,7 @@ export const REPORT_KPI_CARDS: Readonly<Record<ReportType, readonly ReportKpiCar
       heading: 'Answered',
       headline: 'Answered',
       items: [
-        { label: 'Missed', tone: 'danger' },
+        { label: 'Missed by the AI receptionist', tone: 'danger' },
         { label: 'Led to a booking', tone: 'success' },
         { label: 'Average answered call' },
       ],

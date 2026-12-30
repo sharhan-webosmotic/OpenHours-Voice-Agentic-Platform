@@ -9,6 +9,7 @@ import {
   recordingKey,
   type StorageClient,
 } from '../storage/object-storage.js';
+import { linkCallToBookings } from './call-outcome.js';
 import {
   ProviderContractError,
   type CallEvent,
@@ -67,9 +68,9 @@ const asPlainText = (turns: readonly { readonly role: string; readonly text: str
  *
  * `COMPLETED` for a call that connected and ran, `MISSED` for one with no duration at all. The
  * contract's richer outcome fields (`ended_by`, `failure_reason`, section 5) are read on the
- * re-fetch but are NOT mapped onto `CallOutcome` yet: that enum carries clinical meaning
- * (BOOKED, RESCHEDULED, CANCELLED) which is our business to decide from what the agent did,
- * not the provider's to tell us. Left at its default until the outcome work lands.
+ * re-fetch but are NOT mapped onto `CallOutcome`: that enum carries clinical meaning (BOOKED,
+ * RESCHEDULED, CANCELLED) which is ours to decide from what the agent did, not the provider's
+ * to tell us. `call-outcome.ts` decides it.
  */
 const statusOf = (event: CallEvent): 'COMPLETED' | 'MISSED' =>
   (event.durationSeconds ?? 0) > 0 ? 'COMPLETED' : 'MISSED';
@@ -194,6 +195,7 @@ export const processWebhookEvent = async (
     }
 
     await calls.replaceTranscript(db, organisationId, call.id, turns, asPlainText(turns), uuidV7);
+    await linkCallToBookings(db, organisationId, call.id);
 
     await record(db, {
       action: 'call.ingested',
@@ -527,6 +529,9 @@ export const catchUpInteractions = async (
             { organisationId: agent.organisationId, externalCallId: interaction.externalCallId },
             'catch-up found an interaction that already belongs to another clinic; ignoring it',
           );
+        } else {
+          // Also for a call the webhook delivered: a booking saved as it ended is found here.
+          await linkCallToBookings(db, agent.organisationId, call.id);
         }
 
         if (call.created) {

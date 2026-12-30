@@ -316,7 +316,10 @@ export const buildCalls = (
     summary: [
       { label: 'Calls', value: count(rows.length) },
       { label: 'Answered', value: count(answered.length) },
-      { label: 'Missed', value: count(calls.filter((call) => call.status === 'MISSED').length) },
+      {
+        label: 'Missed by the AI receptionist',
+        value: count(calls.filter((call) => call.status === 'MISSED').length),
+      },
       {
         label: 'Patients / new callers',
         value: `${count(rows.filter((row) => row.caller === KNOWN_CALLER).length)} / ${count(rows.filter((row) => row.caller === NEW_CALLER).length)}`,
