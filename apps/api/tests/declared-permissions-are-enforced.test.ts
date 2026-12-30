@@ -249,6 +249,35 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       return response.status;
     },
   ],
+  // The weekly report (D-048). The fixture clinic has no recipients, so the test send is a 400.
+  [
+    'GET /api/v1/organisations/:organisationId/weekly-report',
+    async (token) =>
+      (
+        await request(app)
+          .get(`/api/v1/organisations/${org.organisationId}/weekly-report`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
+    'PUT /api/v1/organisations/:organisationId/weekly-report',
+    async (token) =>
+      (
+        await request(app)
+          .put(`/api/v1/organisations/${org.organisationId}/weekly-report`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ enabled: false, recipients: [], sendDay: 'MONDAY', sendTime: '09:00' })
+      ).status,
+  ],
+  [
+    'POST /api/v1/organisations/:organisationId/weekly-report/test',
+    async (token) =>
+      (
+        await request(app)
+          .post(`/api/v1/organisations/${org.organisationId}/weekly-report/test`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
   [
     'PUT /api/v1/organisations/:organisationId/faqs',
     async (token) => {
@@ -1001,6 +1030,9 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'PUT /api/v1/organisations/:organisationId/booking-policy': 'clinic_settings:write',
   'PUT /api/v1/organisations/:organisationId/agent-profile': 'clinic_settings:write',
   'PUT /api/v1/organisations/:organisationId/telephony': 'clinic_settings:write',
+  'GET /api/v1/organisations/:organisationId/weekly-report': 'organisations:read',
+  'PUT /api/v1/organisations/:organisationId/weekly-report': 'organisations:write',
+  'POST /api/v1/organisations/:organisationId/weekly-report/test': 'organisations:write',
   'PUT /api/v1/organisations/:organisationId/faqs': 'clinic_settings:write',
   // Services and doctors, and a doctor's working week: `doctors_services_hours`, which an
   // internal admin may read and may not write.

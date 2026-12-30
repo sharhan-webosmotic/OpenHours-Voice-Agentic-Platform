@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { attentionCount, callsByDay, figuresOf, lastFullWeek } from './weekly-report.figures.js';
+
+const ZONE = 'Asia/Kolkata';
+/** Monday 21 December 2026, 10:00 in the clinic (04:30 UTC). */
+const MONDAY_10AM = new Date('2026-12-21T04:30:00.000Z');
+
+describe('the week a report covers (D-048)', () => {
+  it('is last Monday to Sunday on the clinic’s calendar', () => {
+    const week = lastFullWeek(MONDAY_10AM, ZONE);
+
+    expect(week.firstDay).toBe('2026-12-14');
+    expect(week.lastDay).toBe('2026-12-20');
+    // The clinic's midnights, not UTC's: 14 December 00:00 in Kolkata is 13 December 18:30 UTC.
+    expect(week.from.toISOString()).toBe('2026-12-13T18:30:00.000Z');
+    expect(week.to.toISOString()).toBe('2026-12-20T18:30:00.000Z');
+  });
+
+  it('is the same week on any day of the following week', () => {
+    expect(lastFullWeek(new Date('2026-12-26T10:00:00.000Z'), ZONE).firstDay).toBe('2026-12-14');
+  });
+});
+
+describe('the figures', () => {
+  it('counts answered calls, and splits the week’s appointments between the agent and the desk', () => {
+    const at = new Date('2026-12-14T13:00:00.000Z');
+    const call = {
+      at,
+      direction: 'INBOUND',
+      outcome: 'BOOKED',
+      needsAttention: false,
+      durationSeconds: 90,
+    };
+    const figures = figuresOf({
+      calls: [
+        { ...call, status: 'COMPLETED' },
+        // No length recorded: still a call answered, adding no time.
+        { ...call, status: 'COMPLETED', durationSeconds: null },
+        { ...call, status: 'MISSED' },
+      ],
+      appointments: { byAgent: 2, total: 19 },
+      aiBilledMinor: 600_000,
+      totalBilledMinor: 900_000,
+    });
+
+    expect(figures).toEqual({
+      callsAnswered: 2,
+      callSeconds: 90,
+      aiBookings: 2,
+      deskBookings: 17,
+      aiBilledMinor: 600_000,
+      totalBilledMinor: 900_000,
+    });
+  });
+});
+
+describe('calls by day', () => {
+  it('counts answered calls on the clinic’s day, not UTC’s, Monday first', () => {
+    const call = {
+      direction: 'INBOUND',
+      status: 'COMPLETED',
+      outcome: 'NONE',
+      needsAttention: false,
+      durationSeconds: 90,
+    };
+    const counts = callsByDay(
+      [
+        { ...call, at: new Date('2026-12-13T19:00:00.000Z') }, // Mon 00:30 in Kolkata
+        { ...call, at: new Date('2026-12-14T19:00:00.000Z') }, // Tue 00:30
+        { ...call, at: new Date('2026-12-20T18:00:00.000Z') }, // Sun 23:30
+        { ...call, at: new Date('2026-12-16T06:00:00.000Z'), status: 'MISSED' },
+      ],
+      lastFullWeek(MONDAY_10AM, ZONE),
+      ZONE,
+    );
+
+    expect(counts).toEqual([1, 1, 0, 0, 0, 0, 1]);
+  });
+});
+
+describe('calls to look at', () => {
+  it('counts missed, dropped and flagged calls once each, as the dashboard does', () => {
+    const call = {
+      at: MONDAY_10AM,
+      direction: 'INBOUND',
+      outcome: 'NONE',
+      needsAttention: false,
+      durationSeconds: 90,
+    };
+
+    expect(
+      attentionCount([
+        { ...call, status: 'COMPLETED' },
+        { ...call, status: 'COMPLETED', needsAttention: true },
+        { ...call, status: 'MISSED', needsAttention: true },
+        { ...call, status: 'ABANDONED' },
+      ]),
+    ).toBe(3);
+  });
+});

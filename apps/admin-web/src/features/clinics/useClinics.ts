@@ -6,6 +6,9 @@ import type {
   OrganisationPage,
   SarvamSecretRegeneration,
   SavedSarvamMapping,
+  WeeklyReportSettingsInput,
+  WeeklyReportSettingsView,
+  WeeklyReportTestResult,
 } from '@clinicai/api-client';
 import type { CreateOrganisationInput } from '@clinicai/shared';
 import type { UseFormSetError, FieldValues, Path } from 'react-hook-form';
@@ -68,8 +71,42 @@ const clinicsEndpoints = api.injectEndpoints({
       // patched: a created clinic has server-assigned fields and the list is paginated.
       invalidatesTags: [{ type: 'Clinic', id: 'LIST' }],
     }),
+
+    // The weekly report (D-048): its own tag, so saving it does not refetch the whole clinic.
+    weeklyReport: build.query<WeeklyReportSettingsView, string>({
+      queryFn: async (organisationId) =>
+        toQueryResult(() => clinicsApi.weeklyReport(organisationId)),
+      providesTags: (_result, _error, organisationId) => [
+        { type: 'Clinic', id: `weekly-report:${organisationId}` },
+      ],
+    }),
+
+    saveWeeklyReport: build.mutation<
+      void,
+      {
+        readonly organisationId: string;
+        readonly input: WeeklyReportSettingsInput;
+      }
+    >({
+      queryFn: async ({ organisationId, input }) =>
+        toQueryResult(() => clinicsApi.saveWeeklyReport(organisationId, input)),
+      invalidatesTags: (_result, _error, { organisationId }) => [
+        { type: 'Clinic', id: `weekly-report:${organisationId}` },
+      ],
+    }),
+
+    sendWeeklyReportTest: build.mutation<WeeklyReportTestResult, string>({
+      queryFn: async (organisationId) =>
+        toQueryResult(() => clinicsApi.sendWeeklyReportTest(organisationId)),
+    }),
   }),
 });
+
+export const {
+  useWeeklyReportQuery,
+  useSaveWeeklyReportMutation,
+  useSendWeeklyReportTestMutation,
+} = clinicsEndpoints;
 
 /**
  * Runs a client call and returns RTK Query's result shape.

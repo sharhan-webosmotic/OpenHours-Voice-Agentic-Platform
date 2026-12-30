@@ -20,6 +20,7 @@ import { PromptPreviewSection } from './sections/PromptPreviewSection';
 import { SarvamMappingSection } from './sections/SarvamMappingSection';
 import { ServicesSection } from './sections/ServicesSection';
 import { TelephonySection } from './sections/TelephonySection';
+import { WeeklyReportSection } from './sections/WeeklyReportSection';
 
 /**
  * One clinic, every configuration section, and what is still missing before go-live.
@@ -192,6 +193,7 @@ export const ClinicDetailPage = () => {
           missingCount={countMissing(missing, 'sarvamMapping')}
         />
         <PromptPreviewSection organisationId={clinic.organisation.id} />
+        <WeeklyReportSection organisationId={clinic.organisation.id} />
         {canCreateOwner && <ClinicOwnerSection organisationId={clinic.organisation.id} />}
       </div>
     </>

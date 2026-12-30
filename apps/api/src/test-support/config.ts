@@ -52,6 +52,11 @@ export const makeTestConfig = (overrides: Partial<Config> = {}): Config =>
     PRESIGNED_URL_TTL_SECONDS: 300,
     BACKUP_RETENTION_DAYS: 30,
     REPORT_PDF_DELIVERY: 'inline',
+    REPORT_EMAIL_HOST: 'json',
+    REPORT_EMAIL_PORT: 465,
+    REPORT_EMAIL_USER: 'reports@test.invalid',
+    REPORT_EMAIL_PASSWORD: 'test-only',
+    REPORT_EMAIL_FROM_NAME: 'ClinicAI Reports',
     CLINIC_WEB_URL: 'https://app.clinicai.test',
     ...overrides,
   });
