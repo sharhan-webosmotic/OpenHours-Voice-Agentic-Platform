@@ -35,7 +35,7 @@ export const ClinicWeek = ({ clinicId }: { readonly clinicId: string }) => {
         aside={
           <Link
             to={sectionPath(clinicId, 'reports')}
-            className="font-semibold text-accent-strong text-sm hover:underline"
+            className="-my-2.5 inline-flex min-h-10 items-center font-semibold text-accent-strong text-sm hover:underline"
           >
             All figures
           </Link>

@@ -54,7 +54,7 @@ export const ClinicAtAGlance = ({ clinic }: { readonly clinic: ClinicDetailView 
           <Fact key={slug} label={label}>
             <Link
               to={sectionPath(organisation.id, slug)}
-              className="text-accent-strong hover:underline"
+              className="-my-2.5 inline-flex min-h-10 min-w-10 items-center justify-end text-accent-strong hover:underline"
             >
               {value}
             </Link>

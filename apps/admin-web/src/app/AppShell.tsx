@@ -65,7 +65,7 @@ const HeaderTitle = ({ items }: { readonly items: readonly NavItem[] }) => {
         <h1 className="m-0 truncate font-bold text-default text-lg tracking-[-0.4px] sm:text-xl">
           {current.label}
         </h1>
-        <span className="truncate text-muted text-xs">{current.description}</span>
+        <span className="text-muted text-xs max-sm:sr-only">{current.description}</span>
       </div>
     );
   }
@@ -222,7 +222,7 @@ export const AppShell = ({
       <div className="flex min-w-0 flex-col">
         <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-md">
           {/* As wide as the page under it, so the two line up on a large screen. */}
-          <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center gap-3 px-4 sm:h-[76px] sm:px-6 lg:px-8">
+          <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center gap-3 px-4 sm:h-[76px] sm:px-6 lg:px-8">
             <button
               ref={menuButton}
               type="button"
@@ -252,7 +252,7 @@ export const AppShell = ({
           </div>
         </header>
 
-        <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 px-4 pt-2 pb-10 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 pt-2 pb-6 sm:px-6 lg:px-8">
           <Outlet />
         </main>
       </div>

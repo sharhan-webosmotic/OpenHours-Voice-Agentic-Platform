@@ -159,7 +159,7 @@ export const SignInPage = ({ audienceNote }: { readonly audienceNote: string }) 
           trailing={
             <button
               type="button"
-              className="h-8 rounded-sm px-2 text-xs font-semibold text-accent"
+              className="h-8 touch:h-10 rounded-sm px-2 text-xs font-semibold text-accent"
               // The control's name IS its state, so a screen reader hears what it does.
               onClick={() => setShowPassword(!showPassword)}
             >

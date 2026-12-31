@@ -32,7 +32,10 @@ export const ClinicUnavailable = ({
             Try again
           </Button>
         )}
-        <Link to="/clinics" className="font-semibold text-accent text-sm hover:underline">
+        <Link
+          to="/clinics"
+          className="inline-flex min-h-10 items-center font-semibold text-accent text-sm hover:underline"
+        >
           Back to the clinic list
         </Link>
       </div>
