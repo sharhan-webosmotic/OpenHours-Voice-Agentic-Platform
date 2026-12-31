@@ -2,6 +2,7 @@ import { addDays } from '@clinicai/shared';
 import { NotFoundError, ServiceUnavailableError, ValidationError } from '../../common/errors.js';
 import { logger } from '../../common/logger.js';
 import { requirePermission, type Principal } from '../../common/permissions.js';
+import { config } from '../../config.js';
 import { withClinicScope } from '../../db/principal-scope.js';
 import { asSystem, withTenant, type TenantDb } from '../../db/tenant-client.js';
 import { LOGO_ATTACHMENT } from '../../email/logo.js';
@@ -242,13 +243,15 @@ export const sendTest = async (
 
 /**
  * The scheduled run, every quarter of an hour. Sends each due clinic's report once, and records the
- * week so the next runs skip it. One clinic failing does not stop the others.
+ * week so the next runs skip it. One clinic failing does not stop the others. A server with
+ * `WEEKLY_REPORT_AUTO_SEND` off sends none and records none.
  */
 export const sendDueReports = async (
   mailer: Mailer,
   now: Date = new Date(),
+  autoSend: boolean = config.WEEKLY_REPORT_AUTO_SEND,
 ): Promise<{ readonly sent: number; readonly failed: number }> => {
-  if (!mailer.configured) {
+  if (!mailer.configured || !autoSend) {
     return { sent: 0, failed: 0 };
   }
   const clinics = await asSystem('weekly-report-due-clinics', (db) =>

@@ -2,6 +2,7 @@ import type { PgBoss } from 'pg-boss';
 import { logger } from '../common/logger.js';
 import { runWithContext } from '../common/request-context.js';
 import { uuidV7 } from '../common/uuid.js';
+import { config } from '../config.js';
 import { createMailer } from '../email/mailer.js';
 import { sendDueReports } from '../modules/weekly-report/weekly-report.service.js';
 import {
@@ -164,6 +165,9 @@ export const registerVoiceHandlers = async (boss: PgBoss): Promise<void> => {
     }
   });
   await boss.schedule(REPORT_QUEUES.weeklyReport, WEEKLY_REPORT_CRON);
+  if (!config.WEEKLY_REPORT_AUTO_SEND) {
+    logger.warn('weekly reports are switched off on this server');
+  }
 
   logger.info('voice job handlers registered');
 };

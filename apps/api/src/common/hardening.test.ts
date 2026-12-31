@@ -318,6 +318,13 @@ describe('the clinic dashboard address', () => {
     ).toBeUndefined();
   });
 
+  it('sends weekly reports unless the server is told not to', () => {
+    expect(parseConfig(REQUIRED_ENV).WEEKLY_REPORT_AUTO_SEND).toBe(true);
+    expect(
+      parseConfig({ ...REQUIRED_ENV, WEEKLY_REPORT_AUTO_SEND: 'false' }).WEEKLY_REPORT_AUTO_SEND,
+    ).toBe(false);
+  });
+
   it('refuses an address that is not http or https', () => {
     expect(() => parseConfig({ ...REQUIRED_ENV, CLINIC_WEB_URL: 'javascript:alert(1)' })).toThrow(
       /CLINIC_WEB_URL/,

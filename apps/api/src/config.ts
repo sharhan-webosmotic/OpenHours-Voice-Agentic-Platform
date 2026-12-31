@@ -276,6 +276,16 @@ const configSchema = z
     REPORT_EMAIL_FROM_NAME: z.string().default('ClinicAI Reports'),
 
     /**
+     * Whether this server sends the weekly reports that are due (D-048). `false` is for a
+     * developer's machine or a test server whose mailbox is on for the team's sign-in emails: its
+     * database can hold a real clinic's address. A test an admin sends by hand still goes.
+     */
+    WEEKLY_REPORT_AUTO_SEND: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((raw) => raw === 'true'),
+
+    /**
      * Where the clinic dashboard is served, so a report PDF can link each appointment row to
      * `<this>/appointments?open=<id>`. The link carries the appointment's id and nothing else.
      *
