@@ -509,6 +509,47 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
       registered: '/api/v1/analytics/overview',
       path: () => '/api/v1/analytics/overview',
     },
+    {
+      method: 'get',
+      registered: '/api/v1/analytics/figures',
+      path: () => '/api/v1/analytics/figures',
+    },
+    {
+      method: 'get',
+      registered: '/api/v1/platform/agents',
+      path: () => '/api/v1/platform/agents',
+    },
+    // D-050: the ClinicAI team.
+    {
+      method: 'get',
+      registered: '/api/v1/platform/me/permissions',
+      path: () => '/api/v1/platform/me/permissions',
+    },
+    {
+      method: 'get',
+      registered: '/api/v1/platform/team',
+      path: () => '/api/v1/platform/team',
+    },
+    {
+      method: 'post',
+      registered: '/api/v1/platform/team',
+      path: () => '/api/v1/platform/team',
+    },
+    {
+      method: 'patch',
+      registered: '/api/v1/platform/team/:userId',
+      path: () => `/api/v1/platform/team/${GATE_ID}`,
+    },
+    {
+      method: 'post',
+      registered: '/api/v1/platform/team/:userId/password',
+      path: () => `/api/v1/platform/team/${GATE_ID}/password`,
+    },
+    {
+      method: 'get',
+      registered: '/api/v1/audit-logs/activity',
+      path: () => '/api/v1/audit-logs/activity',
+    },
     // D-044: the clinic's Activity log.
     {
       method: 'get',
@@ -616,6 +657,11 @@ function clinicConfigurationRecipes(): readonly [string, (token: string) => Prom
       method: 'get',
       registered: `${base}/:organisationId/prompt-preview`,
       path: () => `${base}/${id()}/prompt-preview`,
+    },
+    {
+      method: 'get',
+      registered: `${base}/:organisationId/users`,
+      path: () => `${base}/${id()}/users`,
     },
     {
       method: 'post',

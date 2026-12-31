@@ -189,6 +189,16 @@ const RECIPES = new Map<string, () => Promise<Driven>>([
     },
   ],
   [
+    'GET /api/v1/audit-logs/activity',
+    async () => {
+      const token = await loginAs(ownerEmail);
+      const response = await request(app)
+        .get('/api/v1/audit-logs/activity')
+        .set('Authorization', `Bearer ${token}`);
+      return { status: response.status, actorUserId: ownerUserId };
+    },
+  ],
+  [
     'GET /api/v1/change-history',
     async () => {
       // Only the clinic owner may read the Activity log (D-044).
