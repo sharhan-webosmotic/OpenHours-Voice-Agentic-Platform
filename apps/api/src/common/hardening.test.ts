@@ -305,6 +305,19 @@ describe('the clinic dashboard address', () => {
     ).toThrow(/CLINIC_WEB_URL: is required in production/);
   });
 
+  it('needs no admin console address in production, where the sign-in email then has no link', () => {
+    expect(parseConfig(REQUIRED_ENV).ADMIN_WEB_URL).toBe('http://admin.clinicai.localhost:5174');
+    expect(
+      parseConfig({
+        ...REQUIRED_ENV,
+        NODE_ENV: 'production',
+        AWS_ACCESS_KEY_ID: 'synthetic-key-id',
+        AWS_SECRET_ACCESS_KEY: 'synthetic-secret',
+        CLINIC_WEB_URL: 'https://app.clinicai.health',
+      }).ADMIN_WEB_URL,
+    ).toBeUndefined();
+  });
+
   it('refuses an address that is not http or https', () => {
     expect(() => parseConfig({ ...REQUIRED_ENV, CLINIC_WEB_URL: 'javascript:alert(1)' })).toThrow(
       /CLINIC_WEB_URL/,
