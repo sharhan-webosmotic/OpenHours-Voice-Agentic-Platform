@@ -1765,6 +1765,9 @@ names none refuses them, so a new endpoint nobody thought about is closed to the
 - **Seeing comes first:** write, update or delete needs read, and a section inside a clinic needs the
   clinic list. The form does this by itself and the server refuses anything else.
 - **Nobody changes their own access**, which also keeps at least one super admin in place.
+- **Deleting a person** is possible only once their access is removed, and never when a record that
+  has to be kept names them (a support session, for one). The audit trail keeps their id, and the
+  database's own history (D-041) keeps the deleted row.
 - **The Team page is a super admin's** and is not a section that can be given away.
 - **Every change is audited** with the sections given, never a name, an email or a password.
 

@@ -383,7 +383,7 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
   const callId = () => org.ids.calls ?? '';
 
   const routes: readonly {
-    readonly method: 'get' | 'post' | 'patch' | 'put';
+    readonly method: 'get' | 'post' | 'patch' | 'put' | 'delete';
     readonly registered: string;
     readonly path: () => string;
   }[] = [
@@ -537,6 +537,11 @@ function patientAndAppointmentRecipes(): readonly [string, (token: string) => Pr
     },
     {
       method: 'patch',
+      registered: '/api/v1/platform/team/:userId',
+      path: () => `/api/v1/platform/team/${GATE_ID}`,
+    },
+    {
+      method: 'delete',
       registered: '/api/v1/platform/team/:userId',
       path: () => `/api/v1/platform/team/${GATE_ID}`,
     },

@@ -68,6 +68,16 @@ registerRoute({
 });
 
 registerRoute({
+  method: 'delete',
+  path: `${BASE}/team/:userId`,
+  summary: 'Delete a person who no longer has access, for good',
+  params: schemas.memberParamsSchema,
+  permission: 'platform_users:write',
+  phiSensitive: false,
+  auditAction: 'platform_user.deleted',
+});
+
+registerRoute({
   method: 'post',
   path: `${BASE}/team/:userId/password`,
   summary: 'Email an internal admin a new temporary password',
@@ -127,6 +137,18 @@ export const teamRouter = (mailer: Mailer = createMailer()): Router => {
         req,
       );
       await service.changeTeamMember(currentPrincipal(), params.userId, body);
+
+      res.status(204).end();
+    },
+  );
+
+  router.delete(
+    '/team/:userId',
+    ...AUTHENTICATED,
+    validate({ params: schemas.memberParamsSchema }),
+    async (req: Request, res: Response) => {
+      const { params } = validatedData<schemas.MemberParams>(req);
+      await service.deleteTeamMember(currentPrincipal(), params.userId);
 
       res.status(204).end();
     },

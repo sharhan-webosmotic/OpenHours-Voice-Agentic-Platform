@@ -291,3 +291,41 @@ export const resetMemberPassword = async (
 
   return handOver(mailer, saved, password, 'reset');
 };
+
+/**
+ * Deletes a person who no longer has access, for good, so that their email can be used again.
+ *
+ * ONLY AFTER THEIR ACCESS WAS REMOVED, so that one wrong click cannot do both. What they did stays
+ * in the audit trail under their id, which no longer leads to a name. Somebody named in a record
+ * that has to be kept is not deleted, because that record has to say who it was.
+ */
+export const deleteTeamMember = async (principal: Principal, userId: string): Promise<void> => {
+  requirePermission('platform_users', 'write', principal);
+  refuseSelf(principal, userId);
+
+  await asSystem('team.delete', async (db) => {
+    const member = await memberToChange(db, principal, userId);
+
+    if (member.active) {
+      throw new ConflictError(
+        'delete of a person who still has access',
+        'Remove this person’s access first.',
+      );
+    }
+    if (await repository.isNamedInKeptRecords(db, userId)) {
+      throw new ConflictError(
+        'delete of a person named in records that are kept',
+        'This person cannot be deleted, because records that must be kept name them. They have no access.',
+      );
+    }
+
+    await repository.deleteMember(db, userId);
+    await record(db, {
+      action: 'platform_user.deleted',
+      entityType: 'user',
+      entityId: userId,
+      metadata: { role: member.role },
+    });
+    logger.info({ memberId: userId }, 'platform user deleted');
+  });
+};

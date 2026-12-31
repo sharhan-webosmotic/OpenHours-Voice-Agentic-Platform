@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
 import type { HandedOverSignIn, TeamMemberView } from '@clinicai/api-client';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
@@ -7,16 +8,18 @@ import { useToast } from '../../components/ui/Toast';
 import { agoText, dateTimeText } from '../../lib/dates';
 import { useChangeTeamMemberMutation, useTeamPasswords } from '../../lib/teamApi';
 import { toProblemDetails } from '../clinics/useClinics';
+import { DeletePerson } from './DeletePerson';
 import { PasswordNotEmailed } from './PasswordNotEmailed';
 
 /** How one person gets in: a new password, and removing or giving back their access. */
 export const MemberSignIn = ({ member }: { readonly member: TeamMemberView }) => {
-  const [asking, setAsking] = useState<'password' | 'remove'>();
+  const [asking, setAsking] = useState<'password' | 'remove' | 'delete'>();
   const [resetting, setResetting] = useState(false);
   const [created, setCreated] = useState<HandedOverSignIn>();
   const [change, changing] = useChangeTeamMemberMutation();
   const { reset } = useTeamPasswords();
   const toast = useToast();
+  const navigate = useNavigate();
   const { userId, fullName, email } = member;
 
   const setActive = async (active: boolean): Promise<void> => {
@@ -82,9 +85,19 @@ export const MemberSignIn = ({ member }: { readonly member: TeamMemberView }) =>
           </Button>
         </div>
       ) : (
-        <Button loading={changing.isLoading} onClick={() => void setActive(true)}>
-          Give access back
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button loading={changing.isLoading} onClick={() => void setActive(true)}>
+            Give access back
+          </Button>
+          <Button
+            kind="secondary"
+            onClick={() => {
+              setAsking('delete');
+            }}
+          >
+            Delete for good
+          </Button>
+        </div>
       )}
 
       {asking === 'password' && (
@@ -114,9 +127,21 @@ export const MemberSignIn = ({ member }: { readonly member: TeamMemberView }) =>
           }}
         >
           <p className="m-0">
-            They are signed out everywhere, at once. What they did stays in the activity log.
+            They are signed out everywhere, at once, and move to the No access list. You can give it
+            back, or delete them there.
           </p>
         </ConfirmDialog>
+      )}
+      {asking === 'delete' && (
+        <DeletePerson
+          member={member}
+          onDeleted={() => {
+            void navigate('/team?show=no-access', { replace: true });
+          }}
+          onClose={() => {
+            setAsking(undefined);
+          }}
+        />
       )}
       {created !== undefined && (
         <PasswordNotEmailed

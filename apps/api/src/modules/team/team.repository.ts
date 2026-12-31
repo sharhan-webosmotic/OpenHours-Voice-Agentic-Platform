@@ -113,6 +113,32 @@ export const saveAccess = async (
   });
 };
 
+/**
+ * Whether records that have to be kept name this person, such as having looked at patient names.
+ * The database refuses to delete a user any of these point at.
+ */
+export const isNamedInKeptRecords = async (db: TenantDb, userId: string): Promise<boolean> => {
+  const row = await db.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: {
+      _count: {
+        select: {
+          supportSessions: true,
+          pairingCodes: true,
+          signedInDevices: true,
+          guardianConsents: true,
+        },
+      },
+    },
+  });
+  return Object.values(row._count).some((count) => count > 0);
+};
+
+/** Deletes the login and its sessions for good. What the person did stays in the audit trail. */
+export const deleteMember = async (db: TenantDb, userId: string): Promise<void> => {
+  await db.user.delete({ where: { id: userId }, select: { id: true } });
+};
+
 /** A handover password, which has to be replaced, and which a lockout must not block. */
 export const saveTemporaryPassword = async (
   db: TenantDb,
