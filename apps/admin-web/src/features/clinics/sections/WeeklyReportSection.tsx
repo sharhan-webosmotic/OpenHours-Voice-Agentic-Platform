@@ -1,8 +1,10 @@
+import { SourceFlag } from '../../../components/ui/SourceFlag';
 import { useState } from 'react';
 import type { WeeklyReportSettingsView } from '@clinicai/api-client';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
+import { Toggle } from '../../../components/ui/Toggle';
 import { SelectField, TextAreaField } from '../../../components/ui/Input';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import {
@@ -11,6 +13,7 @@ import {
   useSendWeeklyReportTestMutation,
   useWeeklyReportQuery,
 } from '../useClinics';
+import { useCan } from '../../../lib/useCan';
 import { DAY_OPTIONS, TIME_OPTIONS, dayOf, nextSendText, weekdayFrom } from './weeklyReportTimes';
 
 /**
@@ -34,11 +37,13 @@ const addressesIn = (text: string): readonly string[] =>
 const Form = ({
   organisationId,
   settings,
+  canWrite,
   notice,
   setNotice,
 }: {
   readonly organisationId: string;
   readonly settings: WeeklyReportSettingsView;
+  readonly canWrite: boolean;
   /** Held above the form, which starts again after a save and would lose it. */
   readonly notice: string | undefined;
   readonly setNotice: (notice: string | undefined) => void;
@@ -107,68 +112,71 @@ const Form = ({
         </Alert>
       )}
 
-      <label className="flex items-center gap-2 text-sm text-default">
-        <input
-          type="checkbox"
-          checked={enabled}
-          onChange={(event) => {
-            setEnabled(event.target.checked);
-          }}
-        />
-        Send the weekly report every week
-      </label>
+      <fieldset disabled={!canWrite} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+        <label className="flex items-center gap-2.5 text-default text-sm">
+          <Toggle
+            checked={enabled}
+            onChange={(event) => {
+              setEnabled(event.target.checked);
+            }}
+          />
+          Send the weekly report every week
+        </label>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <SelectField
-          label="Day"
-          options={DAY_OPTIONS}
-          value={sendDay}
-          onChange={(event) => {
-            setSendDay(weekdayFrom(event.target.value));
-          }}
-        />
-        <SelectField
-          label="Time"
-          hint={`Clinic time (${settings.timeZone}).`}
-          options={TIME_OPTIONS}
-          value={sendTime}
-          onChange={(event) => {
-            setSendTime(event.target.value);
-          }}
-        />
-      </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectField
+            label="Day"
+            options={DAY_OPTIONS}
+            value={sendDay}
+            onChange={(value) => {
+              setSendDay(weekdayFrom(value));
+            }}
+          />
+          <SelectField
+            label="Time"
+            hint={`Clinic time (${settings.timeZone}).`}
+            options={TIME_OPTIONS}
+            value={sendTime}
+            onChange={(value) => {
+              setSendTime(value);
+            }}
+          />
+        </div>
 
-      <TextAreaField
-        label="Send it to"
-        hint={`One email address per line, up to ${String(MAX_RECIPIENTS)}. Put your own first, send a test, and switch to the clinic's once it looks right.`}
-        rows={3}
-        value={recipients}
-        onChange={(event) => {
-          setRecipients(event.target.value);
-        }}
-      />
+        <TextAreaField
+          label="Send it to"
+          hint={`One email address per line, up to ${String(MAX_RECIPIENTS)}. Put your own first, send a test, and switch to the clinic's once it looks right.`}
+          rows={3}
+          value={recipients}
+          onChange={(event) => {
+            setRecipients(event.target.value);
+          }}
+        />
+      </fieldset>
 
       {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
       {notice !== undefined && <Alert kind="success">{notice}</Alert>}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button loading={saving.isLoading} onClick={() => void onSave()}>
-          Save
-        </Button>
-        <Button
-          kind="secondary"
-          loading={sending.isLoading}
-          disabled={!saved || settings.recipients.length === 0 || !settings.emailConfigured}
-          onClick={() => void onTest()}
-        >
-          Send a test now
-        </Button>
-        {!saved && (
-          <span className="text-xs text-muted">
-            Save first: the test goes to the saved addresses.
-          </span>
-        )}
-      </div>
+      {canWrite && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button loading={saving.isLoading} onClick={() => void onSave()}>
+            Save
+          </Button>
+          <Button
+            kind="secondary"
+            loading={sending.isLoading}
+            disabled={!saved || settings.recipients.length === 0 || !settings.emailConfigured}
+            onClick={() => void onTest()}
+          >
+            Send a test now
+          </Button>
+          {!saved && (
+            <span className="text-xs text-muted">
+              Save first: the test goes to the saved addresses.
+            </span>
+          )}
+        </div>
+      )}
 
       {saved && settings.nextSend !== null && (
         <p className="m-0 text-sm text-default">
@@ -188,17 +196,26 @@ const Form = ({
 export const WeeklyReportSection = ({ organisationId }: { readonly organisationId: string }) => {
   const report = useWeeklyReportQuery(organisationId);
   const [notice, setNotice] = useState<string>();
+  const canWrite = useCan('weekly_report', 'update');
 
   return (
     <Card className="scroll-mt-6">
       <div id="weeklyReport" className="mb-4 flex flex-col gap-1">
-        <h2 className="m-0 text-md font-semibold text-default">Weekly report</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="m-0 text-md font-semibold text-default">Weekly report</h2>
+          <SourceFlag source="records" />
+        </div>
         <p className="m-0 max-w-prose text-xs text-muted">
           The last full Monday to Sunday: calls answered by the AI, appointments it booked, and what
           those visits were billed, as an email with a PDF. Totals only, no patient names.
         </p>
       </div>
 
+      {!canWrite && (
+        <div className="mb-4">
+          <Alert kind="info">You can see this section but not change it.</Alert>
+        </div>
+      )}
       {report.isLoading && <Skeleton className="h-32 w-full" />}
       {report.isError && (
         <div className="flex flex-col items-start gap-3">
@@ -219,6 +236,7 @@ export const WeeklyReportSection = ({ organisationId }: { readonly organisationI
           ].join(',')}
           organisationId={organisationId}
           settings={report.data}
+          canWrite={canWrite}
           notice={notice}
           setNotice={setNotice}
         />

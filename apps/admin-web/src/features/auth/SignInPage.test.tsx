@@ -136,12 +136,12 @@ describe('where it goes next', () => {
     const stub = stubClient({ user: user('SUPER_ADMIN') });
     // Arriving at a deep link while signed out: the guard sends them to sign-in carrying
     // where they were going, in router state rather than a ?next= parameter.
-    renderWith(<AppRoutes />, stub, ['/monitoring']);
+    renderWith(<AppRoutes />, stub, ['/clinics/new']);
 
     await screen.findByRole('button', { name: 'Sign in' });
     await signIn('super.admin@clinicai.test', 'password');
 
-    expect(await screen.findByRole('heading', { name: 'Monitoring' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Add a clinic' })).toBeInTheDocument();
   });
 
   it('keeps the query of the page they asked for', async () => {
