@@ -269,3 +269,6 @@ export const missingIn = (readiness: ReadinessView, section: ClinicSection): rea
   readiness.missing
     .filter((requirement) => requirement.section === section.readiness)
     .map((requirement) => requirement.label);
+
+export const countIn = (readiness: ReadinessView, sections: readonly ClinicSection[]): number =>
+  sections.reduce((count, section) => count + missingIn(readiness, section).length, 0);

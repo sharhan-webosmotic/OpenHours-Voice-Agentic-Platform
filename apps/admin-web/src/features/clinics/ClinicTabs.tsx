@@ -1,17 +1,18 @@
-import { Link, NavLink, useNavigate } from 'react-router';
+import { Link, NavLink } from 'react-router';
 import type { ReadinessView } from '@clinicai/api-client';
-import { SelectField } from '../../components/ui/Input';
 import { SourceFlag } from '../../components/ui/SourceFlag';
 import { cn } from '../../components/ui/cn';
 import { useAllows } from '../../lib/useCan';
 import {
+  countIn,
   missingIn,
   readableTabs,
   sectionPath,
-  type ClinicSection,
   type ClinicTab,
   type SectionSlug,
 } from './clinicSections';
+import { ClinicMenu } from './ClinicMenu';
+import { Needed } from './Needed';
 
 /**
  * Moves around one clinic: a row of tabs, and under it the sections of the tab that is open.
@@ -20,20 +21,8 @@ import {
  * was twenty-one links in a scrolling box, too much to read at a glance. Only what is still
  * missing is marked, because a tick on everything that is fine is one more thing to look at.
  *
- * Below `lg` both rows become one menu, where tabs would run off the screen.
+ * Below `lg` both rows become one menu of two levels (`ClinicMenu`), where tabs would not fit.
  */
-
-const countIn = (readiness: ReadinessView, sections: readonly ClinicSection[]): number =>
-  sections.reduce((count, section) => count + missingIn(readiness, section).length, 0);
-
-/** How many answers are still needed, or nothing. */
-const Needed = ({ count }: { readonly count: number }) =>
-  count === 0 ? null : (
-    <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-warning-surface px-1.5 font-semibold text-warning text-xs">
-      <span aria-hidden="true">{count}</span>
-      <span className="sr-only">{count} still needed</span>
-    </span>
-  );
 
 const tabClasses = (open: boolean): string =>
   cn(
@@ -101,44 +90,6 @@ const SectionBar = ({
   </nav>
 );
 
-const PhoneMenu = ({
-  tabs,
-  clinicId,
-  readiness,
-  current,
-}: {
-  readonly tabs: readonly ClinicTab[];
-  readonly clinicId: string;
-  readonly readiness: ReadinessView;
-  readonly current: SectionSlug | undefined;
-}) => {
-  const navigate = useNavigate();
-
-  return (
-    <div className="lg:hidden">
-      <SelectField
-        label="Section"
-        value={current ?? ''}
-        placeholder="Overview"
-        options={tabs.flatMap((tab) =>
-          tab.sections.map((section) => {
-            const count = missingIn(readiness, section).length;
-            const name =
-              section.title === tab.label ? section.title : `${tab.label}: ${section.title}`;
-            return {
-              value: section.slug,
-              label: count > 0 ? `${name} (${String(count)} needed)` : name,
-            };
-          }),
-        )}
-        onChange={(slug) => {
-          void navigate(slug === '' ? sectionPath(clinicId) : `${sectionPath(clinicId)}/${slug}`);
-        }}
-      />
-    </div>
-  );
-};
-
 export const ClinicTabs = ({
   clinicId,
   readiness,
@@ -153,7 +104,7 @@ export const ClinicTabs = ({
 
   return (
     <div className="relative flex flex-col gap-4">
-      <PhoneMenu tabs={tabs} clinicId={clinicId} readiness={readiness} current={current} />
+      <ClinicMenu tabs={tabs} clinicId={clinicId} readiness={readiness} current={current} />
 
       <nav
         aria-label="Clinic"

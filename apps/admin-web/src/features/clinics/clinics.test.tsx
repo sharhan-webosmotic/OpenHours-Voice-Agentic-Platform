@@ -321,6 +321,38 @@ describe('the clinic detail page', () => {
     expect(screen.queryByRole('link', { name: /Master prompt/ })).not.toBeInTheDocument();
   });
 
+  it('opens a tab of the small-screen menu to its sections, and closes on the one chosen', async () => {
+    renderWith(<AppRoutes />, asSuperAdmin(), [`/clinics/${CLINIC_ID}/hours`]);
+    await userEvent.click(await screen.findByRole('button', { name: /^Section:/ }));
+    const menu = within(screen.getByRole('navigation', { name: 'Clinic sections' }));
+
+    // It starts on the tab the page is in, and only one is open at a time.
+    expect(menu.getByRole('link', { name: /^Opening hours/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await userEvent.click(menu.getByRole('button', { name: /^AI agent/ }));
+    expect(menu.queryByRole('link', { name: /^Opening hours/ })).not.toBeInTheDocument();
+    await userEvent.click(menu.getByRole('link', { name: 'Master prompt' }));
+
+    expect(await screen.findByRole('heading', { name: 'Master prompt' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Clinic sections' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Section:/ })).toHaveTextContent(
+      /AI agent.*Master prompt/,
+    );
+  });
+
+  it('closes the small-screen menu on Escape and gives the focus back', async () => {
+    renderWith(<AppRoutes />, asSuperAdmin(), [`/clinics/${CLINIC_ID}`]);
+    const trigger = await screen.findByRole('button', { name: /^Section:/ });
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByRole('button', { name: /^Records/ }));
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByRole('navigation', { name: 'Clinic sections' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('sends an address that names no section to the overview', async () => {
     renderWith(<AppRoutes />, asSuperAdmin(), [`/clinics/${CLINIC_ID}/nonsense`]);
     expect(await screen.findByRole('heading', { name: 'Finish the setup' })).toBeInTheDocument();
