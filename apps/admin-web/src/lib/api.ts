@@ -25,11 +25,11 @@ export const api = createApi({
    * never declared is silently ignored, so a missing entry here is a stale screen with no
    * error anywhere.
    *
-   * One tag, because the console is one resource seen two ways. The clinic list and the
-   * clinic detail are the same rows, and every write is a section of one clinic, so a
-   * section save invalidates the clinic and the list re-reads with it.
+   * `Clinic` covers the list, the clinic page and who can sign in to it: every write is a part
+   * of one clinic, so a save re-reads all of it. A doctor's week is read apart, one per doctor.
+   * `Team` is the people who sign in to this console.
    */
-  tagTypes: ['Clinic'],
+  tagTypes: ['Clinic', 'DoctorHours', 'Team'],
 
   endpoints: () => ({}),
 
