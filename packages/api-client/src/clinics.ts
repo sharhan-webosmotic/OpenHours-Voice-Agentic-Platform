@@ -13,6 +13,8 @@ import type {
   SarvamMappingInput,
   ServiceInput,
   VisitRule,
+  UserRole,
+  VoiceAgentState,
   VoiceAgentStatus,
   Weekday,
 } from '@clinicai/shared';
@@ -52,8 +54,18 @@ export type OrganisationSummary = {
   readonly createdAt: string;
 };
 
+/** A clinic in the list, with how much of it is set up and whether its agent can answer. */
+export type OrganisationListItem = OrganisationSummary & {
+  readonly setup: {
+    readonly ready: boolean;
+    readonly satisfiedCount: number;
+    readonly totalCount: number;
+  };
+  readonly voiceAgentState: VoiceAgentState;
+};
+
 export type OrganisationPage = {
-  readonly items: readonly OrganisationSummary[];
+  readonly items: readonly OrganisationListItem[];
   readonly nextCursor: string | null;
 };
 
@@ -137,6 +149,19 @@ export type PromptPreviewView = {
   readonly versionRecorded: boolean;
   readonly text: string;
   readonly readiness: ReadinessView;
+};
+
+/** Somebody who can sign in to a clinic's dashboard. Never a password. */
+export type ClinicUserView = {
+  readonly userId: string;
+  readonly fullName: string;
+  readonly email: string;
+  readonly role: UserRole;
+  /** False once their access was taken away. */
+  readonly active: boolean;
+  /** True until they have replaced their temporary password. */
+  readonly mustChangePassword: boolean;
+  readonly lastSignInAt: string | null;
 };
 
 /** A new clinic owner. The temporary password is in this response and nowhere else. */
@@ -298,6 +323,9 @@ export const createClinicsApi = (authed: AuthedFetch) => {
 
     previewPrompt: async (id: string): Promise<PromptPreviewView> =>
       parse<PromptPreviewView>(await authed(`${BASE}/${id}/prompt-preview`)),
+
+    users: async (id: string): Promise<{ readonly items: readonly ClinicUserView[] }> =>
+      parse(await authed(`${BASE}/${id}/users`)),
 
     createOwner: async (id: string, input: CreateClinicOwnerInput): Promise<CreatedClinicOwner> =>
       parse<CreatedClinicOwner>(await authed(`${BASE}/${id}/owners`, 'POST', input)),
