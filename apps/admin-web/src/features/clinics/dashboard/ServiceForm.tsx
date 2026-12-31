@@ -59,7 +59,7 @@ const InlineToggle = ({
   label,
   ...input
 }: { readonly label: string } & ReturnType<UseFormRegister<ServiceFormValues>>) => (
-  <label className="inline-flex w-fit cursor-pointer items-center gap-2 font-semibold text-default text-xs">
+  <label className="inline-flex w-fit cursor-pointer items-center gap-2 touch:min-h-10 font-semibold text-default text-xs">
     <Toggle {...input} />
     {label}
   </label>

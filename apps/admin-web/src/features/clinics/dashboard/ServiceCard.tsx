@@ -85,7 +85,7 @@ export const ServiceCard = ({
           <tone.Icon size={20} />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h3 className="m-0 truncate font-semibold text-[0.9375rem] text-default">
+          <h3 className="m-0 break-words font-semibold text-[0.9375rem] text-default">
             {service.name}
           </h3>
           <p className="m-0 text-muted text-xs">
@@ -138,7 +138,7 @@ export const ServiceCard = ({
               disabled={busy}
               onClick={onToggle}
               className={cn(
-                'h-8 rounded-full px-3.5 font-semibold text-xs disabled:opacity-50',
+                'h-8 touch:h-10 rounded-full px-3.5 font-semibold text-xs disabled:opacity-50',
                 service.active
                   ? 'text-danger hover:bg-danger-surface'
                   : 'text-accent hover:bg-accent-surface',

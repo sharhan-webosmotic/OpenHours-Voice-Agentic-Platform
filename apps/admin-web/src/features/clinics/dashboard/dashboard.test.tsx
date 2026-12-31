@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { setupListeners } from '@reduxjs/toolkit/query';
 import { WEEKDAYS, type UserRole } from '@clinicai/shared';
 import type { ClinicDetailView } from '@clinicai/api-client';
 import { AppRoutes } from '../../../app/routes';
@@ -63,9 +64,10 @@ const open = async (
   const stub = stubClient({
     user: user(role),
     bootSucceeds: true,
-    answers: { '/hours': { days: WEEK } },
+    answers: { '/hours': { days: WEEK }, '/doctors': { doctorId: 'd-2' } },
   });
-  renderWith(<AppRoutes />, stub, [`/clinics/${ID}/${section}`]);
+  const { store } = renderWith(<AppRoutes />, stub, [`/clinics/${ID}/${section}`]);
+  stopListening = setupListeners(store.dispatch);
   await screen.findByRole('heading', { name: 'Sunrise Dental' });
   return stub.sent ?? [];
 };
@@ -73,6 +75,12 @@ const open = async (
 const click = async (name: string | RegExp): Promise<void> => {
   await userEvent.click(await screen.findByRole('button', { name }));
 };
+
+let stopListening = (): void => undefined;
+
+afterEach(() => {
+  stopListening();
+});
 
 beforeEach(() => {
   get.mockResolvedValue(clinic);
@@ -103,6 +111,64 @@ describe('the clinic profile', () => {
     await click('Save clinic profile');
     expect(await screen.findByText('Enter a clinic name.')).toBeVisible();
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe('what the clinic changes on its own dashboard', () => {
+  const later = (city: string) => ({
+    ...clinic,
+    organisation: { ...clinic.organisation, name: 'Sunrise Dental' },
+    profile: { city, website: 'https://sunrise.test' },
+  });
+  const readAgain = () => {
+    window.dispatchEvent(new Event('focus'));
+  };
+
+  it('shows in a form nobody has typed in', async () => {
+    await open('profile');
+    expect(await screen.findByLabelText('City')).toHaveValue('');
+    get.mockResolvedValue(later('Pune'));
+    readAgain();
+    await waitFor(() => {
+      expect(screen.getByLabelText('City')).toHaveValue('Pune');
+    });
+  });
+
+  it('never wipes what is being typed, and is not saved over', async () => {
+    const sent = await open('profile');
+    await userEvent.type(await screen.findByLabelText('City'), 'Nashik');
+    get.mockResolvedValue(later('Pune'));
+    readAgain();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Website')).toHaveValue('https://sunrise.test');
+    });
+    expect(screen.getByLabelText('City')).toHaveValue('Nashik');
+
+    await click('Save clinic profile');
+    expect(await screen.findByText('Clinic profile saved')).toBeVisible();
+    expect(sent[0]?.body).toMatchObject({ city: 'Nashik', website: 'https://sunrise.test' });
+  });
+
+  it('shows when a section opens, without the page being loaded again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    try {
+      await open('hours');
+      expect(await screen.findByRole('switch', { name: 'Monday open' })).not.toBeChecked();
+      const monday = [{ opensAtMinute: 540, closesAtMinute: 1020 }];
+      get.mockResolvedValue({
+        ...clinic,
+        hours: WEEK.map((day) => (day.weekday === 'MONDAY' ? { ...day, segments: monday } : day)),
+      });
+      vi.setSystemTime(Date.now() + 6_000);
+      await userEvent.click(screen.getByRole('link', { name: /Clinic profile/ }));
+      await screen.findByLabelText('City');
+      await userEvent.click(screen.getByRole('link', { name: /Opening hours/ }));
+      await waitFor(() => {
+        expect(screen.getByRole('switch', { name: 'Monday open' })).toBeChecked();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -165,6 +231,31 @@ describe('the doctors', () => {
     });
   });
 
+  it('start with the opening hours of the clinic', async () => {
+    const open9to5 = { opensAtMinute: 540, closesAtMinute: 1020 };
+    const hours = WEEK.map((day) =>
+      day.weekday === 'MONDAY' ? { ...day, segments: [open9to5] } : day,
+    );
+    get.mockResolvedValue({ ...clinic, hours });
+    const sent = await open('doctors');
+    await click('Add doctor');
+    await userEvent.type(await screen.findByLabelText('Doctor name'), 'Dr Mira Sen');
+    await click('Save doctor');
+
+    expect(await screen.findByText(/with the clinic's opening hours/)).toBeVisible();
+    expect(sent[1]).toMatchObject({ method: 'PUT', body: { days: hours } });
+  });
+
+  it('say so when the clinic has no hours to give a new one', async () => {
+    const sent = await open('doctors');
+    await click('Add doctor');
+    await userEvent.type(await screen.findByLabelText('Doctor name'), 'Dr Mira Sen');
+    await click('Save doctor');
+
+    expect(await screen.findByText(/Doctor added without working hours/)).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
+
   it('have a week of their own', async () => {
     const sent = await open('doctors');
     await click(/Dr Neel Shah/);
@@ -180,6 +271,30 @@ describe('the doctors', () => {
     expect(
       screen.queryByRole('button', { name: /Edit|Deactivate|Add|^Save/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it('show an internal admin who may only read every range of the week, and no editor', async () => {
+    get.mockResolvedValue({
+      ...clinic,
+      hours: WEEK.map((day) =>
+        day.weekday === 'FRIDAY'
+          ? {
+              ...day,
+              segments: [
+                { opensAtMinute: 780, closesAtMinute: 1020 },
+                { opensAtMinute: 1080, closesAtMinute: 1140 },
+              ],
+            }
+          : day,
+      ),
+    });
+    await open('hours', 'INTERNAL_ADMIN');
+
+    expect(await screen.findByText('1 pm to 5 pm')).toBeVisible();
+    expect(screen.getByText('6 pm to 7 pm')).toBeVisible();
+    expect(screen.getAllByText('Day off')).toHaveLength(6);
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /availability/ })).not.toBeInTheDocument();
   });
 });
 
