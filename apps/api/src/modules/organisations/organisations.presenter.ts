@@ -1,6 +1,6 @@
 import { WEEKDAYS, type ClinicReadiness } from '@clinicai/shared';
-import type { ClinicDetail, PromptPreview } from './organisations.service.js';
-import type { OrganisationListRow } from './organisations.repository.js';
+import type { ClinicUserRow } from '../clinic-users/clinic-users.repository.js';
+import type { ClinicDetail, OrganisationListItem, PromptPreview } from './organisations.service.js';
 
 /**
  * Turns what the service returns into what the HTTP layer sends.
@@ -19,13 +19,29 @@ import type { OrganisationListRow } from './organisations.repository.js';
 
 const iso = (value: Date | null): string | null => value?.toISOString() ?? null;
 
-export const presentOrganisationSummary = (row: OrganisationListRow) => ({
-  id: row.id,
-  name: row.name,
-  timezone: row.timezone,
-  status: row.status,
-  clinicPhone: row.clinicPhone,
-  createdAt: row.createdAt.toISOString(),
+export const presentOrganisationListItem = (item: OrganisationListItem) => ({
+  id: item.organisation.id,
+  name: item.organisation.name,
+  timezone: item.organisation.timezone,
+  status: item.organisation.status,
+  clinicPhone: item.clinicPhone,
+  createdAt: item.organisation.createdAt.toISOString(),
+  setup: {
+    ready: item.readiness.ready,
+    satisfiedCount: item.readiness.satisfiedCount,
+    totalCount: item.readiness.totalCount,
+  },
+  voiceAgentState: item.voiceAgent.state,
+});
+
+export const presentClinicUser = (user: ClinicUserRow) => ({
+  userId: user.id,
+  fullName: user.fullName,
+  email: user.email,
+  role: user.role,
+  active: user.status === 'ACTIVE',
+  mustChangePassword: user.mustChangePassword,
+  lastSignInAt: iso(user.lastLoginAt),
 });
 
 const presentReadiness = (readiness: ClinicReadiness) => ({

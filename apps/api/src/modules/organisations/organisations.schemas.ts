@@ -3,6 +3,7 @@ import {
   AGENT_TONES,
   ORGANISATION_STATUSES,
   RECORDING_CONSENT_MODES,
+  USER_ROLES,
   VOICE_AGENT_REQUIREMENTS,
   VISIT_RULES,
   VOICE_AGENT_STATES,
@@ -82,8 +83,18 @@ export const organisationSummarySchema = z.object({
   createdAt: isoDate,
 });
 
+/** A clinic in the list: who it is, how much is set up, and whether its agent can answer. */
+export const organisationListItemSchema = organisationSummarySchema.extend({
+  setup: z.object({
+    ready: z.boolean(),
+    satisfiedCount: z.number().int(),
+    totalCount: z.number().int(),
+  }),
+  voiceAgentState: z.enum(VOICE_AGENT_STATES),
+});
+
 export const organisationListResponseSchema = z.object({
-  items: z.array(organisationSummarySchema),
+  items: z.array(organisationListItemSchema),
   nextCursor: z.string().nullable(),
 });
 
@@ -265,6 +276,21 @@ export const promptPreviewResponseSchema = z.object({
  * A new clinic owner. `temporaryPassword` is in this response and nowhere else: it is stored
  * only as a hash, so the page that shows it is the only chance to copy it.
  */
+/** A login of one clinic. No password, no hash, and no sign-in history beyond the last one. */
+export const clinicUsersResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      userId: z.string(),
+      fullName: z.string(),
+      email: z.string(),
+      role: z.enum(USER_ROLES),
+      active: z.boolean(),
+      mustChangePassword: z.boolean(),
+      lastSignInAt: isoDate.nullable(),
+    }),
+  ),
+});
+
 export const createdClinicOwnerResponseSchema = z.object({
   userId: z.string(),
   email: z.string(),
