@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { EVERY_GRANT } from '@clinicai/shared';
 import { createApp } from '../src/app.js';
 import { hashPassword, verifyPassword } from '../src/common/passwords.js';
 import { uuidV7 } from '../src/common/uuid.js';
@@ -43,6 +44,7 @@ const login = async (
         fullName: `Page ${role}`,
         role,
         status: 'ACTIVE',
+        ...(role === 'INTERNAL_ADMIN' ? { adminGrants: { ...EVERY_GRANT } } : {}),
       },
     }),
   );
@@ -214,6 +216,86 @@ describe('creating a clinic owner', () => {
     expect(
       await asPlatform(ownerClient(), (tx) => tx.user.count({ where: { organisationId: theirs } })),
     ).toBe(0);
+  });
+});
+
+describe("a clinic's logins", () => {
+  type People = {
+    items: {
+      userId: string;
+      fullName: string;
+      email: string;
+      role: string;
+      active: boolean;
+      mustChangePassword: boolean;
+      lastSignInAt: string | null;
+    }[];
+  };
+  const pathOf = (organisationId: string) => `/api/v1/organisations/${organisationId}/users`;
+
+  it('lists who can sign in, whether they have, and never a password', async () => {
+    const organisationId = await createClinic();
+    const email = `listed.${uniqueSuffix()}@test.invalid`;
+    const created = jsonBody<{ userId: string; temporaryPassword: string }>(
+      await as(superAdminToken).post(`/api/v1/organisations/${organisationId}/owners`, {
+        fullName: 'Asha Rao',
+        email,
+      }),
+    );
+
+    const response = await as(superAdminToken).get(pathOf(organisationId));
+
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    // The exact shape, so a hash or a lockout count added to the query would fail here.
+    expect(jsonBody<People>(response).items).toEqual([
+      {
+        userId: created.userId,
+        fullName: 'Asha Rao',
+        email,
+        role: 'CLINIC_OWNER',
+        active: true,
+        mustChangePassword: true,
+        lastSignInAt: null,
+      },
+    ]);
+
+    await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email, password: created.temporaryPassword });
+    const after = jsonBody<People>(await as(internalAdminToken).get(pathOf(organisationId)));
+    expect(after.items[0]?.lastSignInAt).not.toBeNull();
+  });
+
+  it('holds the logins of the clinic asked about and of no other', async () => {
+    const mine = await createClinic();
+    const theirs = await createClinic();
+    const owner = await login('CLINIC_OWNER', mine);
+    await login('CLINIC_OWNER', theirs);
+
+    const response = await as(superAdminToken).get(pathOf(mine));
+
+    expect(jsonBody<People>(response).items.map(({ userId }) => userId)).toEqual([owner.id]);
+  });
+
+  it("answers 404 to another clinic's owner", async () => {
+    const mine = await createClinic();
+    const theirs = await createClinic();
+    const owner = await login('CLINIC_OWNER', mine);
+
+    expect((await as(owner.token).get(pathOf(theirs))).status).toBe(404);
+  });
+
+  it('audits the read with a count, and no name or email', async () => {
+    const organisationId = await createClinic();
+    const owner = await login('CLINIC_OWNER', organisationId);
+    await as(superAdminToken).get(pathOf(organisationId));
+
+    const rows = await auditRows(organisationId, 'clinic_user.listed');
+    expect(rows).toEqual([
+      { actorUserId: superAdminId, entityId: organisationId, metadata: { returned: 1 } },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain(owner.id);
   });
 });
 

@@ -130,6 +130,10 @@ const RECIPES = new Map<string, () => Promise<number>>([
     async () => (await authed.get(`${base}/${organisationId}/prompt-preview`)).status,
   ],
   [
+    `GET ${base}/:organisationId/users`,
+    async () => (await authed.get(`${base}/${organisationId}/users`)).status,
+  ],
+  [
     `POST ${base}/:organisationId/owners`,
     async () =>
       (

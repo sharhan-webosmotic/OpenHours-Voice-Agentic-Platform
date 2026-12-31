@@ -9,7 +9,11 @@ import {
   findOrganisationById,
   uniqueViolationTarget,
 } from '../organisations/organisations.repository.js';
-import { createClinicUser } from './clinic-users.repository.js';
+import {
+  createClinicUser,
+  listClinicUsers as findClinicUsers,
+  type ClinicUserRow,
+} from './clinic-users.repository.js';
 import { temporaryPassword } from './temporary-password.js';
 
 export type CreatedClinicOwner = {
@@ -37,7 +41,7 @@ export const createClinicOwner = async (
   organisationId: string,
   input: CreateClinicOwnerInput,
 ): Promise<CreatedClinicOwner> => {
-  requirePermission('clinic_users', 'write', principal);
+  requirePermission('clinic_users', 'write', principal, 'people:write');
 
   const password = temporaryPassword();
   // Hashed before the transaction opens: argon2 at the pinned cost would otherwise hold it.
@@ -83,5 +87,39 @@ export const createClinicOwner = async (
     logger.info({ organisationId, userId }, 'clinic owner created');
 
     return { userId, email: input.email, fullName: input.fullName, temporaryPassword: password };
+  });
+};
+
+/**
+ * Who can sign in to one clinic's dashboard: name, email, role and whether they have.
+ *
+ * GOVERNED BY `clinic_users`, and read under the clinic's own scope, so the list cannot hold a
+ * login of any clinic but the one in the URL. Audited, because it is a list of people.
+ */
+export const listClinicUsers = async (
+  principal: Principal,
+  organisationId: string,
+): Promise<readonly ClinicUserRow[]> => {
+  requirePermission('clinic_users', 'read', principal, 'people:read');
+
+  return withClinicScope(principal, organisationId, 'clinic_users.list', async (db) => {
+    if ((await findOrganisationById(db, organisationId)) === null) {
+      throw new NotFoundError(
+        `organisation ${organisationId} is not reachable by this principal`,
+        'That clinic was not found.',
+      );
+    }
+
+    const users = await findClinicUsers(db, organisationId);
+
+    await record(db, {
+      organisationId,
+      action: 'clinic_user.listed',
+      entityType: 'organisation',
+      entityId: organisationId,
+      metadata: { returned: users.length },
+    });
+
+    return users;
   });
 };
