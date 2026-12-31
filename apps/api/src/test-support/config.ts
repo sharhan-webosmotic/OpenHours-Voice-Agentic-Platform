@@ -58,6 +58,7 @@ export const makeTestConfig = (overrides: Partial<Config> = {}): Config =>
     REPORT_EMAIL_USER: 'reports@test.invalid',
     REPORT_EMAIL_PASSWORD: 'test-only',
     REPORT_EMAIL_FROM_NAME: 'ClinicAI Reports',
+    TEAM_EMAIL_FROM_NAME: 'ClinicAI',
     WEEKLY_REPORT_AUTO_SEND: true,
     CLINIC_WEB_URL: 'https://app.clinicai.test',
     ADMIN_WEB_URL: 'https://admin.clinicai.test',

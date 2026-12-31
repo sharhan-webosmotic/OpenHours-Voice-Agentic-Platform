@@ -274,6 +274,8 @@ const configSchema = z
     REPORT_EMAIL_USER: z.string().default(''),
     REPORT_EMAIL_PASSWORD: z.string().default(''),
     REPORT_EMAIL_FROM_NAME: z.string().default('ClinicAI Reports'),
+    /** Who a team member's sign-in email says it is from. The same mailbox, another name. */
+    TEAM_EMAIL_FROM_NAME: z.string().default('ClinicAI'),
 
     /**
      * Whether this server sends the weekly reports that are due (D-048). `false` is for a

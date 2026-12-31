@@ -1781,7 +1781,8 @@ and write, so that the doctors and services sections can be given. Until now no 
 change them. A person still needs the tick.
 
 **Passwords are as in D-003, amended:** the temporary password is emailed to the person, and is shown
-to the super admin only when it cannot be. A super admin can give an internal admin a new one. Another super admin's is reset only with
+to the super admin only when it cannot be. It leaves the weekly report's mailbox under its own sender
+name, `TEAM_EMAIL_FROM_NAME` ("ClinicAI" when unset). A super admin can give an internal admin a new one. Another super admin's is reset only with
 `pnpm reset-password`, so that nobody can sign in here as an equal and leave the wrong name in the
 trail.
 

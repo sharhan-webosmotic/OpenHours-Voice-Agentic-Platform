@@ -79,7 +79,6 @@ const renderText = (email: TeamEmail): string =>
   ].join('\n');
 
 export const renderTeamEmail = (email: TeamEmail) => ({
-  fromName: 'ClinicAI',
   subject: email.subject,
   html: renderBrandedHtml({
     subject: email.subject,

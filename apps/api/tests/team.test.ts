@@ -4,6 +4,7 @@ import { EVERY_GRANT, READ_ONLY_GRANTS, type AdminGrants, type TeamRole } from '
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/common/passwords.js';
 import { uuidV7 } from '../src/common/uuid.js';
+import { config } from '../src/config.js';
 import type { Mailer, OutgoingEmail } from '../src/email/mailer.js';
 import { jsonBody, problemBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
@@ -195,6 +196,11 @@ describe('adding a person', () => {
     expect(added.headers['cache-control']).toBe('no-store');
     const { userId, delivery, temporaryPassword: returned } = jsonBody<Handover>(added);
     const temporaryPassword = emailedPassword(email);
+    // The invitation and the confirmation, under the team's name and not the weekly report's.
+    expect(mailbox.sent.map(({ fromName }) => fromName)).toEqual([
+      config.TEAM_EMAIL_FROM_NAME,
+      config.TEAM_EMAIL_FROM_NAME,
+    ]);
     // Emailed, so not even the super admin who added them sees it.
     expect({ delivery, returned }).toEqual({ delivery: 'EMAILED', returned: null });
     expect(JSON.stringify(added.body)).not.toContain(temporaryPassword);

@@ -67,7 +67,7 @@ const sent = async (
   about: { readonly memberId: string; readonly email: 'sign-in' | 'confirmation' },
 ): Promise<boolean> => {
   try {
-    await mailer.send(email);
+    await mailer.send({ ...email, fromName: config.TEAM_EMAIL_FROM_NAME });
     logger.info(about, 'team email sent');
     return true;
   } catch (error) {
