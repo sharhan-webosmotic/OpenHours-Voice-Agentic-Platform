@@ -2,6 +2,7 @@ import {
   WEEKDAYS,
   clinicReadiness,
   voiceAgentStatus,
+  type AdminNeed,
   type AgentProfileInput,
   type BookingPolicyInput,
   type ClinicFaqsInput,
@@ -22,7 +23,12 @@ import {
 import { ConflictError, NotFoundError, ValidationError } from '../../common/errors.js';
 import { uuidV7 } from '../../common/uuid.js';
 import { generateOpaqueToken, hashToken } from '../../common/tokens.js';
-import { requirePermission, type Principal } from '../../common/permissions.js';
+import {
+  holdsSection,
+  requirePermission,
+  requireSection,
+  type Principal,
+} from '../../common/permissions.js';
 import { lockDoctorTimeline } from '../../db/advisory-lock.js';
 import { withClinicScope, withPrincipalScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
@@ -45,12 +51,9 @@ import * as repository from './organisations.repository.js';
  *   doctors_services_hours  services and doctors
  *   phone_voice_mapping     the Sarvam mapping
  *
- * ONE CONSEQUENCE IS DELIBERATE AND WORTH STATING. The matrix gives INTERNAL_ADMIN only
- * `read` on `doctors_services_hours`, so an internal admin can see a clinic's services and
- * doctors and cannot change them: a SUPER_ADMIN does that. That is accepted for the pilot
- * rather than worked around, because widening the cell is a permission change and not a
- * code-review matter. It will need revisiting when support staff start onboarding clinics,
- * which is recorded in docs/features/pilot-clinic.md.
+ * EVERY CHECK ALSO NAMES A SECTION, `hours:update` for one, which an INTERNAL_ADMIN must have
+ * been given by a super admin (D-050). The matrix is the most that role can ever reach, and the
+ * sections are what one person was given of it. Nobody else is asked for a section.
  *
  * ─── HOW TENANCY IS ENFORCED, ONCE, FOR EVERY ENTRY POINT ───────────────────────
  *
@@ -81,8 +84,8 @@ export type ClinicDetail = repository.ClinicConfiguration & {
 };
 
 /** The one place the agent's state is worked out; every screen reads the result. */
-const agentStatusOf = (configuration: repository.ClinicConfiguration): VoiceAgentStatus => {
-  const mapping = configuration.sarvamMapping;
+const agentStatusOf = (setup: repository.ClinicSetup): VoiceAgentStatus => {
+  const mapping = setup.sarvamMapping;
 
   return voiceAgentStatus(
     mapping === null
@@ -161,7 +164,7 @@ const sameNumberForAgentAndClinic = (): ConflictError =>
     "The agent number and the clinic's own phone number must be different. Patients dial the agent number to reach the AI receptionist, and the clinic number is the one the agent gives callers who need a person.",
   );
 
-export const readinessFor = (configuration: repository.ClinicConfiguration): ClinicReadiness =>
+export const readinessFor = (configuration: repository.ClinicSetup): ClinicReadiness =>
   clinicReadiness({
     name: configuration.organisation.name,
     timezone: configuration.organisation.timezone,
@@ -189,8 +192,15 @@ export const readinessFor = (configuration: repository.ClinicConfiguration): Cli
     promptVersion: configuration.sarvamMapping?.promptVersion ?? null,
   });
 
+export type OrganisationListItem = {
+  readonly organisation: repository.OrganisationRow;
+  readonly clinicPhone: string | null;
+  readonly readiness: ClinicReadiness;
+  readonly voiceAgent: VoiceAgentStatus;
+};
+
 export type OrganisationPage = {
-  readonly items: readonly repository.OrganisationListRow[];
+  readonly items: readonly OrganisationListItem[];
   readonly nextCursor: string | null;
 };
 
@@ -203,7 +213,7 @@ export const listOrganisations = async (
     readonly limit?: number;
   },
 ): Promise<OrganisationPage> => {
-  requirePermission('organisations', 'read', principal);
+  requirePermission('organisations', 'read', principal, 'clinics:read');
 
   const limit = Math.min(filters.limit ?? 25, MAX_PAGE_SIZE);
 
@@ -216,20 +226,57 @@ export const listOrganisations = async (
       take: limit + 1,
     });
 
-    const items = rows.slice(0, limit);
+    const items = rows.slice(0, limit).map(({ organisation, clinicPhone, setup }) => ({
+      organisation,
+      clinicPhone,
+      readiness: readinessFor(setup),
+      voiceAgent: agentStatusOf(setup),
+    }));
 
     return {
       items,
-      nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null,
+      nextCursor: rows.length > limit ? (items.at(-1)?.organisation.id ?? null) : null,
     };
   });
+};
+
+/**
+ * The clinic without the sections an internal admin was not given (D-050).
+ *
+ * LEFT OUT HERE AND NOT ONLY ON SCREEN, because hiding a section in the console is never the
+ * control. What stays is the clinic's own row, the go-live checklist and the agent's state: they
+ * say that something is missing, and never what is recorded.
+ *
+ * DOCTORS AND SERVICES GO TOGETHER. Each form offers the other's list and saves the choice, so a
+ * person who edits one with the other left out would save an empty choice over the real one.
+ */
+const onlySectionsHeld = (principal: Principal, clinic: ClinicDetail): ClinicDetail => {
+  const sees = (need: AdminNeed): boolean => holdsSection(principal, need);
+  const seesBookable = sees('doctors:read') || sees('services:read');
+
+  return {
+    ...clinic,
+    organisation: sees('hours:read')
+      ? clinic.organisation
+      : { ...clinic.organisation, openingHoursCollectedAt: null },
+    profile: sees('profile:read') ? clinic.profile : null,
+    hours: sees('hours:read') ? clinic.hours : [],
+    bookingPolicy: sees('booking:read') ? clinic.bookingPolicy : null,
+    agentProfile: sees('greeting:read') ? clinic.agentProfile : null,
+    telephony: sees('recording:read') ? clinic.telephony : null,
+    faqs: sees('answers:read') ? clinic.faqs : [],
+    services: seesBookable ? clinic.services : [],
+    doctors: seesBookable ? clinic.doctors : [],
+    sarvamMapping: sees('agent:read') ? clinic.sarvamMapping : null,
+    aiHours: sees('ai_hours:read') ? clinic.aiHours : [],
+  };
 };
 
 export const getClinic = async (
   principal: Principal,
   organisationId: string,
 ): Promise<ClinicDetail> => {
-  requirePermission('organisations', 'read', principal);
+  requirePermission('organisations', 'read', principal, 'clinics:read');
 
   return withClinicScope(principal, organisationId, 'organisations.read', async (db) => {
     const configuration = await repository.findClinicConfiguration(db, organisationId);
@@ -256,12 +303,12 @@ export const getClinic = async (
       metadata: {},
     });
 
-    return {
+    return onlySectionsHeld(principal, {
       ...configuration,
       readiness: readinessFor(configuration),
       voiceAgent: agentStatusOf(configuration),
       aiHours,
-    };
+    });
   });
 };
 
@@ -293,7 +340,7 @@ export const previewPrompt = async (
   principal: Principal,
   organisationId: string,
 ): Promise<PromptPreview> => {
-  requirePermission('organisations', 'read', principal);
+  requirePermission('organisations', 'read', principal, 'agent:read');
 
   return withClinicScope(principal, organisationId, 'organisations.prompt_preview', async (db) => {
     const configuration = await repository.findClinicConfiguration(db, organisationId);
@@ -350,7 +397,7 @@ export const createOrganisation = async (
   principal: Principal,
   input: CreateOrganisationInput,
 ): Promise<CreatedOrganisation> => {
-  requirePermission('organisations', 'write', principal);
+  requirePermission('organisations', 'write', principal, 'clinics:write');
 
   const organisationId = uuidV7();
 
@@ -394,7 +441,19 @@ export const updateOrganisation = async (
   organisationId: string,
   input: UpdateOrganisationInput,
 ): Promise<void> => {
-  requirePermission('organisations', 'write', principal);
+  const { status, ...details } = input;
+  const changesDetails = Object.values(details).some((value) => value !== undefined);
+
+  requirePermission(
+    'organisations',
+    'write',
+    principal,
+    changesDetails ? 'clinics:update' : 'clinics:delete',
+  );
+  // Suspending or closing a clinic, or opening it again, is the section's `delete`.
+  if (status !== undefined) {
+    requireSection(principal, 'clinics:delete');
+  }
 
   await withClinicScope(principal, organisationId, 'organisations.update', async (db) => {
     await reachableOrganisation(db, organisationId);
@@ -436,12 +495,14 @@ const writeSection = async <T>(
   organisationId: string,
   section: {
     readonly resource: Parameters<typeof requirePermission>[0];
+    /** What an internal admin must have been given to do it (D-050). */
+    readonly need: AdminNeed;
     readonly auditAction: string;
     readonly changedFields: readonly string[];
     readonly apply: (db: TenantDb) => Promise<T>;
   },
 ): Promise<T> => {
-  requirePermission(section.resource, 'write', principal);
+  requirePermission(section.resource, 'write', principal, section.need);
 
   return withClinicScope(principal, organisationId, section.auditAction, async (db) => {
     await reachableOrganisation(db, organisationId);
@@ -469,6 +530,7 @@ export const updateClinicProfile = async (
 
   await writeSection(principal, organisationId, {
     resource: 'clinic_settings',
+    need: 'profile:update',
     auditAction: 'clinic_settings.profile.updated',
     changedFields: Object.keys(input),
     apply: async (db) => {
@@ -511,6 +573,7 @@ export const updateBookingPolicy = async (
 ): Promise<void> => {
   await writeSection(principal, organisationId, {
     resource: 'clinic_settings',
+    need: 'booking:update',
     auditAction: 'clinic_settings.booking_policy.updated',
     changedFields: Object.keys(input),
     apply: (db) => repository.updateBookingPolicy(db, organisationId, input),
@@ -524,6 +587,7 @@ export const updateAgentProfile = async (
 ): Promise<void> => {
   await writeSection(principal, organisationId, {
     resource: 'clinic_settings',
+    need: 'greeting:update',
     auditAction: 'clinic_settings.agent_profile.updated',
     changedFields: Object.keys(input),
     apply: (db) =>
@@ -545,6 +609,7 @@ export const updateTelephony = async (
 ): Promise<void> => {
   await writeSection(principal, organisationId, {
     resource: 'clinic_settings',
+    need: 'recording:update',
     auditAction: 'clinic_settings.telephony.updated',
     changedFields: Object.keys(input),
     apply: (db) =>
@@ -577,6 +642,7 @@ export const replaceClinicHours = async (
 
   await writeSection(principal, organisationId, {
     resource: 'clinic_settings',
+    need: 'hours:update',
     auditAction: 'clinic_settings.hours.replaced',
     // Counts rather than the schedule: the audit row records that hours changed and how
     // many segments resulted, which is enough to investigate without copying the data.
@@ -592,6 +658,7 @@ export const replaceFaqs = async (
 ): Promise<void> => {
   await writeSection(principal, organisationId, {
     resource: 'clinic_settings',
+    need: 'answers:update',
     auditAction: 'clinic_settings.faqs.replaced',
     changedFields: [`faqs:${String(input.faqs.length)}`],
     apply: (db) => repository.replaceFaqs(db, organisationId, input.faqs),
@@ -687,6 +754,17 @@ const inactiveDoctorRefusal = (field: string): ValidationError =>
     [{ field, message: 'the doctor is inactive' }],
   );
 
+/**
+ * Whether a change does nothing but take a doctor or service out of use.
+ *
+ * That is the section's `delete` (D-050). The edit form sends `active` along with everything else,
+ * unchanged, so a change that also edits needs `update`, and `delete` as well only where the row
+ * was active until now.
+ */
+const changesOnlyToInactive = (change: Partial<ServiceInput> | UpdateDoctorInput): boolean =>
+  change.active === false &&
+  Object.entries(change).every(([key, value]) => key === 'active' || value === undefined);
+
 export const createService = async (
   principal: Principal,
   organisationId: string,
@@ -696,6 +774,7 @@ export const createService = async (
 
   const serviceId = await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
+    need: 'services:write',
     auditAction: 'service.created',
     changedFields: Object.keys(input),
     apply: async (db) => {
@@ -772,9 +851,18 @@ export const updateService = async (
 
   await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
+    need: changesOnlyToInactive(changes) ? 'services:delete' : 'services:update',
     auditAction: 'service.updated',
     changedFields: Object.keys(changes),
     apply: async (db) => {
+      if (
+        changes.active === false &&
+        !holdsSection(principal, 'services:delete') &&
+        (await repository.isActiveService(db, organisationId, serviceId))
+      ) {
+        requireSection(principal, 'services:delete');
+      }
+
       let updated: boolean;
       try {
         updated = await repository.updateService(db, organisationId, serviceId, fields);
@@ -810,6 +898,7 @@ export const createDoctor = async (
 
   const doctorId = await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
+    need: 'doctors:write',
     auditAction: 'doctor.created',
     changedFields: Object.keys(input),
     /*
@@ -852,9 +941,17 @@ export const updateDoctor = async (
 
   await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
+    need: changesOnlyToInactive(input) ? 'doctors:delete' : 'doctors:update',
     auditAction: 'doctor.updated',
     changedFields: Object.keys(input),
     apply: async (db) => {
+      if (
+        active === false &&
+        !holdsSection(principal, 'doctors:delete') &&
+        (await repository.isActiveDoctor(db, organisationId, doctorId))
+      ) {
+        requireSection(principal, 'doctors:delete');
+      }
       if (serviceIds !== undefined) {
         await lockDoctorTimeline(db, organisationId, doctorId);
       }
@@ -925,7 +1022,7 @@ export const getDoctorHours = async (
   organisationId: string,
   doctorId: string,
 ): Promise<WeekView> => {
-  requirePermission('doctors_services_hours', 'read', principal);
+  requirePermission('doctors_services_hours', 'read', principal, 'doctors:read');
 
   return withClinicScope(principal, organisationId, 'doctors_services_hours.read', async (db) => {
     await reachableOrganisation(db, organisationId);
@@ -955,6 +1052,7 @@ export const replaceDoctorHours = async (
 
   await writeSection(principal, organisationId, {
     resource: 'doctors_services_hours',
+    need: 'doctors:update',
     auditAction: 'doctor.hours.replaced',
     // The doctor and a count, as the clinic's hours record a count: never the schedule.
     changedFields: [`doctor:${doctorId}`, `segments:${String(segments.length)}`],
@@ -1011,7 +1109,7 @@ export const saveSarvamMapping = async (
     readonly regenerateWebhookSecret?: boolean;
   } = {},
 ): Promise<SarvamMappingSaved> => {
-  requirePermission('phone_voice_mapping', 'write', principal);
+  requirePermission('phone_voice_mapping', 'write', principal, 'agent:read');
 
   if (input.promptVersion !== null && findPromptVersion(input.promptVersion) === undefined) {
     throw new ConflictError(
@@ -1024,6 +1122,8 @@ export const saveSarvamMapping = async (
     await reachableOrganisation(db, organisationId);
 
     const existing = await repository.findSecretState(db, organisationId);
+    // The first save mints the tool secret, so a clinic without one has no agent connected yet.
+    requireSection(principal, existing.toolSecretSet ? 'agent:update' : 'agent:write');
     const toolSecret =
       options.regenerateToolSecret === true || !existing.toolSecretSet
         ? generateOpaqueToken()

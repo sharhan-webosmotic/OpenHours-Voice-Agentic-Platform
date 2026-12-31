@@ -70,6 +70,12 @@ export type FindManyArgs = {
   readonly to?: Date;
   readonly cursor?: string;
   readonly take: number;
+  /** One clinic's entries, for the admin console's page about it. */
+  readonly organisationId?: string;
+  /** Any of these actions, for a list of changes without the reads around them. */
+  readonly actions?: readonly string[];
+  /** Entries written by the platform team rather than by the clinic itself. */
+  readonly byPlatform?: boolean;
   /**
    * Restricts the result to these organisations OR to this actor's own entries.
    *
@@ -97,6 +103,11 @@ export const findMany = async (db: TenantDb, args: FindManyArgs): Promise<readon
           }),
       ...(args.actorUserId === undefined ? {} : { actorUserId: args.actorUserId }),
       ...(args.action === undefined ? {} : { action: args.action }),
+      ...(args.actions === undefined ? {} : { action: { in: [...args.actions] } }),
+      ...(args.organisationId === undefined ? {} : { organisationId: args.organisationId }),
+      ...(args.byPlatform === true
+        ? { actorRole: { in: ['SUPER_ADMIN' as const, 'INTERNAL_ADMIN' as const] } }
+        : {}),
       ...(args.entityType === undefined ? {} : { entityType: args.entityType }),
       ...(args.from === undefined && args.to === undefined
         ? {}
@@ -124,6 +135,46 @@ export const findMany = async (db: TenantDb, args: FindManyArgs): Promise<readon
       createdAt: true,
     },
   });
+
+/**
+ * The names behind the ids on a page of entries: who acted, and which clinic or person it was about.
+ *
+ * The trail itself holds ids only. Staff and clinic names are not patient data, and a list of ids
+ * tells its reader nothing. An id with no row any more is simply absent.
+ */
+export const namesFor = async (
+  db: TenantDb,
+  rows: readonly AuditRow[],
+): Promise<{
+  readonly people: ReadonlyMap<string, string>;
+  readonly clinics: ReadonlyMap<string, string>;
+}> => {
+  const idsOf = (pick: (row: AuditRow) => string | null): string[] => [
+    ...new Set(rows.map(pick).filter((id) => id !== null)),
+  ];
+  const [people, clinics] = await Promise.all([
+    db.user.findMany({
+      where: {
+        id: {
+          in: [
+            ...idsOf((row) => row.actorUserId),
+            ...idsOf((row) => (row.entityType === 'user' ? row.entityId : null)),
+          ],
+        },
+      },
+      select: { id: true, fullName: true },
+    }),
+    db.organisation.findMany({
+      where: { id: { in: idsOf((row) => row.organisationId) } },
+      select: { id: true, name: true },
+    }),
+  ]);
+
+  return {
+    people: new Map(people.map((person) => [person.id, person.fullName])),
+    clinics: new Map(clinics.map((clinic) => [clinic.id, clinic.name])),
+  };
+};
 
 /** What the voice agent did to an appointment, read back from the audit trail. */
 export type AgentAppointmentAction = {

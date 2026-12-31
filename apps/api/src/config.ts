@@ -116,6 +116,8 @@ const configSchema = z
     SARVAM_ORG_ID: z.string().min(1).optional(),
     SARVAM_WORKSPACE_ID: z.string().min(1).optional(),
     SARVAM_ANALYTICS_BASE_URL: z.url().default('https://apps.sarvam.ai/api/analytics'),
+    /** Where the agents themselves are listed. Only ever read. */
+    SARVAM_AUTHORING_BASE_URL: z.url().default('https://apps.sarvam.ai/api/app-authoring'),
     /**
      * Sarvam's published egress addresses (contract section 2). With the URL secret, this is
      * the control on the webhook (D-006). Configurable because they are a published fact about

@@ -152,6 +152,9 @@ model User {
   status             UserStatus @default(ACTIVE)
   /// Set when an administrator issues a temporary password.
   mustChangePassword Boolean    @default(false) @map("must_change_password")
+  /// What an INTERNAL_ADMIN may do, section by section (D-050). NULL for every other role, and
+  /// for an internal admin it means nothing at all. Read through `storedAdminGrants` only.
+  adminGrants        Json?      @map("admin_grants")
   failedLoginCount   Int        @default(0) @map("failed_login_count")
   /// Lockout expiry. NULL means not locked.
   lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz(6)

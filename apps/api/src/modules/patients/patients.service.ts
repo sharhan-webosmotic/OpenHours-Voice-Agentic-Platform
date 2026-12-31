@@ -253,7 +253,7 @@ export const list = async (
   },
   now: Date = new Date(),
 ): Promise<PatientListPage> => {
-  const scope = requirePermission('patients', 'read', principal);
+  const scope = requirePermission('patients', 'read', principal, 'patients:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'patients.list', async (db) => {
@@ -334,7 +334,7 @@ export const get = async (
    * `organisationInScope` answers 400 for a platform role that named none, and a 400 in
    * place of a 403 tells a denied caller that a missing parameter was all that stopped them.
    */
-  const scope = requirePermission('patients', 'read', principal);
+  const scope = requirePermission('patients', 'read', principal, 'patients:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'patients.read', async (db) => {
@@ -419,7 +419,7 @@ export const summary = async (
   requestedOrganisationId: string | undefined,
   now: Date = new Date(),
 ): Promise<{ readonly registered: number; readonly upcomingVisits: number }> => {
-  const scope = requirePermission('patients', 'read', principal);
+  const scope = requirePermission('patients', 'read', principal, 'patients:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'patients.summary', async (db) => {

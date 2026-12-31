@@ -18,10 +18,10 @@ import {
 import { organisationInScope } from '../../common/organisation-scope.js';
 import { withOrganisationScope } from '../../db/principal-scope.js';
 import type { TenantDb } from '../../db/tenant-client.js';
-import { organisationTimeZone } from '../appointments/appointments.repository.js';
+import { organisationTimeZone, statusCounts } from '../appointments/appointments.repository.js';
 import { UNANSWERED_CALL_STATUSES } from '../calls/calls.repository.js';
 import * as repository from './analytics.repository.js';
-import type { AiRevenue, OverviewRange } from './analytics.schemas.js';
+import type { AiRevenue, FigureRange, Figures, OverviewRange } from './analytics.schemas.js';
 
 /**
  * The overview's figures, every one of them derived from rows the platform holds.
@@ -120,6 +120,26 @@ const needsAttention = (call: repository.CallFact): boolean =>
 const isAiBooking = (appointment: repository.AppointmentFact): boolean =>
   appointment.source === 'VOICE_AGENT' && appointment.rescheduledFromId === null;
 
+/** A booking the front desk made, by the same rule. An imported one was made by neither. */
+const isStaffBooking = (appointment: repository.AppointmentFact): boolean =>
+  appointment.source === 'DASHBOARD' && appointment.rescheduledFromId === null;
+
+/**
+ * Whose rows a principal's figures count: everybody's, or a DOCTOR's own. A doctor with no doctor
+ * row reads NOTHING, rather than the clinic, which is the direction a misconfigured account must
+ * fail in.
+ */
+const doctorFor = async (
+  db: TenantDb,
+  organisationId: string,
+  principal: Principal,
+  scope: ReturnType<typeof requirePermission>,
+): Promise<string | undefined> =>
+  scopeFilter(scope, principal).kind === 'own-doctor'
+    ? ((await repository.doctorIdForUser(db, organisationId, principal.userId)) ??
+      MATCHES_NO_DOCTOR)
+    : undefined;
+
 export type Overview = {
   readonly range: OverviewRange;
   readonly from: string;
@@ -187,7 +207,7 @@ export const overview = async (
   range: OverviewRange,
   now: Date = new Date(),
 ): Promise<Overview> => {
-  const scope = requirePermission('analytics', 'read', principal);
+  const scope = requirePermission('analytics', 'read', principal, 'reports:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'analytics.overview', async (db) => {
@@ -195,16 +215,7 @@ export const overview = async (
     const window = windowFor(range, now, timeZone);
     const today = clinicDayOf(now, timeZone);
 
-    /**
-     * A DOCTOR reads `own`: their appointments and the calls attached to them. A doctor
-     * with no doctor row reads NOTHING, rather than the clinic, which is the direction a
-     * misconfigured account must fail in.
-     */
-    const doctorId =
-      scopeFilter(scope, principal).kind === 'own-doctor'
-        ? ((await repository.doctorIdForUser(db, organisationId, principal.userId)) ??
-          MATCHES_NO_DOCTOR)
-        : undefined;
+    const doctorId = await doctorFor(db, organisationId, principal, scope);
 
     const [
       appointments,
@@ -292,6 +303,51 @@ export const overview = async (
       agent: {
         lastCallAt: agent.lastCallAt?.toISOString() ?? null,
       },
+    };
+  });
+};
+
+/**
+ * A clinic's totals for a period, for the admin console's Reports.
+ *
+ * COUNTED AS THE CLINIC'S OWN SCREENS COUNT THEM: calls and bookings by the overview's rules, and
+ * visits by the status and the day of the visit, as the agenda and the Reports page do. Two people
+ * comparing the two on the telephone then read the same numbers.
+ */
+export const figures = async (
+  principal: Principal,
+  requestedOrganisationId: string | undefined,
+  range: FigureRange,
+  now: Date = new Date(),
+): Promise<Figures> => {
+  const scope = requirePermission('analytics', 'read', principal, 'reports:read');
+  const organisationId = organisationInScope(principal, requestedOrganisationId);
+
+  return withOrganisationScope(principal, organisationId, 'analytics.figures', async (db) => {
+    const { from, to } = windowFor(range, now, await organisationTimeZone(db, organisationId));
+    const doctorId = await doctorFor(db, organisationId, principal, scope);
+
+    const [bookings, calls, visits, newPatients] = await Promise.all([
+      repository.appointmentsCreated(db, organisationId, from, to, doctorId),
+      repository.callsBetween(db, organisationId, from, to, doctorId),
+      statusCounts(db, {
+        organisationId,
+        from,
+        to,
+        ...(doctorId === undefined ? {} : { doctorId }),
+      }),
+      repository.countNewPatients(db, organisationId, from, to, doctorId),
+    ]);
+
+    return {
+      range,
+      callsAnswered: calls.filter(isAnswered).length,
+      bookedByAi: bookings.filter(isAiBooking).length,
+      bookedByStaff: bookings.filter(isStaffBooking).length,
+      visitsCompleted: visits.COMPLETED,
+      cancelled: visits.CANCELLED,
+      noShows: visits.NO_SHOW,
+      newPatients,
     };
   });
 };

@@ -362,7 +362,7 @@ const analyticsUrl = (agent: ProviderAgentRef, suffix: string): string => {
  */
 const idForPath = (externalCallId: string): string => encodeURIComponent(externalCallId);
 
-const headers = (): Record<string, string> => {
+export const sarvamHeaders = (): Record<string, string> => {
   if (config.SARVAM_API_KEY === undefined) {
     throw new ProviderNotConfiguredError('SARVAM_API_KEY');
   }
@@ -465,7 +465,7 @@ const getJson = async (url: string): Promise<unknown> =>
   timedExternalCall(
     { service: 'sarvam', operation: 'analytics-get', fields: { path: new URL(url).pathname } },
     async () => {
-      const response = await fetch(url, { headers: headers() });
+      const response = await fetch(url, { headers: sarvamHeaders() });
 
       if (!response.ok) {
         /**

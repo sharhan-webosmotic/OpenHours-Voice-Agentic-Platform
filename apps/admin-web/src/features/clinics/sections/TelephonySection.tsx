@@ -1,5 +1,6 @@
 import { RECORDING_CONSENT_MODES, telephonySchema, type TelephonyInput } from '@clinicai/shared';
 import type { ClinicDetailView } from '@clinicai/api-client';
+import { Controller } from 'react-hook-form';
 import { Field } from '../../../components/ui/Field';
 import { SelectField, TextAreaField } from '../../../components/ui/Input';
 import { clinicsApi } from '../../../lib/clinicsApi';
@@ -30,15 +31,15 @@ const MODE_LABELS: Record<(typeof RECORDING_CONSENT_MODES)[number], string> = {
 export const TelephonySection = ({
   clinic,
   canWrite,
-  missingCount,
+  missing,
 }: {
   readonly clinic: ClinicDetailView;
   readonly canWrite: boolean;
-  readonly missingCount: number;
+  readonly missing: readonly string[];
 }) => {
   const save = useSaveSection<TelephonyInput>(clinic.organisation.id, clinicsApi.saveTelephony);
 
-  const { form, submit, saving, error, success } = useSectionForm<TelephonyInput>({
+  const { form, section } = useSectionForm<TelephonyInput>({
     schema: telephonySchema,
     defaultValues: {
       recordingConsentMode: clinic.telephony?.recordingConsentMode ?? null,
@@ -47,7 +48,7 @@ export const TelephonySection = ({
       consentConfirmedByName: clinic.telephony?.consentConfirmedByName ?? '',
     } as never,
     save: (input) => save.mutateAsync(input),
-    successMessage: 'Recording and consent saved.',
+    successMessage: 'Recording consent saved.',
   });
 
   const { register, formState } = form;
@@ -56,15 +57,12 @@ export const TelephonySection = ({
 
   return (
     <SectionCard
-      id="telephony"
-      title="Recording and consent"
-      description="Whether calls are recorded and how the caller is told. Required before go-live even when the answer is that nothing is recorded."
-      missingCount={missingCount}
+      title="Recording consent"
+      source="records"
+      description="Whether calls are recorded and how the caller is told. Needed before going live, even when nothing is recorded."
+      missing={missing}
       canWrite={canWrite}
-      saving={saving}
-      error={error}
-      success={success}
-      onSubmit={canWrite ? submit : undefined}
+      form={section}
     >
       {/* The object-level refinement, such as a notice mode with no notice written, is
           attached to the form root by the resolver, so it has to be rendered. */}
@@ -74,15 +72,25 @@ export const TelephonySection = ({
         </p>
       )}
 
-      <SelectField
-        label="Recording and consent"
-        placeholder="Not decided yet"
-        disabled={!canWrite}
-        error={fieldError('recordingConsentMode')}
-        options={RECORDING_CONSENT_MODES.map((mode) => ({ value: mode, label: MODE_LABELS[mode] }))}
-        {...register('recordingConsentMode' as never, {
-          setValueAs: (value: unknown) => (value === '' ? null : value),
-        })}
+      <Controller
+        control={form.control}
+        name="recordingConsentMode"
+        render={({ field }) => (
+          <SelectField
+            label="How calls are recorded"
+            placeholder="Not decided yet"
+            disabled={!canWrite}
+            error={fieldError('recordingConsentMode')}
+            options={RECORDING_CONSENT_MODES.map((mode) => ({
+              value: mode,
+              label: MODE_LABELS[mode],
+            }))}
+            value={field.value ?? ''}
+            onChange={(value) => {
+              field.onChange(value === '' ? null : value);
+            }}
+          />
+        )}
       />
 
       <TextAreaField
@@ -94,8 +102,13 @@ export const TelephonySection = ({
         {...register('consentAnnouncement' as never)}
       />
 
-      <label className="flex items-center gap-2 text-xs text-default">
-        <input type="checkbox" disabled={!canWrite} {...register('consentConfirmed' as never)} />
+      <label className="flex min-h-10 items-center gap-2.5 text-default text-sm">
+        <input
+          type="checkbox"
+          className="size-4 accent-accent"
+          disabled={!canWrite}
+          {...register('consentConfirmed' as never)}
+        />
         Someone at the clinic has confirmed this arrangement
       </label>
 

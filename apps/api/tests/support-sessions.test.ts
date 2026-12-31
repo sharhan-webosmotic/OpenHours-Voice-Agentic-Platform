@@ -157,8 +157,11 @@ describe('opening a support session', () => {
 describe('an active session is scoped to one organisation and one hour', () => {
   it('is active for the named organisation only', async () => {
     await openSupportSession({
-      actorUserId: superAdminId,
-      actorRole: 'SUPER_ADMIN',
+      principal: {
+        userId: superAdminId,
+        role: 'SUPER_ADMIN',
+        organisationId: undefined,
+      },
       organisationId: orgA.organisationId,
       reason: 'Scoped to organisation A only',
     });
@@ -189,8 +192,11 @@ describe('an active session is scoped to one organisation and one hour', () => {
 
   it('stops being active once expired', async () => {
     const session = await openSupportSession({
-      actorUserId: superAdminId,
-      actorRole: 'SUPER_ADMIN',
+      principal: {
+        userId: superAdminId,
+        role: 'SUPER_ADMIN',
+        organisationId: undefined,
+      },
       organisationId: orgB.organisationId,
       reason: 'About to be expired by the test',
     });
@@ -209,8 +215,11 @@ describe('an active session is scoped to one organisation and one hour', () => {
 
   it('stops being active once revoked', async () => {
     const session = await openSupportSession({
-      actorUserId: superAdminId,
-      actorRole: 'SUPER_ADMIN',
+      principal: {
+        userId: superAdminId,
+        role: 'SUPER_ADMIN',
+        organisationId: undefined,
+      },
       organisationId: orgB.organisationId,
       reason: 'About to be revoked by the test',
     });

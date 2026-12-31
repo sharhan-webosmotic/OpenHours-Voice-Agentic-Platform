@@ -82,9 +82,45 @@ export type ListFilters = {
   readonly take: number;
 };
 
-export type OrganisationListRow = OrganisationRow & {
+/**
+ * What setup progress and the agent's status are worked out from, and nothing else.
+ *
+ * `ClinicConfiguration` satisfies it, so the clinic page and the clinic list are judged by the
+ * same two functions and cannot disagree. The list loads only these fields.
+ */
+export type ClinicSetup = {
+  readonly organisation: Pick<OrganisationRow, 'name' | 'timezone' | 'openingHoursCollectedAt'>;
+  readonly clinicPhone: string | null;
+  readonly profile: Pick<ClinicProfileRow, 'addressLine1' | 'city'> | null;
+  readonly hours: readonly Pick<HoursRow, 'weekday'>[];
+  readonly services: readonly Pick<ServiceRow, 'active'>[];
+  readonly doctors: readonly Pick<DoctorRow, 'active'>[];
+  readonly bookingPolicy: Pick<
+    BookingPolicyRow,
+    'slotGranularityMinutes' | 'maximumAdvanceDays'
+  > | null;
+  readonly agentProfile: Pick<
+    AgentProfileRow,
+    'greeting' | 'languages' | 'fullyBookedResponse' | 'escalationRules'
+  > | null;
+  readonly telephony: Pick<TelephonyRow, 'recordingConsentMode' | 'consentConfirmedAt'> | null;
+  readonly sarvamMapping: Pick<
+    SarvamMappingRow,
+    | 'sarvamAppId'
+    | 'sarvamDeploymentId'
+    | 'agentPhone'
+    | 'promptVersion'
+    | 'toolSecretSet'
+    | 'webhookSecretSet'
+    | 'agentActive'
+  > | null;
+};
+
+export type OrganisationListRow = {
+  readonly organisation: OrganisationRow;
   /** The clinic's own line, for the list column. Null until one is recorded. */
   readonly clinicPhone: string | null;
+  readonly setup: ClinicSetup;
 };
 
 /**
@@ -93,6 +129,9 @@ export type OrganisationListRow = OrganisationRow & {
  * The search matches name or phone number, because those are the two things a person
  * identifying a clinic on the telephone has in front of them. `mode: 'insensitive'` plus the
  * trigram index from prisma/sql keeps it off a sequential scan as the list grows.
+ *
+ * Each row carries the facts its setup progress is worked out from. They are nested selects on
+ * the page's own rows, so the cost follows the page size (at most 100) and not the platform.
  */
 export const listOrganisations = async (
   db: TenantDb,
@@ -126,13 +165,79 @@ export const listOrganisations = async (
         // prisma/sql enforces that one number belongs to one clinic.
         take: 1,
       },
+      clinicProfile: { select: { addressLine1: true, city: true } },
+      clinicHours: { select: { weekday: true }, distinct: ['weekday'] },
+      clinicBookingPolicy: { select: { slotGranularityMinutes: true, maximumAdvanceDays: true } },
+      clinicAgentProfile: {
+        select: {
+          greeting: true,
+          languages: true,
+          fullyBookedResponse: true,
+          escalationRules: true,
+        },
+      },
+      clinicTelephony: { select: { recordingConsentMode: true, consentConfirmedAt: true } },
+      // One active row answers "at least one", which is all the progress asks.
+      services: { where: { deletedAt: null, active: true }, select: { active: true }, take: 1 },
+      doctors: { where: { deletedAt: null, active: true }, select: { active: true }, take: 1 },
+      voiceAgents: {
+        where: { provider: Provider.SARVAM },
+        select: {
+          sarvamAppId: true,
+          sarvamDeploymentId: true,
+          promptVersion: true,
+          // The hashes are selected only to derive booleans. They never leave this function.
+          toolSecretHash: true,
+          webhookSecretHash: true,
+          status: true,
+          agentNumber: { select: { e164: true } },
+        },
+        take: 1,
+      },
     },
   });
 
-  return rows.map(({ phoneNumbers, ...organisation }) => ({
-    ...organisation,
-    clinicPhone: phoneNumbers[0]?.e164 ?? null,
-  }));
+  return rows.map((row) => {
+    const organisation: OrganisationRow = {
+      id: row.id,
+      name: row.name,
+      timezone: row.timezone,
+      status: row.status,
+      openingHoursCollectedAt: row.openingHoursCollectedAt,
+      recordingRetentionDays: row.recordingRetentionDays,
+      createdAt: row.createdAt,
+    };
+    const clinicPhone = row.phoneNumbers[0]?.e164 ?? null;
+    const agent = row.voiceAgents[0];
+
+    return {
+      organisation,
+      clinicPhone,
+      setup: {
+        organisation,
+        clinicPhone,
+        profile: row.clinicProfile,
+        hours: row.clinicHours,
+        services: row.services,
+        doctors: row.doctors,
+        bookingPolicy: row.clinicBookingPolicy,
+        agentProfile: row.clinicAgentProfile,
+        telephony: row.clinicTelephony,
+        sarvamMapping:
+          agent === undefined
+            ? null
+            : {
+                sarvamAppId: agent.sarvamAppId,
+                sarvamDeploymentId: agent.sarvamDeploymentId,
+                agentPhone: agent.agentNumber?.e164 ?? null,
+                promptVersion: agent.promptVersion,
+                toolSecretSet: agent.toolSecretHash !== null,
+                webhookSecretSet: agent.webhookSecretHash !== null,
+                agentActive: agent.status === 'ACTIVE',
+              },
+      },
+    };
+  });
 };
 
 export type ClinicProfileRow = {
@@ -777,6 +882,15 @@ export const isOfferableService = async (
 ): Promise<boolean> =>
   (await db.service.count({
     where: { id: serviceId, organisationId, active: true, bookable: true, deletedAt: null },
+  })) === 1;
+
+export const isActiveService = async (
+  db: TenantDb,
+  organisationId: string,
+  serviceId: string,
+): Promise<boolean> =>
+  (await db.service.count({
+    where: { id: serviceId, organisationId, active: true, deletedAt: null },
   })) === 1;
 
 /** The ids of every service a doctor can offer, for turning "every service" into a list. */

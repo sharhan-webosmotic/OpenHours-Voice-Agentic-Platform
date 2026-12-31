@@ -88,8 +88,12 @@ stdout and never logged. An access token issued before the reset still works unt
 1. Sign in to the admin console and open **Clinics**.
 2. **Add clinic**: name, time zone and the clinic's own phone number. Those three are
    required because they are what makes a clinic identifiable in the list.
-3. The clinic page opens with every section empty and a readiness indicator naming what is
-   missing. Fill the sections in any order, saving each on its own.
+3. The guided setup then asks for the rest, one step at a time: the owner, address and hours,
+   doctors and services, greeting, booking and recording, and the AI agent. Any step can be
+   skipped, and the setup opens again at the first step that is not done.
+4. The clinic's own page has the same answers as sections under tabs, each with its own address.
+   They can be filled in any order, and each is saved on its own. The setup saves through the same
+   requests, so the two cannot disagree.
 
 **A double-submitted create cannot produce two clinics.** The button disables itself while
 the request is in flight, and that is a courtesy rather than a control: a slow network, a
@@ -101,36 +105,70 @@ scope and is the thing to revisit when branches arrive.
 
 ### The owner's login, the prompt and the secrets, on the clinic page
 
-- **Clinic owner** creates the owner's sign-in for the dashboard. The server generates a
-  temporary password by the same code as `pnpm provision:clinic`, stores only its argon2 hash,
+- **Owner and staff** lists who can sign in to the clinic's dashboard: name, email, role and last
+  sign-in, never a password. It reads `GET /organisations/:id/users`. It also creates the owner's
+  sign-in. The server generates a temporary password by the same code as `pnpm provision:clinic`, stores only its argon2 hash,
   and returns it in that one response, which no cache may keep. The page shows it once with a
-  copy button. The owner must replace it at first sign-in (D-003). Governed by `clinic_users`.
+  copy button, and closes it only after a tick that it was copied. The owner must replace it at
+  first sign-in (D-003). Governed by `clinic_users`.
 - **Master prompt** renders the prompt on request, read-only, with a copy button, the version
   it came from, whether that wording is approved, and what is still missing. It records
-  nothing: only saving the Sarvam mapping records a version.
-- **Secrets** in the Sarvam mapping says whether each secret is set and when, never its value.
+  nothing: only saving the **Connection** section records a version.
+- **Secrets** in the Connection section says whether each secret is set and when, never its value.
 
-Opening the page, rendering the prompt and creating the owner each write an audit row, with ids
-and flags only.
+Opening the page, listing the logins, rendering the prompt and creating the owner each write an
+audit row, with ids and flags only.
+
+### A clinic's records and what the team changed, on the clinic page
+
+Read only. The clinic changes its records on its own dashboard.
+
+- **Records** shows the clinic's appointments, patients and calls through the clinic dashboard's own
+  endpoints, with the clinic named. The matrix reads patients and appointments `masked` and calls
+  as `metadata` for a platform role, so the API answers every name, number and note as null. Each
+  read is audited.
+- **Reports** is `GET /analytics/figures`: totals for 7 or 30 days, with no names and no billing.
+- **AI hours** lists only the hours in which calls reach the AI, from the clinic's own answer.
+- **Activity**, for one clinic or for all of them, is `GET /audit-logs/activity`: the changes made
+  by the platform team, without the reads around them. An internal admin sees their own changes, and
+  those of clinics they have opened a support session for, as on the audit trail itself.
+
+### Every AI agent, on one page
+
+**AI agents** in the menu lists every agent on the Sarvam account: its name, numbers, state and
+version from Sarvam, and beside them the clinic it answers for, whether what we have saved for that
+clinic still matches, and when it last took a call.
+
+- It reads `GET /platform/agents`, which asks Sarvam each time and stores nothing. It only ever
+  reads: an agent, its prompt, its tool calls and its number are changed on the Sarvam website.
+- It needs `SARVAM_API_KEY`, `SARVAM_ORG_ID` and `SARVAM_WORKSPACE_ID` on the server. Without them,
+  or when Sarvam does not answer, the page says so and shows our own records alone.
+- **Working** means linked, active in Sarvam, with a tool secret created here, and at least one call
+  taken. It does not prove the secret was pasted into Sarvam correctly.
+- An agent with no clinic shows its app and deployment ids, to save on a clinic's **Connection**.
+- A number that was bought and never given to an agent is not listed: Sarvam's API has no such list.
+- For an internal admin it is part of the **Agent and master prompt** section (D-050).
 
 ### Who can change what
 
-The permission matrix governs each section separately, and the differences are real rather
-than incidental:
+A super admin can change all of it. An internal admin has only the sections a super admin gave
+them, each with its own read, write, update and delete (D-050). A section they cannot read is not
+shown and is left out of what the API answers. One they can read and not change is shown without
+its form. `packages/shared/src/admin-access.ts` lists the sections.
 
-| Section                                                   | Matrix cell              | Super admin | Internal admin |
-| --------------------------------------------------------- | ------------------------ | ----------- | -------------- |
-| Clinic name, time zone, status                            | `organisations`          | yes         | yes            |
-| Address, hours, policy, agent behaviour, answers, consent | `clinic_settings`        | yes         | yes            |
-| Services and doctors                                      | `doctors_services_hours` | yes         | **read only**  |
-| Sarvam mapping                                            | `phone_voice_mapping`    | yes         | yes            |
+### The team
 
-**An internal admin can see a clinic's services and doctors and cannot change them.** That is
-the matrix as agreed, and the pilot accepts it rather than widening the cell, because changing
-a permission is a decision of its own. **It will need revisiting when support staff start
-onboarding clinics**, since adding a service is exactly the kind of routine change an
-onboarding person should be able to make without a super admin. The console shows the section
-read-only and says so, rather than offering a form the server would refuse.
+**Team**, for a super admin only, lists everybody who can sign in to the console.
+
+- **Add a person**: name, email, role, and for an internal admin what they may do. It starts at
+  reading everything and changing nothing. The temporary password is shown once, to hand over.
+- **A person's page** changes their role or sections, gives an internal admin a new temporary
+  password, and removes or gives back their access. A change of sections works at their next
+  request. A new role, a new password or no access also signs them out.
+- **Nobody can change their own access.** Another super admin has to.
+- **A super admin's lost password** is reset with the command above, not here.
+
+The first super admin still comes from the command above. Everybody after that is added here.
 
 ## Rendering the master prompt
 
@@ -296,19 +334,14 @@ Also not yet stored, because the clinic has not said or the platform has no fiel
 - ~~**Availability is not fetched.**~~ **CLOSED.** The six tool endpoints exist
   (`docs/features/voice-tools.md`), so the agent can check availability, book, reschedule and
   cancel. What has not happened is a real call: see `docs/operations/first-real-call.md`.
-- **Internal admins cannot edit services or doctors**, as above. Revisit when support staff
-  onboard clinics.
 - **One clinic name, platform-wide.** The double-submit guard assumes same name means
   duplicate. Revisit when multi-branch clinics are in scope.
 - **The language tags are not validated against Sarvam's supported set.** They are checked for
   BCP-47 shape only, because that set is the provider's and has not been confirmed. Confirm
   the codes during step 3 above.
-- **The admin console has primitives the clinic dashboard does not** (select, textarea, table,
-  badge). D-009 holds a copy of the shared layer in each application, and these are new pieces
-  rather than changes to shared ones, so copying them into a dashboard that has no form
-  needing them would be dead code. When the dashboard grows its first select, port
-  `apps/admin-web/src/components/ui/Input.tsx` and `Table.tsx` rather than reinventing them.
-  The same applies to the query client added to the console's test harness.
+- **Each app has its own copy of the dropdown, time picker and toggle** (D-009). No screen of the
+  console uses the browser's own dropdown or time field. Its time picker opens over the page, where
+  the dashboard's opens in the form. The dashboard's opening hours still use the browser's own.
 - **`packages/api-client` grew by hand again.** The clinic surface is hand-written for the same
   reason the five auth endpoints are: M1-03 owes the generator, and this enlarges what it has
   to replace. Recorded in `docs/BACKLOG.md`.

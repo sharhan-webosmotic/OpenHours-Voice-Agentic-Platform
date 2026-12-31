@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useForm, type DefaultValues, type FieldValues, type UseFormReturn } from 'react-hook-form';
 import type { ZodType } from 'zod';
+import { useToast } from '../../components/ui/Toast';
 import { zodResolver } from '../../lib/zodResolver';
+import type { SectionForm } from './SectionCard';
 import { applyServerErrors } from './useClinics';
 
 /**
- * One section's form: validation against the shared schema, submit, and the three states a
- * save can be in.
+ * One section's form: validation against the shared schema, submit, discard, and the states a
+ * save can be in. A success is a toast; a failure stays beside the Save button.
  *
  * Nine sections need the same wiring, and writing it nine times is how one of them ends up
  * without a failure message or with a submit that can be pressed twice.
@@ -43,23 +45,20 @@ export const useSectionForm = <TInput extends FieldValues, TForm extends FieldVa
   readonly toForm?: (saved: TInput) => TForm;
 }): {
   readonly form: UseFormReturn<TForm>;
-  readonly submit: () => void;
-  readonly saving: boolean;
-  readonly error: string | undefined;
-  readonly success: string | undefined;
+  /** What `SectionCard` needs to draw the save bar. */
+  readonly section: SectionForm;
 } => {
+  const toast = useToast();
   const form = useForm<TForm>({
     resolver: zodResolver<TForm>(schema),
     defaultValues,
   });
 
   const [error, setError] = useState<string | undefined>(undefined);
-  const [success, setSuccess] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
 
   const submit = form.handleSubmit(async (values) => {
     setError(undefined);
-    setSuccess(undefined);
     setSaving(true);
 
     // The resolver hands over the schema's output, which is what is sent, not what the
@@ -68,7 +67,7 @@ export const useSectionForm = <TInput extends FieldValues, TForm extends FieldVa
 
     try {
       await save(parsed);
-      setSuccess(successMessage);
+      toast.success(successMessage);
       // The parsed values, so the form shows what was stored rather than what was typed.
       form.reset(toForm === undefined ? values : toForm(parsed));
     } catch (caught) {
@@ -83,11 +82,17 @@ export const useSectionForm = <TInput extends FieldValues, TForm extends FieldVa
 
   return {
     form,
-    submit: () => {
-      void submit();
+    section: {
+      dirty: form.formState.isDirty,
+      saving,
+      error,
+      submit: () => {
+        void submit();
+      },
+      discard: () => {
+        form.reset();
+        setError(undefined);
+      },
     },
-    saving,
-    error,
-    success,
   };
 };

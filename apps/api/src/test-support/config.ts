@@ -23,6 +23,7 @@ export const makeTestConfig = (overrides: Partial<Config> = {}): Config =>
     LOGIN_MAX_FAILURES: 5,
     LOCKOUT_MINUTES: 15,
     SARVAM_ANALYTICS_BASE_URL: 'http://127.0.0.1:1',
+    SARVAM_AUTHORING_BASE_URL: 'http://127.0.0.1:1',
     SARVAM_WEBHOOK_SOURCE_IPS: [],
     SARVAM_WEBHOOK_IP_CHECK_DISABLED: true,
     VOICE_TOOL_CALLS_PER_MINUTE_PER_CLINIC: 600,

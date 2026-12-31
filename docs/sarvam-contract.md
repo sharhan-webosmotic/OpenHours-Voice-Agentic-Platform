@@ -8,7 +8,7 @@ Rule: only what the docs state is written as fact. Anything else is marked **UNK
 - Auth on every management API call: header `X-API-Key: <workspace key>` (Settings -> API Key). Bearer tokens are not accepted on analytics.
 - IDs: `org_id`, `workspace_id` (dashboard URL or Settings), `app_id` (agent id, "Copy agent ID"), `deployment_id`, `interaction_id` (`<YYYYMMDD>/<id>`, contains a slash, send as-is or `%2F`; without a slash -> 400), `attempt_id`.
 - Base URLs (v1):
-  - Deployments: `https://apps.sarvam.ai/api/app-authoring`
+  - Deployments: `https://apps.sarvam.ai/api/app-authoring` (`GET .../deployments` lists them, read by `apps/api/src/voice/providers/sarvam-agents.ts`. Each row can carry `webhook_config`, whose URL holds a clinic's webhook secret, so it is never kept or logged)
   - Campaigns, cohorts, webhook deliveries: `https://apps.sarvam.ai/api/scheduling`
   - Instant outbound: `https://apps.sarvam.ai/api/outbounds`
   - Analytics: `https://apps.sarvam.ai/api/analytics`

@@ -32,6 +32,8 @@ export type {
   DoctorView,
   FaqView,
   OrganisationPage,
+  OrganisationListItem,
+  ClinicUserView,
   OrganisationSummary,
   ReadinessRequirementView,
   PromptPreviewView,
@@ -123,3 +125,16 @@ export {
   type ReportFile,
   type ReportQuery,
 } from './dashboard.js';
+
+export {
+  FIGURE_RANGES,
+  PLATFORM_PATHS,
+  type ActivityEntry,
+  type ActivityPage,
+  type ClinicFigures,
+  type FigureRange,
+  type PlatformAgent,
+  type PlatformAgents,
+  type TeamMemberView,
+  type TemporaryPassword,
+} from './platform.js';

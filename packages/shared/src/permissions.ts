@@ -194,7 +194,8 @@ export const PERMISSIONS: Matrix = {
   },
   doctors_services_hours: {
     SUPER_ADMIN: rw(),
-    INTERNAL_ADMIN: r(),
+    // The most an internal admin can be given. A super admin decides per person (D-050).
+    INTERNAL_ADMIN: rw(),
     CLINIC_OWNER: rwd(),
     CLINIC_MANAGER: rw(),
     DOCTOR: r(),

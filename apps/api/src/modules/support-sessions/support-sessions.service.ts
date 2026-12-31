@@ -3,7 +3,8 @@ import { ForbiddenError } from '../../common/errors.js';
 import { uuidV7 } from '../../common/uuid.js';
 import { asSystem } from '../../db/tenant-client.js';
 import * as audit from '../audit/audit.service.js';
-import { isPlatformRole, type Role } from '@clinicai/shared';
+import { isPlatformRole } from '@clinicai/shared';
+import { requireSection, type Principal } from '../../common/permissions.js';
 
 /**
  * Support sessions: a time-boxed, audited grant that unmasks patient fields for ONE
@@ -25,12 +26,13 @@ export type SupportSession = {
 };
 
 export const openSupportSession = async (input: {
-  readonly actorUserId: string;
-  readonly actorRole: Role;
+  readonly principal: Principal;
   readonly organisationId: string;
   readonly reason: string;
 }): Promise<SupportSession> => {
-  if (!isPlatformRole(input.actorRole)) {
+  const { principal } = input;
+
+  if (!isPlatformRole(principal.role)) {
     // A clinic role already sees its own patients unmasked; a session would be
     // meaningless, and allowing one would create a path to another organisation.
     throw new ForbiddenError(
@@ -38,6 +40,8 @@ export const openSupportSession = async (input: {
       'You do not have permission to do that.',
     );
   }
+  // It is about one clinic's patients, so an internal admin must be able to see that list.
+  requireSection(principal, 'patients:read');
 
   return asSystem('support-session.open', async (db) => {
     const organisation = await db.organisation.findUnique({
@@ -58,7 +62,7 @@ export const openSupportSession = async (input: {
       data: {
         id,
         organisationId: input.organisationId,
-        platformUserId: input.actorUserId,
+        platformUserId: principal.userId,
         reason: input.reason,
         expiresAt,
       },
@@ -81,7 +85,7 @@ export const openSupportSession = async (input: {
     });
 
     logger.info(
-      { organisationId: input.organisationId, actorUserId: input.actorUserId, expiresAt },
+      { organisationId: input.organisationId, actorUserId: principal.userId, expiresAt },
       'support session opened',
     );
 

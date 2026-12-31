@@ -11,9 +11,6 @@ import { cn } from './cn';
  * Each shape is one `status` region carrying its label, `aria-busy`, with the blocks inside
  * hidden from assistive technology: a screen reader hears "Loading the patients" once rather
  * than a list of empty shapes. The pulse stops under a reduced-motion preference.
- *
- * The clinic dashboard's copy (D-009), drawn with this console's tokens: its cards and tables
- * are `rounded-xl` on `border-border`, where the dashboard has `rounded-card` and a chrome border.
  */
 
 /** One placeholder block. Size and shape come from the class. */
@@ -58,9 +55,9 @@ export const TableSkeleton = ({
 }) => (
   <SkeletonRegion
     label={label}
-    className="overflow-hidden rounded-xl border border-border bg-surface shadow-card"
+    className="overflow-hidden rounded-card border border-border-chrome/70 bg-surface shadow-card"
   >
-    <div className="flex gap-6 border-border border-b px-5 py-4">
+    <div className="flex gap-6 border-border-chrome border-b px-5 py-4">
       {Array.from({ length: columns }, (_, column) => (
         <Skeleton key={column} className="h-2.5 flex-1" />
       ))}
@@ -68,7 +65,7 @@ export const TableSkeleton = ({
     {Array.from({ length: rows }, (_, row) => (
       <div
         key={row}
-        className="flex items-center gap-6 border-border border-b px-5 py-4 last:border-b-0"
+        className="flex items-center gap-6 border-border-chrome/60 border-b px-5 py-4 last:border-b-0"
       >
         {Array.from({ length: columns }, (_, column) => (
           <span key={column} className="flex-1">
@@ -118,7 +115,7 @@ export const ListSkeleton = ({
 
 /** A card of a title and a few lines, for a section whose shape varies. */
 const CardSkeleton = ({ lines = 4 }: { readonly lines?: number }) => (
-  <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-6 shadow-card">
+  <div className="flex flex-col gap-4 rounded-card border border-border-chrome/70 bg-surface p-6 shadow-card">
     <Skeleton className="h-4 w-40" />
     <Skeleton className="h-2.5 w-64 max-w-full" />
     <div className="flex flex-col gap-3 pt-2">

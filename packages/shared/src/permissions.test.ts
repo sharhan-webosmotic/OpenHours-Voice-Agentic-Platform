@@ -78,7 +78,7 @@ const EXPECTED: Readonly<Record<Resource, Readonly<Record<Role, string>>>> = {
   },
   doctors_services_hours: {
     SUPER_ADMIN: 'RW',
-    INTERNAL_ADMIN: 'R',
+    INTERNAL_ADMIN: 'RW',
     CLINIC_OWNER: 'RWD',
     CLINIC_MANAGER: 'RW',
     DOCTOR: 'R',

@@ -28,6 +28,17 @@ registerRoute({
   phiSensitive: false,
 });
 
+registerRoute({
+  method: 'get',
+  path: '/api/v1/analytics/figures',
+  summary: "A clinic's totals for the last 7 or 30 days: calls, bookings, visits and new patients",
+  query: schemas.figuresQuerySchema,
+  response: schemas.figuresResponseSchema,
+  permission: 'analytics:read',
+  // Counts only, as the overview is.
+  phiSensitive: false,
+});
+
 export const analyticsRouter = (): Router => {
   const router = Router();
 
@@ -38,6 +49,18 @@ export const analyticsRouter = (): Router => {
     async (req: Request, res: Response) => {
       const { query } = validatedData<unknown, schemas.OverviewQuery>(req);
       const result = await service.overview(currentPrincipal(), query.organisationId, query.range);
+
+      res.status(200).json(result);
+    },
+  );
+
+  router.get(
+    '/figures',
+    ...AUTHENTICATED,
+    validate({ query: schemas.figuresQuerySchema }),
+    async (req: Request, res: Response) => {
+      const { query } = validatedData<unknown, schemas.FiguresQuery>(req);
+      const result = await service.figures(currentPrincipal(), query.organisationId, query.range);
 
       res.status(200).json(result);
     },

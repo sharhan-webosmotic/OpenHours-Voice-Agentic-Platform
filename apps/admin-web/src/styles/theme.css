@@ -24,7 +24,16 @@
   /* Surfaces and borders. */
   --color-background: var(--ca-color-background);
   --color-surface: var(--ca-color-surface);
+  --color-surface-sunken: var(--ca-color-surface-sunken);
+  --color-surface-muted: var(--ca-color-surface-muted);
   --color-border: var(--ca-color-border);
+  --color-border-strong: var(--ca-color-border-strong);
+  --color-ink: var(--ca-color-ink);
+  --color-ink-strong: var(--ca-color-ink-strong);
+  --color-male: var(--ca-color-male);
+  --color-female: var(--ca-color-female);
+  --color-border-chrome: var(--ca-color-border-chrome);
+  --color-scrim: var(--ca-color-scrim);
 
   /* Text. `text-default` rather than `text-text`, which reads like a typo. */
   --color-default: var(--ca-color-text);
@@ -36,6 +45,9 @@
   --color-accent: var(--ca-color-accent);
   --color-accent-strong: var(--ca-color-accent-strong);
   --color-accent-ring: var(--ca-color-accent-ring);
+  --color-accent-surface: var(--ca-color-accent-surface);
+  --color-accent-surface-soft: var(--ca-color-accent-surface-soft);
+  --color-accent-contrast: var(--ca-color-accent-contrast);
 
   /* Status. */
   --color-success: var(--ca-color-success);
@@ -62,10 +74,24 @@
   --radius-lg: var(--ca-radius-lg);
   --radius-xl: var(--ca-radius-xl);
   --radius-full: var(--ca-radius-full);
+  --radius-control: var(--ca-radius-control);
+  --radius-card: var(--ca-radius-card);
 
   /* Elevation. */
   --shadow-card: var(--ca-shadow-card);
+  --shadow-accent: var(--ca-shadow-accent);
+  --shadow-accent-strong: var(--ca-shadow-accent-strong);
   --shadow-popover: var(--ca-shadow-popover);
   --shadow-modal: var(--ca-shadow-modal);
   --shadow-control: var(--ca-shadow-control);
 }
+
+/*
+ * The dashboard's whole-window layout (2026-12-04). Clinics run the overview on laptops and
+ * small monitors and want it all in view, so from a laptop's width, and when the window is tall
+ * enough to read, the overview is exactly one window high and its lists scroll inside their
+ * cards. `fit-short` is the same window when it is short (a 1366x768 laptop, or 1920x1080 at
+ * 150%), where the cards draw tighter. Below either, the page scrolls as every other page does.
+ */
+@custom-variant fit (@media (width >= 80rem) and (height >= 36rem));
+@custom-variant fit-short (@media (width >= 80rem) and (height >= 36rem) and (height < 52rem));

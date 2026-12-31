@@ -1,20 +1,12 @@
-import {
-  useId,
-  type ReactNode,
-  type SelectHTMLAttributes,
-  type TextareaHTMLAttributes,
-} from 'react';
+import { useId, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { cn } from './cn';
+import { Select, type SelectOption } from './Select';
 
 /**
  * The select and textarea counterparts to `Field`, plus the wrapper all three share.
  *
- * ONLY IN THE ADMIN CONSOLE, not in the clinic dashboard. D-009 holds a copy of the shared
- * layer in each application and says a change to a shared piece has to be applied to both.
- * These are new pieces rather than changes, and the dashboard has no form that needs them
- * yet, so copying them there would be dead code, which the code quality rules forbid. When
- * the dashboard grows its first select, this file is the thing to port rather than to
- * reinvent, and docs/features/pilot-clinic.md records that.
+ * The select is the drawn `Select`, never the browser's own, whose list opens in the operating
+ * system's style. The clinic dashboard has its own copy of this file (D-009).
  *
  * THE ACCESSIBILITY CONTRACT IS `Field`'s, repeated deliberately: the control and its label
  * are one component, the id comes from `useId`, the hint and error attach by construction,
@@ -24,7 +16,8 @@ import { cn } from './cn';
  */
 
 const CONTROL =
-  'w-full rounded-md border bg-surface px-3 text-xs text-default placeholder:text-subtle';
+  'w-full rounded-control border bg-surface px-3 text-sm text-default placeholder:text-subtle ' +
+  'disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted';
 
 /** The label, hint and error scaffolding, shared by the two controls below. */
 const Labelled = ({
@@ -58,7 +51,7 @@ const Labelled = ({
         id,
         describedBy: described.length > 0 ? described : undefined,
         invalid: error === undefined ? undefined : true,
-        className: cn(CONTROL, error === undefined ? 'border-border' : 'border-danger'),
+        className: cn(CONTROL, error === undefined ? 'border-border-strong' : 'border-danger'),
       })}
 
       {hint !== undefined && (
@@ -75,16 +68,16 @@ const Labelled = ({
   );
 };
 
-export type SelectOption = { readonly value: string; readonly label: string };
+export type { SelectOption } from './Select';
 
-export type SelectFieldProps = Omit<
-  SelectHTMLAttributes<HTMLSelectElement>,
-  'id' | 'className' | 'children'
-> & {
+export type SelectFieldProps = {
   readonly label: string;
   readonly hint?: string | undefined;
   readonly error?: string | undefined;
   readonly options: readonly SelectOption[];
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly disabled?: boolean | undefined;
   /** The label for the empty choice. Omitted means the select has no empty choice. */
   readonly placeholder?: string | undefined;
 };
@@ -95,32 +88,32 @@ export const SelectField = ({
   error,
   options,
   placeholder,
-  ...select
+  value,
+  onChange,
+  disabled,
 }: SelectFieldProps) => (
   <Labelled
     label={label}
     hint={hint}
     error={error}
     render={(wiring) => (
-      <select
-        {...select}
+      <Select
         id={wiring.id}
-        aria-invalid={wiring.invalid}
-        aria-describedby={wiring.describedBy}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        invalid={wiring.invalid}
+        describedBy={wiring.describedBy}
         className={cn(wiring.className, 'h-10')}
-      >
-        {/*
+        /*
           An explicit empty option, because a clinic field that has not been collected is a
           real state. A select with no empty choice silently reports its first option as the
           answer, which is how a clinic ends up recorded as "FORMAL" because nobody asked.
-        */}
-        {placeholder !== undefined && <option value="">{placeholder}</option>}
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+        */
+        options={
+          placeholder === undefined ? options : [{ value: '', label: placeholder }, ...options]
+        }
+      />
     )}
   />
 );

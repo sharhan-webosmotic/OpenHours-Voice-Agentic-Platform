@@ -392,7 +392,7 @@ const listWithin = async (
   organisationId: string,
   query: ListQuery,
 ): Promise<{ readonly items: readonly AppointmentView[]; readonly nextCursor: string | null }> => {
-  const scope = requirePermission('appointments', 'read', principal);
+  const scope = requirePermission('appointments', 'read', principal, 'appointments:read');
   const ownDoctorId = await doctorScope(db, organisationId, principal, scope);
 
   if (ownDoctorId !== undefined && query.doctorId !== undefined && query.doctorId !== ownDoctorId) {
@@ -450,7 +450,7 @@ const getWithin = async (
   organisationId: string,
   appointmentId: string,
 ): Promise<AppointmentView> => {
-  const scope = requirePermission('appointments', 'read', principal);
+  const scope = requirePermission('appointments', 'read', principal, 'appointments:read');
   const ownDoctorId = await doctorScope(db, organisationId, principal, scope);
 
   const row = await repository.findById(db, organisationId, appointmentId);
@@ -1433,7 +1433,7 @@ const agendaWithin = async (
     readonly doctorId?: string | undefined;
   },
 ): Promise<AgendaResult> => {
-  const scope = requirePermission('appointments', 'read', principal);
+  const scope = requirePermission('appointments', 'read', principal, 'appointments:read');
   const ownDoctorId = await doctorScope(db, organisationId, principal, scope);
   const doctorId = ownDoctorId ?? query.doctorId;
 
@@ -1507,7 +1507,7 @@ const availabilityWithin = async (
   now: Date = new Date(),
 ): Promise<AvailabilityResponse> => {
   // Reading availability is reading the appointment book, which is the appointments cell.
-  requirePermission('appointments', 'read', principal);
+  requirePermission('appointments', 'read', principal, 'appointments:read');
 
   const inputs = await loadBookingInputs(db, organisationId, query);
 
@@ -1607,7 +1607,7 @@ export const list = async (
   requestedOrganisationId: string | undefined,
   query: ListQuery,
 ): Promise<{ readonly items: readonly AppointmentView[]; readonly nextCursor: string | null }> => {
-  requirePermission('appointments', 'read', principal);
+  requirePermission('appointments', 'read', principal, 'appointments:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'appointments.list', (db) =>
@@ -1620,7 +1620,7 @@ export const get = async (
   requestedOrganisationId: string | undefined,
   appointmentId: string,
 ): Promise<AppointmentView> => {
-  requirePermission('appointments', 'read', principal);
+  requirePermission('appointments', 'read', principal, 'appointments:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'appointments.read', (db) =>
@@ -1760,7 +1760,7 @@ export const agenda = async (
     readonly doctorId?: string | undefined;
   },
 ): Promise<AgendaResult> => {
-  requirePermission('appointments', 'read', principal);
+  requirePermission('appointments', 'read', principal, 'appointments:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'appointments.agenda', (db) =>
@@ -1774,7 +1774,7 @@ export const availability = async (
   query: { readonly doctorId: string; readonly serviceId: string; readonly date: string },
   now?: Date,
 ): Promise<AvailabilityResponse> => {
-  requirePermission('appointments', 'read', principal);
+  requirePermission('appointments', 'read', principal, 'appointments:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'appointments.availability', (db) =>

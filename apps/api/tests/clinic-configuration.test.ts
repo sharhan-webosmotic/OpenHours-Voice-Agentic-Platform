@@ -97,6 +97,7 @@ type Detail = {
     readonly incompleteSections: readonly string[];
     readonly missing: readonly { key: string; section: string; label: string }[];
   };
+  readonly voiceAgent: { readonly state: string };
 };
 
 const createUser = async (
@@ -1142,5 +1143,34 @@ describe('the clinic list', () => {
 
   it('refuses a page size above the maximum', async () => {
     expect((await asSuperAdmin.get('/api/v1/organisations?limit=101')).status).toBe(400);
+  });
+});
+
+describe('the clinic list', () => {
+  it('gives each clinic the same setup progress and agent state as its own page', async () => {
+    const list = await asSuperAdmin.get('/api/v1/organisations?limit=100');
+    expect(list.status).toBe(200);
+
+    const { items } = jsonBody<{
+      readonly items: readonly {
+        readonly id: string;
+        readonly setup: Pick<Detail['readiness'], 'ready' | 'satisfiedCount' | 'totalCount'>;
+        readonly voiceAgentState: string;
+      }[];
+    }>(list);
+
+    for (const id of [clinicA.organisationId, clinicB.organisationId]) {
+      const detail = await detailOf(id);
+      const { ready, satisfiedCount, totalCount } = detail.readiness;
+      const item = items.find((candidate) => candidate.id === id);
+
+      expect(item?.setup).toEqual({ ready, satisfiedCount, totalCount });
+      expect(item?.voiceAgentState).toBe(detail.voiceAgent.state);
+    }
+  });
+
+  it('never carries a secret or the hash of one', async () => {
+    const list = await asSuperAdmin.get('/api/v1/organisations?limit=100');
+    expect(JSON.stringify(list.body)).not.toMatch(/secret|hash/i);
   });
 });

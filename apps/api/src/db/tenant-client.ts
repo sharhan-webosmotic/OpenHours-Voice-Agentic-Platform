@@ -223,7 +223,8 @@ export const asSystem = async <T>(reason: string, fn: (db: TenantDb) => Promise<
  * "platform scope opened" row per sentence a patient speaks, burying the reads that matter.
  *
  * What keeps it honest instead:
- *   - the work inside is a single indexed read of one credential row, nothing else
+ *   - the work inside is a single indexed read of one credential row, nothing else (for a platform
+ *     person, whether their account still has access: D-050)
  *   - the operation it authenticates is itself audited, with the organisation named
  *   - `tests/credential-scope-call-sites.test.ts` enumerates every call site, so a second
  *     use cannot appear without somebody deciding it belongs here

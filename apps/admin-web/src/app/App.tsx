@@ -1,5 +1,6 @@
 import { Provider } from 'react-redux';
-import { BrowserRouter } from 'react-router';
+import { createBrowserRouter, RouterProvider } from 'react-router';
+import { ToastProvider } from '../components/ui/Toast';
 import { apiClient, sessionBus } from '../lib/apiClient';
 import { HOME_PATH } from '../lib/basePath';
 import { AuthProvider } from './AuthProvider';
@@ -19,16 +20,33 @@ import { store } from './store';
  * the API client's closure (D-002). Copying the signed-in user into a slice would add a
  * second place the session can be wrong, and would put exactly the data that must stay out
  * of a dev-tools snapshot into one.
+ *
+ * A DATA ROUTER WITH ONE ROUTE (2026-12-29). The route table stays in `routes.tsx`; what the
+ * data router adds is `useBlocker`, which is how a half-finished form asks before it is lost,
+ * including to the browser's own Back button. The toasts sit outside it, so a confirmation
+ * outlasts the screen it was raised on.
  */
+
+const router = createBrowserRouter(
+  [
+    {
+      path: '*',
+      element: (
+        <AuthProvider client={apiClient} sessionLost={sessionBus.subscribe}>
+          <AppRoutes />
+        </AuthProvider>
+      ),
+    },
+  ],
+  { basename: HOME_PATH },
+);
 
 export const App = () => (
   <ErrorBoundary>
     <Provider store={store}>
-      <BrowserRouter basename={HOME_PATH}>
-        <AuthProvider client={apiClient} sessionLost={sessionBus.subscribe}>
-          <AppRoutes />
-        </AuthProvider>
-      </BrowserRouter>
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>
     </Provider>
   </ErrorBoundary>
 );

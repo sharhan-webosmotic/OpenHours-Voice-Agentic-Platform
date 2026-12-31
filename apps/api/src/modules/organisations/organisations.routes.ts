@@ -25,12 +25,13 @@ import {
 import { currentPrincipal } from '../../common/permissions.js';
 import {
   presentClinicDetail,
-  presentOrganisationSummary,
+  presentClinicUser,
+  presentOrganisationListItem,
   presentPromptPreview,
 } from './organisations.presenter.js';
 import * as schemas from './organisations.schemas.js';
 import * as service from './organisations.service.js';
-import { createClinicOwner } from '../clinic-users/clinic-users.service.js';
+import { createClinicOwner, listClinicUsers } from '../clinic-users/clinic-users.service.js';
 
 /**
  * Clinic configuration endpoints, for the admin console.
@@ -106,6 +107,17 @@ registerRoute({
   permission: 'organisations:read',
   phiSensitive: false,
   auditAction: 'organisation.prompt_previewed',
+});
+
+registerRoute({
+  method: 'get',
+  path: `${BASE}/:organisationId/users`,
+  summary: "List a clinic's logins: who can sign in, as what, and when they last did",
+  params: schemas.organisationParamsSchema,
+  response: schemas.clinicUsersResponseSchema,
+  permission: 'clinic_users:read',
+  phiSensitive: false,
+  auditAction: 'clinic_user.listed',
 });
 
 registerRoute({
@@ -309,7 +321,7 @@ export const organisationsRouter = (): Router => {
       });
 
       res.status(200).json({
-        items: page.items.map(presentOrganisationSummary),
+        items: page.items.map(presentOrganisationListItem),
         nextCursor: page.nextCursor,
       });
     },
@@ -348,6 +360,19 @@ export const organisationsRouter = (): Router => {
       // The clinic's whole configuration in one block of text: never kept by a cache.
       res.set('Cache-Control', 'no-store');
       res.status(200).json(presentPromptPreview(preview));
+    },
+  );
+
+  router.get(
+    '/:organisationId/users',
+    ...AUTHENTICATED,
+    validate({ params: schemas.organisationParamsSchema }),
+    async (req: Request, res: Response) => {
+      const users = await listClinicUsers(currentPrincipal(), organisationId(req));
+
+      // Names and email addresses of people: not for a shared cache.
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ items: users.map(presentClinicUser) });
     },
   );
 

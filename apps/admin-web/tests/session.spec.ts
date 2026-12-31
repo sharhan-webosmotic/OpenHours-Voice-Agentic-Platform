@@ -12,10 +12,8 @@ import { readAccounts } from './support/accounts.js';
  * actually turned away here rather than signed in and left looking at refusals.
  *
  * THE CLINIC ACCOUNT IS THE INTERESTING CASE and it needs no admin credential at all, so
- * that test runs even when only `pnpm provision:clinic` has been used. A platform account
- * has to be created by hand today, because nothing provisions one: the admin console's own
- * "Internal users" page is a placeholder, and `prisma/seed.ts` is the only thing that writes
- * a SUPER_ADMIN. That gap is named in docs/features/sign-in.md.
+ * that test runs even when only `pnpm provision:clinic` has been used. The platform account is
+ * the one `pnpm db:seed` creates: see docs/features/sign-in.md.
  */
 
 /**
@@ -69,7 +67,7 @@ test.describe('a clinic account at the admin console', () => {
 test.describe('a platform account', () => {
   test.skip(
     ADMIN_EMAIL === undefined || ADMIN_PASSWORD === undefined,
-    'Set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD. Nothing provisions a platform user yet: see docs/features/sign-in.md.',
+    'Set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD. See docs/features/sign-in.md.',
   );
 
   test('signs in and keeps the session across a reload', async ({ page }) => {
@@ -121,6 +119,7 @@ test.describe('a platform account', () => {
     await signIn(page, ADMIN_EMAIL!, ADMIN_PASSWORD!);
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 
+    await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
 

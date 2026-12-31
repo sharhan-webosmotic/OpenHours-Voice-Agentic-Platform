@@ -1729,3 +1729,42 @@ the day of the VISIT, so a call this week for a visit next week is in one and no
 
 **"Missed" is now "Missed by the AI receptionist":** a call that reached the agent and lasted no time.
 A call that rang at the clinic and was never forwarded is not known to the platform.
+
+## D-050 An internal admin has only the sections a super admin gave them
+
+Decided 2026-12-31 with the product owner. The admin console has two roles. A super admin does
+everything, and creates the internal admins. An internal admin does what a super admin ticked for
+them, section by section, with read, write, update and delete.
+
+**Two checks, not one.** The matrix in `permissions.ts` still says the most a role can ever do.
+`packages/shared/src/admin-access.ts` names the 18 sections and holds the rule for one person. Every
+permission check an internal admin can reach names its section as well (`hours:update`). A check that
+names none refuses them, so a new endpoint nobody thought about is closed to them, not open.
+
+- **Stored on the person:** one nullable column, `users.admin_grants`. No value means no access. A
+  constraint allows it only on an internal admin.
+- **Read from the database on every request** for a platform user, not carried in the access token.
+  A change works at their next click. A removed or demoted person is refused at their next request
+  instead of when the token runs out. Clinic users are not looked up, and are unchanged (D-002).
+- **Seeing comes first:** write, update or delete needs read, and a section inside a clinic needs the
+  clinic list. The form does this by itself and the server refuses anything else.
+- **Nobody changes their own access**, which also keeps at least one super admin in place.
+- **The Team page is a super admin's** and is not a section that can be given away.
+- **Every change is audited** with the sections given, never a name, an email or a password.
+
+**One matrix cell is wider:** `doctors_services_hours` for an internal admin goes from read to read
+and write, so that the doctors and services sections can be given. Until now no internal admin could
+change them. A person still needs the tick.
+
+**Passwords are as in D-003:** the temporary password is shown once to the super admin, who hands it
+over. The product owner wants it emailed to the person and not shown at all. That is not built, and
+needs its own approval, because it sends real mail and changes D-003. A super admin can give an
+internal admin a new temporary password. Another super admin's is reset only with
+`pnpm reset-password`, so that nobody can sign in here as an equal and leave the wrong name in the
+trail.
+
+**People who were internal admins before this** keep exactly what the role allowed: the migration
+writes it for them.
+
+**Not offered as a tick, because the console has no such action yet:** changing AI hours, changing or
+removing a clinic's logins, and seeing patient names. Each is added to its section when it is built.

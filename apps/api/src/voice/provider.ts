@@ -117,6 +117,17 @@ export type ProviderAgentRef = {
   readonly appId: string;
 };
 
+/** An agent as the provider runs it, for the admin console. Read there, never changed from here. */
+export type ProviderAgent = {
+  readonly deploymentId: string;
+  readonly appId: string;
+  readonly name: string | null;
+  readonly version: string;
+  readonly state: 'ACTIVE' | 'PAUSED' | 'UNKNOWN';
+  /** E.164 where the provider's number could be read as one. */
+  readonly numbers: readonly string[];
+};
+
 /** Thrown when the provider is reachable but answered something unusable. */
 export class ProviderContractError extends Error {
   constructor(message: string) {

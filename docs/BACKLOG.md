@@ -581,3 +581,20 @@ were left for later:
 
 **What must be true before it is done:** a retention period agreed in writing and enforced by a
 job, erasure covering the history, and the screen reading it with each read audited.
+
+---
+
+## A1 A clinic id that does not exist answers 500 to the platform team
+
+**Due: with the next change to `db/tenant-client.ts`.**
+
+Every `/organisations/:id` endpoint should answer 404 for an id no clinic has. For a platform role
+it answers 500. `asOrganisationSystem` records the use of its scope before anything is read, that
+audit row names the organisation, and the foreign key on `audit_logs.organisation_id` refuses it.
+The service's own not-found check is never reached. A clinic role is not affected.
+
+**Why it was deferred.** It is in the tenancy layer, which is changed only with approval, and it
+takes a mistyped address to see it, because clinics are never deleted. Nothing is exposed by it.
+
+**What must be true before it is done:** an unknown id answers 404 to a platform role on every
+one of these endpoints, with a test, and a platform read of a real clinic is still recorded.

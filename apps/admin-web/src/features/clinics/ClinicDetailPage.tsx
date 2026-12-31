@@ -1,201 +1,175 @@
-import { Link, useParams } from 'react-router';
-import type { ReadinessSection } from '@clinicai/shared';
-import { PageHeading } from '../../app/AppShell';
-import { Alert } from '../../components/ui/Alert';
-import { Button } from '../../components/ui/Button';
+import { Navigate, useParams } from 'react-router';
+import type { ClinicDetailView } from '@clinicai/api-client';
 import { PageSkeleton } from '../../components/ui/Skeleton';
+import { Avatar } from '../../components/ui/Avatar';
 import { Badge } from '../../components/ui/Table';
-import { useCan } from '../../lib/useCan';
-import { ReadinessPanel } from './ReadinessPanel';
-import { toProblemDetails, useClinic } from './useClinics';
+import { useAllows } from '../../lib/useCan';
+import { NoSectionAccess } from '../auth/NoSectionAccess';
+import { ClinicOverview } from './ClinicOverview';
+import { ClinicTabs } from './ClinicTabs';
+import { ClinicUnavailable } from './ClinicUnavailable';
+import { STATUS_BADGE } from './clinicLabels';
+import { findSection, missingIn, sectionPath, type ClinicSection } from './clinicSections';
+import { PromptPreviewSection } from './agent/PromptPreviewSection';
+import { SarvamMappingSection } from './agent/SarvamMappingSection';
+import { BookingPanel } from './dashboard/BookingPanel';
+import { DoctorsPanel } from './dashboard/DoctorsPanel';
+import { HoursPanel } from './dashboard/HoursPanel';
+import { ProfilePanel } from './dashboard/ProfilePanel';
+import { ServicesPanel } from './dashboard/ServicesPanel';
+import { AppointmentsSection } from './records/AppointmentsSection';
+import { CallsSection } from './records/CallsSection';
+import { PatientsSection } from './records/PatientsSection';
+import { ReportsSection } from './records/ReportsSection';
+import { ActivitySection } from './sections/ActivitySection';
 import { AgentProfileSection } from './sections/AgentProfileSection';
-import { BookingPolicySection } from './sections/BookingPolicySection';
-import { DoctorsSection } from './sections/DoctorsSection';
+import { AiHoursSection } from './sections/AiHoursSection';
 import { FaqsSection } from './sections/FaqsSection';
-import { HoursSection } from './sections/HoursSection';
-import { IdentitySection } from './sections/IdentitySection';
-import { ProfileSection } from './sections/ProfileSection';
-import { ClinicOwnerSection } from './sections/ClinicOwnerSection';
-import { PromptPreviewSection } from './sections/PromptPreviewSection';
-import { SarvamMappingSection } from './sections/SarvamMappingSection';
-import { ServicesSection } from './sections/ServicesSection';
+import { PeopleSection } from './sections/PeopleSection';
+import { StatusSection } from './sections/StatusSection';
 import { TelephonySection } from './sections/TelephonySection';
 import { WeeklyReportSection } from './sections/WeeklyReportSection';
+import { WhenCurrent } from './WhenCurrent';
+import { useClinic } from './useClinics';
 
 /**
- * One clinic, every configuration section, and what is still missing before go-live.
+ * One clinic: where it stands, and everything about it one section at a time.
  *
- * ONE PAGE RATHER THAN A WIZARD, because configuration arrives over several conversations
- * and in no fixed order: the address comes off a letterhead, the booking policy from the
- * practice manager, the Sarvam ids from whoever did the setup. A wizard would impose an
- * order on work that does not have one, and would be abandoned part way through with nothing
- * saved.
+ * ONE SECTION AT A TIME, EACH WITH ITS OWN ADDRESS (2026-12-29), under a short row of tabs. What
+ * the clinic sets on its own dashboard is shown with that dashboard's own screens
+ * (`dashboard/`), so the two can be compared at a glance.
  *
- * EACH SECTION SAVES ON ITS OWN. Nine small writes rather than one large one, so a clinic
- * can be configured in nine sittings, and so a failure in one section cannot discard the
- * other eight.
+ * ANY SECTION OPENS AT ANY TIME, and each one saves on its own, because configuration arrives
+ * over several conversations and in no fixed order. `setup/` is a guided path over the same
+ * sections for a clinic that is new.
  *
- * WRITE PERMISSION IS ASKED PER SECTION, because the matrix genuinely differs: an
- * INTERNAL_ADMIN may change a clinic's settings and its Sarvam mapping but not its services
- * or doctors. `useCan` is cosmetic, as its own comment insists: the API enforces the same
- * matrix in its service layer, and a section rendered read-only by mistake would still be
- * refused on the server.
+ * ACCESS IS ASKED PER SECTION, from what this person was given (D-050). `useAllows` is cosmetic: the
+ * API checks the same sections in its service layer, and leaves out of the clinic what they do not
+ * include.
  */
 
-/** How many outstanding requirements belong to one section. */
-const countMissing = (
-  missing: readonly { readonly section: ReadinessSection }[],
-  section: ReadinessSection,
-): number => missing.filter((requirement) => requirement.section === section).length;
+const SectionBody = ({
+  clinic,
+  section,
+}: {
+  readonly clinic: ClinicDetailView;
+  readonly section: ClinicSection;
+}) => {
+  const allows = useAllows();
+  const { id: clinicId, name, timezone: timeZone } = clinic.organisation;
+  const missing = missingIn(clinic.readiness, section);
+  // Connecting an agent and changing a connected one are two permissions. The first save mints the
+  // tool secret, so a clinic without one has nothing connected yet.
+  const saving =
+    section.slug === 'agent' && clinic.sarvamMapping?.toolSecretSet !== true ? 'write' : 'update';
+  const props = { clinic, canWrite: allows(section.area, saving), missing };
 
-export const ClinicDetailPage = () => {
-  const { clinicId } = useParams<{ clinicId: string }>();
-  const { data: clinic, isPending, isError, error, refetch } = useClinic(clinicId ?? '');
-
-  const canWriteClinic = useCan('organisations', 'write');
-  const canWriteSettings = useCan('clinic_settings', 'write');
-  const canWritePeople = useCan('doctors_services_hours', 'write');
-  const canWriteMapping = useCan('phone_voice_mapping', 'write');
-  const canCreateOwner = useCan('clinic_users', 'write');
-
-  if (isPending) {
-    return <PageSkeleton label="Loading the clinic" cards={2} />;
+  if (!allows(section.area, 'read')) {
+    return <NoSectionAccess />;
   }
 
-  if (isError) {
-    /**
-     * A 404 is the ordinary answer for an id that does not exist AND for a clinic this
-     * principal cannot reach, which is root CLAUDE.md rule 7: a 403 would confirm the
-     * clinic exists. So the message says "not found" without speculating about why.
-     */
-    const problem = toProblemDetails(error);
-    const notFound = problem?.status === 404;
+  switch (section.slug) {
+    case 'agent':
+      return <SarvamMappingSection {...props} />;
+    case 'prompt':
+      return <PromptPreviewSection organisationId={clinicId} />;
+    case 'greeting':
+      return <AgentProfileSection {...props} />;
+    case 'answers':
+      return <FaqsSection clinic={clinic} canWrite={props.canWrite} />;
+    case 'recording':
+      return <TelephonySection {...props} />;
+    case 'appointments':
+      return <AppointmentsSection clinicId={clinicId} timeZone={timeZone} />;
+    case 'patients':
+      return <PatientsSection clinicId={clinicId} timeZone={timeZone} />;
+    case 'calls':
+      return <CallsSection clinicId={clinicId} timeZone={timeZone} />;
+    case 'reports':
+      return <ReportsSection clinicId={clinicId} />;
+    case 'services':
+      return <ServicesPanel clinic={clinic} />;
+    case 'profile':
+      return <ProfilePanel {...props} />;
+    case 'hours':
+      return <HoursPanel clinic={clinic} canWrite={props.canWrite} />;
+    case 'doctors':
+      return <DoctorsPanel clinic={clinic} missing={missing} />;
+    case 'booking':
+      return <BookingPanel {...props} />;
+    case 'ai-hours':
+      return <AiHoursSection hours={clinic.aiHours} />;
+    case 'status':
+      return <StatusSection clinic={clinic} missing={missing} />;
+    case 'people':
+      return <PeopleSection clinicId={clinicId} clinicName={name} />;
+    case 'weekly-report':
+      return <WeeklyReportSection organisationId={clinicId} />;
+    case 'activity':
+      return <ActivitySection clinicId={clinicId} />;
+  }
+};
 
-    return (
-      <div className="flex flex-col items-start gap-3">
-        <Alert kind="danger">
-          {notFound
-            ? 'That clinic was not found.'
-            : (problem?.detail ?? problem?.title ?? 'The clinic could not be loaded.')}
-        </Alert>
-        <div className="flex items-center gap-3">
-          {!notFound && (
-            <Button
-              kind="secondary"
-              onClick={() => {
-                void refetch();
-              }}
-            >
-              Try again
-            </Button>
-          )}
-          <Link to="/clinics" className="text-xs text-muted hover:underline">
-            Back to the clinic list
-          </Link>
-        </div>
-      </div>
+export const ClinicDetailPage = () => {
+  const { clinicId = '', section: slug } = useParams<{ clinicId: string; section: string }>();
+  const { data, currentData, error, refetch, isFetching, isError } = useClinic(clinicId);
+
+  // `data` can still be the previous clinic while another loads; `currentData` never is. The
+  // form on screen survives a failed re-read, so only a clinic never loaded shows the error.
+  const clinic = currentData ?? (data?.organisation.id === clinicId ? data : undefined);
+
+  if (clinic === undefined) {
+    return isError && !isFetching ? (
+      <ClinicUnavailable
+        error={error}
+        onRetry={() => {
+          void refetch();
+        }}
+      />
+    ) : (
+      <PageSkeleton label="Loading the clinic" cards={2} />
     );
   }
 
-  /**
-   * The compiler cannot see that a settled, un-errored query has data, so this says it.
-   *
-   * It is not dead code in the way the two guards above are not dead code: RTK Query's
-   * result is `data | undefined` in every state, including the moment between a cache entry
-   * being invalidated and its refetch resolving. A spinner is the honest thing to show then,
-   * and it is the same spinner as the first load.
-   */
-  if (clinic === undefined) {
-    return <PageSkeleton label="Loading the clinic" cards={2} />;
+  const section = findSection(slug);
+
+  if (slug !== undefined && section === undefined) {
+    return <Navigate to={sectionPath(clinicId)} replace />;
   }
 
-  const { missing } = clinic.readiness;
+  const { organisation } = clinic;
+  const status = STATUS_BADGE[organisation.status];
 
   return (
-    <>
-      <div className="mb-2">
-        <Link to="/clinics" className="text-xs text-muted hover:underline">
-          Clinics
-        </Link>
+    <div className="flex flex-col gap-6">
+      <div className="flex items-center gap-4">
+        <span className="max-sm:hidden">
+          <Avatar name={organisation.name} size="lg" />
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="m-0 font-bold text-2xl text-default tracking-[-0.5px]">
+              {organisation.name}
+            </h1>
+            <Badge kind={status.kind}>{status.text}</Badge>
+          </div>
+          <p className="m-0 text-muted text-sm">
+            {organisation.clinicPhone ?? 'No phone number recorded'}
+          </p>
+        </div>
       </div>
 
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <PageHeading
-          title={clinic.organisation.name}
-          description={`${clinic.organisation.timezone} · ${clinic.organisation.clinicPhone ?? 'no phone number recorded'}`}
-        />
-        <Badge
-          kind={
-            clinic.organisation.status === 'ACTIVE'
-              ? 'success'
-              : clinic.organisation.status === 'SUSPENDED'
-                ? 'warning'
-                : 'danger'
-          }
-        >
-          {clinic.organisation.status.toLowerCase()}
-        </Badge>
-      </div>
+      <ClinicTabs clinicId={clinicId} readiness={clinic.readiness} current={section?.slug} />
 
-      <div className="flex flex-col gap-5">
-        <ReadinessPanel readiness={clinic.readiness} />
-
-        <IdentitySection
-          clinic={clinic}
-          canWrite={canWriteClinic}
-          missingCount={countMissing(missing, 'identity')}
-        />
-        <ProfileSection
-          clinic={clinic}
-          canWrite={canWriteSettings}
-          missingCount={countMissing(missing, 'profile')}
-        />
-        <HoursSection
-          clinic={clinic}
-          canWrite={canWriteSettings}
-          missingCount={countMissing(missing, 'hours')}
-        />
-        <ServicesSection
-          clinic={clinic}
-          canWrite={canWritePeople}
-          missingCount={countMissing(missing, 'services')}
-        />
-        <DoctorsSection
-          clinic={clinic}
-          canWrite={canWritePeople}
-          missingCount={countMissing(missing, 'doctors')}
-        />
-        <BookingPolicySection
-          clinic={clinic}
-          canWrite={canWriteSettings}
-          missingCount={countMissing(missing, 'bookingPolicy')}
-        />
-        <AgentProfileSection
-          clinic={clinic}
-          canWrite={canWriteSettings}
-          missingCount={countMissing(missing, 'agentProfile')}
-        />
-        <FaqsSection
-          clinic={clinic}
-          canWrite={canWriteSettings}
-          // Frequently asked answers are not a go-live requirement, so this section never
-          // shows a gap count. A clinic with none has an agent that offers to check.
-          missingCount={0}
-        />
-        <TelephonySection
-          clinic={clinic}
-          canWrite={canWriteSettings}
-          missingCount={countMissing(missing, 'telephony')}
-        />
-        <SarvamMappingSection
-          clinic={clinic}
-          canWrite={canWriteMapping}
-          missingCount={countMissing(missing, 'sarvamMapping')}
-        />
-        <PromptPreviewSection organisationId={clinic.organisation.id} />
-        <WeeklyReportSection organisationId={clinic.organisation.id} />
-        {canCreateOwner && <ClinicOwnerSection organisationId={clinic.organisation.id} />}
+      <div className="min-w-0">
+        {section === undefined ? (
+          <ClinicOverview clinic={clinic} />
+        ) : (
+          <WhenCurrent key={`${clinicId}/${section.slug}`} refreshing={isFetching}>
+            <SectionBody clinic={clinic} section={section} />
+          </WhenCurrent>
+        )}
       </div>
-    </>
+    </div>
   );
 };

@@ -46,11 +46,11 @@ export const Field = ({ label, hint, error, trailing, ...input }: FieldProps) =>
           aria-invalid={error === undefined ? undefined : true}
           aria-describedby={described.length > 0 ? described : undefined}
           className={cn(
-            'w-full h-10 rounded-md border bg-surface px-3 text-xs text-default',
+            'w-full h-10 rounded-control border bg-surface px-3 text-sm text-default',
             'placeholder:text-subtle',
-            'disabled:cursor-not-allowed disabled:bg-background disabled:text-subtle',
+            'disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted',
             trailing !== undefined && 'pr-16',
-            error === undefined ? 'border-border' : 'border-danger',
+            error === undefined ? 'border-border-strong' : 'border-danger',
           )}
         />
         {trailing !== undefined && (

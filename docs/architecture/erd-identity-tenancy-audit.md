@@ -33,6 +33,7 @@ erDiagram
         text password_hash
         text full_name
         role role
+        jsonb admin_grants "INTERNAL_ADMIN only: the sections given, D-050"
         user_status status
         bool must_change_password
         int failed_login_count

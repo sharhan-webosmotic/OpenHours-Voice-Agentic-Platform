@@ -1,12 +1,20 @@
-import { render, type RenderResult } from '@testing-library/react';
+import { render, screen, type RenderResult } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import type { ReactNode } from 'react';
-import { ApiError, type ApiClient, type CurrentUser, type Session } from '@clinicai/api-client';
-import type { Role } from '@clinicai/shared';
+import {
+  ApiError,
+  PLATFORM_PATHS,
+  type ApiClient,
+  type CurrentUser,
+  type Session,
+} from '@clinicai/api-client';
+import { READ_ONLY_GRANTS, type AdminGrants, type Role } from '@clinicai/shared';
 import { AuthProvider } from '../app/AuthProvider';
 import { createSessionBus, type SessionBus } from '../app/sessionBus';
 import { createAppStore } from '../app/store';
+import { ToastProvider } from '../components/ui/Toast';
 
 /**
  * A stub API client, and the renderer the component tests use.
@@ -31,11 +39,23 @@ export type StubOptions = {
   readonly changePasswordError?: Error;
   /** When false, the boot refresh fails, which is the ordinary signed-out case. */
   readonly bootSucceeds?: boolean;
+  /** The answers to reads that go through the cache, by the end of their path. */
+  readonly answers?: Readonly<Record<string, unknown>>;
+  /** What an internal admin was given. Every section to read, unless a test says otherwise. */
+  readonly grants?: AdminGrants;
+};
+
+export type SentRequest = {
+  readonly path: string;
+  readonly method: string;
+  readonly body: unknown;
 };
 
 export type Stub = {
   readonly client: ApiClient;
   readonly bus: SessionBus;
+  /** Everything asked through the cache that was not a plain read. */
+  readonly sent?: SentRequest[];
   readonly calls: {
     login: number;
     refresh: number;
@@ -47,6 +67,7 @@ export type Stub = {
 export const stubClient = (options: StubOptions = {}): Stub => {
   const calls = { login: 0, refresh: 0, logout: 0, changePassword: 0 };
   const bus = createSessionBus();
+  const sent: SentRequest[] = [];
   let current = options.user;
 
   const session = (user: CurrentUser): Session => ({
@@ -95,11 +116,25 @@ export const stubClient = (options: StubOptions = {}): Stub => {
       current = undefined;
       return Promise.resolve();
     },
-    request: () => Promise.resolve(new Response(null, { status: 204 })),
+    request: (path, method = 'GET', body) => {
+      if (method !== 'GET') {
+        sent.push({ path, method, body });
+      }
+      const answers: Readonly<Record<string, unknown>> = {
+        [PLATFORM_PATHS.myPermissions]: { grants: options.grants ?? READ_ONLY_GRANTS },
+        ...options.answers,
+      };
+      const known = Object.keys(answers).find((end) => path.endsWith(end));
+      return Promise.resolve(
+        known === undefined
+          ? new Response(null, { status: 204 })
+          : new Response(JSON.stringify(answers[known])),
+      );
+    },
     hasSession: () => current !== undefined,
   };
 
-  return { client, bus, calls };
+  return { client, bus, sent, calls };
 };
 
 export const user = (role: Role, mustChangePassword = false): CurrentUser => ({
@@ -125,13 +160,33 @@ export const renderWith = (
   children: ReactNode,
   stub: Stub,
   initialEntries: readonly string[] = ['/'],
-): RenderResult =>
-  render(
+): RenderResult => {
+  // A data router with one route, as in `App.tsx`, so the leave warning works here too.
+  const router = createMemoryRouter(
+    [
+      {
+        path: '*',
+        element: (
+          <AuthProvider client={stub.client} sessionLost={stub.bus.subscribe}>
+            {children}
+          </AuthProvider>
+        ),
+      },
+    ],
+    { initialEntries: [...initialEntries] },
+  );
+
+  return render(
     <Provider store={createAppStore(stub.client)}>
-      <MemoryRouter initialEntries={[...initialEntries]}>
-        <AuthProvider client={stub.client} sessionLost={stub.bus.subscribe}>
-          {children}
-        </AuthProvider>
-      </MemoryRouter>
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>
     </Provider>,
   );
+};
+
+/** Picks from a dropdown as a person does. Its list is on the body, so it is found on the screen. */
+export const chooseOption = async (dropdown: HTMLElement, option: string | RegExp) => {
+  await userEvent.click(dropdown);
+  await userEvent.click(screen.getByRole('option', { name: option }));
+};

@@ -43,11 +43,8 @@ export const supportSessionsRouter = (): Router => {
       const { body } = validatedData<unknown, unknown, { organisationId: string; reason: string }>(
         req,
       );
-      const principal = currentPrincipal();
-
       const session = await service.openSupportSession({
-        actorUserId: principal.userId,
-        actorRole: principal.role,
+        principal: currentPrincipal(),
         organisationId: body.organisationId,
         reason: body.reason,
       });

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { AdminGrants } from '@clinicai/shared';
 
 /**
  * Per-request values that every layer may read without threading them through
@@ -22,6 +23,11 @@ export type RequestContext = {
    * always sets it.
    */
   readonly mustChangePassword?: boolean;
+  /**
+   * What a super admin has given this INTERNAL_ADMIN (D-050), read from the database on this
+   * request. Undefined for every other role.
+   */
+  readonly adminGrants?: AdminGrants;
   /**
    * Set only for a paired Android device. A device is not a user: it has an
    * organisation but no role, which is what keeps it off the user endpoints.

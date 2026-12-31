@@ -476,7 +476,7 @@ export const androidApkUrl = async (
   principal: Principal,
   storage: StorageClient = createObjectStorage(),
 ): Promise<AndroidApkUrl> => {
-  requirePermission('clinic_settings', 'read', principal);
+  requirePermission('clinic_settings', 'read', principal, 'clinics:read');
 
   const url = await storage.presignGet({
     bucket: config.RECORDINGS_BUCKET,

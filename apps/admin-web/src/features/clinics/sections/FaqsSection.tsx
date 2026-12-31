@@ -1,11 +1,15 @@
 import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { clinicFaqsSchema, type ClinicFaqsInput } from '@clinicai/shared';
 import type { ClinicDetailView } from '@clinicai/api-client';
 import { Button } from '../../../components/ui/Button';
 import { Field } from '../../../components/ui/Field';
 import { TextAreaField } from '../../../components/ui/Input';
+import { useToast } from '../../../components/ui/Toast';
+import { Toggle } from '../../../components/ui/Toggle';
 import { clinicsApi } from '../../../lib/clinicsApi';
 import { SectionCard } from '../SectionCard';
+import { useDraft } from '../useDraft';
 import { applyServerErrors, useSaveSection } from '../useClinics';
 
 /**
@@ -29,17 +33,21 @@ type Draft = { readonly question: string; readonly answer: string; readonly acti
 export const FaqsSection = ({
   clinic,
   canWrite,
-  missingCount,
 }: {
   readonly clinic: ClinicDetailView;
   readonly canWrite: boolean;
-  readonly missingCount: number;
 }) => {
-  const [drafts, setDrafts] = useState<readonly Draft[]>(() =>
+  const {
+    draft: drafts,
+    dirty,
+    setDraft: setDrafts,
+    discard,
+    settle,
+  } = useDraft<readonly Draft[]>(() =>
     clinic.faqs.map((faq) => ({ question: faq.question, answer: faq.answer, active: faq.active })),
   );
   const [error, setError] = useState<string | undefined>(undefined);
-  const [success, setSuccess] = useState<string | undefined>(undefined);
+  const toast = useToast();
 
   const save = useSaveSection<ClinicFaqsInput>(clinic.organisation.id, clinicsApi.saveFaqs);
 
@@ -51,7 +59,6 @@ export const FaqsSection = ({
 
   const submit = (): void => {
     setError(undefined);
-    setSuccess(undefined);
 
     const parsed = clinicFaqsSchema.safeParse({ faqs: drafts });
 
@@ -63,9 +70,8 @@ export const FaqsSection = ({
     save
       .mutateAsync(parsed.data)
       .then(() => {
-        setSuccess(
-          drafts.length === 0 ? 'All answers removed.' : `${String(drafts.length)} answers saved.`,
-        );
+        settle(drafts);
+        toast.success(drafts.length === 0 ? 'All answers removed.' : 'Common answers saved.');
       })
       .catch((caught: unknown) => {
         setError(applyServerErrors(caught, () => undefined) ?? 'The answers were not saved.');
@@ -74,19 +80,24 @@ export const FaqsSection = ({
 
   return (
     <SectionCard
-      id="faqs"
-      title="Frequently asked answers"
-      description="Questions the clinic wants answered in its own words. Given to the caller exactly as written, in this order."
-      missingCount={missingCount}
+      title="Common answers"
+      source="records"
+      description="Questions the clinic wants answered in its own words. Callers hear these exactly as written."
       canWrite={canWrite}
-      saving={save.isPending}
-      error={error}
-      success={success}
-      onSubmit={canWrite ? submit : undefined}
+      form={{
+        dirty,
+        saving: save.isPending,
+        error,
+        submit,
+        discard: () => {
+          discard();
+          setError(undefined);
+        },
+      }}
     >
       {drafts.length === 0 && (
-        <p className="m-0 text-xs text-muted">
-          No answers recorded. The agent will say it has to check rather than inventing one.
+        <p className="m-0 rounded-xl bg-surface-muted px-4 py-6 text-center text-muted text-sm">
+          No answers yet. The AI receptionist will say it has to check, rather than invent one.
         </p>
       )}
 
@@ -94,7 +105,7 @@ export const FaqsSection = ({
         {drafts.map((draft, index) => (
           <div
             key={`faq-${String(index)}`}
-            className="flex flex-col gap-3 rounded-md border border-border p-3"
+            className="flex flex-col gap-3 rounded-xl border border-border-chrome p-4"
           >
             <Field
               label={`Question ${String(index + 1)}`}
@@ -114,22 +125,22 @@ export const FaqsSection = ({
               }}
             />
             <div className="flex items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-xs text-default">
-                <input
-                  type="checkbox"
+              <label className="flex min-h-10 items-center gap-2.5 text-default text-sm">
+                <Toggle
                   checked={draft.active}
                   disabled={!canWrite}
                   onChange={(event) => {
                     update(index, { active: event.target.checked });
                   }}
                 />
-                In use. An answer switched off is kept but never given to a caller.
+                In use
               </label>
 
               {canWrite && (
                 <button
                   type="button"
-                  className="text-xs text-danger hover:underline"
+                  aria-label={`Remove question ${String(index + 1)}`}
+                  className="h-10 rounded-full px-3 font-semibold text-danger text-sm hover:bg-danger-surface"
                   onClick={() => {
                     setDrafts((previous) => previous.filter((_, position) => position !== index));
                   }}
@@ -151,6 +162,7 @@ export const FaqsSection = ({
               setDrafts((previous) => [...previous, { question: '', answer: '', active: true }]);
             }}
           >
+            <Plus size={16} aria-hidden="true" />
             Add an answer
           </Button>
         </div>

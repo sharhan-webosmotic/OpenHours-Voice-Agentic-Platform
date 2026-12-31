@@ -267,3 +267,33 @@ export {
   type VoiceAgentStatus,
   type VoiceAgentStatusInput,
 } from './voice-agent-status.js';
+
+export { ACTIVITY_ACTIONS, type ActivityAction } from './activity.js';
+
+export {
+  ADMIN_ACTIONS,
+  ADMIN_AREAS,
+  ADMIN_AREA_KEYS,
+  EVERY_GRANT,
+  READ_ONLY_GRANTS,
+  allowsAdmin,
+  areaAllows,
+  clinicsNeeded,
+  setAdminGrant,
+  storedAdminGrants,
+  type AdminAction,
+  type AdminArea,
+  type AdminGrants,
+  type AdminNeed,
+  type AdminSection,
+} from './admin-access.js';
+
+export {
+  TEAM_ROLES,
+  adminGrantsSchema,
+  newTeamMemberSchema,
+  teamMemberChangeSchema,
+  type NewTeamMemberInput,
+  type TeamMemberChangeInput,
+  type TeamRole,
+} from './team-member.js';

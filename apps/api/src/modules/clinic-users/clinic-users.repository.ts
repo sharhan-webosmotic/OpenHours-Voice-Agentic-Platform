@@ -43,3 +43,34 @@ export const createClinicUser = async (db: TenantDb, input: ClinicUserInput): Pr
   await db.user.create({ data: row, select: { id: true } });
   return row.id;
 };
+
+export type ClinicUserRow = {
+  readonly id: string;
+  readonly fullName: string;
+  readonly email: string;
+  readonly role: Role;
+  readonly status: UserStatus;
+  readonly mustChangePassword: boolean;
+  readonly lastLoginAt: Date | null;
+};
+
+/** Everybody who has a login at one clinic, oldest first. Never the password hash. */
+export const listClinicUsers = async (
+  db: TenantDb,
+  organisationId: string,
+): Promise<readonly ClinicUserRow[]> =>
+  db.user.findMany({
+    where: { organisationId },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    // A clinic's staff list, not a paged one. The cap keeps the query bounded all the same.
+    take: 200,
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      role: true,
+      status: true,
+      mustChangePassword: true,
+      lastLoginAt: true,
+    },
+  });

@@ -2,11 +2,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import {
   ACTIONS,
+  ADMIN_ACTIONS,
+  ADMIN_AREA_KEYS,
+  EVERY_GRANT,
   RESOURCES,
   USER_ROLES,
   isPlatformRole,
   permissionScope,
+  setAdminGrant,
   type Action,
+  type AdminGrants,
+  type AdminNeed,
   type Resource,
   type UserRole,
 } from '@clinicai/shared';
@@ -107,6 +113,8 @@ beforeAll(async () => {
           fullName: `Perm ${role}`,
           role,
           status: 'ACTIVE',
+          // Everything, so the matrix alone decides below. What less gives has its own cases.
+          ...(role === 'INTERNAL_ADMIN' ? { adminGrants: { ...EVERY_GRANT } } : {}),
         },
       });
     }
@@ -310,6 +318,15 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       ).status,
   ],
   [
+    'GET /api/v1/organisations/:organisationId/users',
+    async (token) =>
+      (
+        await request(app)
+          .get(`/api/v1/organisations/${org.organisationId}/users`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
     'POST /api/v1/organisations/:organisationId/owners',
     async (token) =>
       (
@@ -480,6 +497,72 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
         .set('Authorization', `Bearer ${token}`);
       return response.status;
     },
+  ],
+  [
+    'GET /api/v1/analytics/figures',
+    async (token) =>
+      (
+        await request(app)
+          .get(`/api/v1/analytics/figures?organisationId=${org.organisationId}`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
+    // Sarvam is not configured in tests, so this answers from our own records.
+    'GET /api/v1/platform/agents',
+    async (token) =>
+      (await request(app).get('/api/v1/platform/agents').set('Authorization', `Bearer ${token}`))
+        .status,
+  ],
+  // The team (D-050). The id names nobody, so a permitted caller gets a 404 and nobody changes.
+  [
+    'GET /api/v1/platform/team',
+    async (token) =>
+      (await request(app).get('/api/v1/platform/team').set('Authorization', `Bearer ${token}`))
+        .status,
+  ],
+  [
+    'POST /api/v1/platform/team',
+    async (token) =>
+      (
+        await request(app)
+          .post('/api/v1/platform/team')
+          .set('Authorization', `Bearer ${token}`)
+          .send({
+            fullName: 'Probe Person',
+            email: `perm.team.${uniqueSuffix()}@test.invalid`,
+            role: 'INTERNAL_ADMIN',
+            grants: {},
+          })
+      ).status,
+  ],
+  [
+    'PATCH /api/v1/platform/team/:userId',
+    async (token) =>
+      (
+        await request(app)
+          .patch(`/api/v1/platform/team/${uuidV7()}`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ active: false })
+      ).status,
+  ],
+  [
+    'POST /api/v1/platform/team/:userId/password',
+    async (token) =>
+      (
+        await request(app)
+          .post(`/api/v1/platform/team/${uuidV7()}/password`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
+    'GET /api/v1/audit-logs/activity',
+    async (token) =>
+      (
+        await request(app)
+          .get('/api/v1/audit-logs/activity')
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
   ],
   // D-030: importing patients is writing patients, checked as a dry run so it adds nobody.
   [
@@ -966,6 +1049,7 @@ const parsePermission = (
  */
 const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/analytics/overview': 'analytics:read',
+  'GET /api/v1/analytics/figures': 'analytics:read',
   'GET /api/v1/reports/:type': 'reports:read',
   'POST /api/v1/patients/import': 'patients:write',
   'GET /api/v1/patients/import-template': 'patients:write',
@@ -994,6 +1078,7 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/appointments/agenda': 'appointments:read',
   'GET /api/v1/appointments/availability': 'appointments:read',
   'GET /api/v1/audit-logs': 'audit_log:read',
+  'GET /api/v1/audit-logs/activity': 'audit_log:read',
   'GET /api/v1/calls': 'call_history:read',
   'GET /api/v1/calls/:callId': 'call_history:read',
   'GET /api/v1/calls/:callId/recording-url': 'recordings:read',
@@ -1034,8 +1119,7 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'PUT /api/v1/organisations/:organisationId/weekly-report': 'organisations:write',
   'POST /api/v1/organisations/:organisationId/weekly-report/test': 'organisations:write',
   'PUT /api/v1/organisations/:organisationId/faqs': 'clinic_settings:write',
-  // Services and doctors, and a doctor's working week: `doctors_services_hours`, which an
-  // internal admin may read and may not write.
+  // Services and doctors, and a doctor's working week: `doctors_services_hours`.
   'POST /api/v1/organisations/:organisationId/services': 'doctors_services_hours:write',
   'PATCH /api/v1/organisations/:organisationId/services/:serviceId': 'doctors_services_hours:write',
   'POST /api/v1/organisations/:organisationId/doctors': 'doctors_services_hours:write',
@@ -1046,11 +1130,132 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
     'doctors_services_hours:write',
   // The Sarvam mapping: `phone_voice_mapping`.
   'PUT /api/v1/organisations/:organisationId/sarvam-mapping': 'phone_voice_mapping:write',
+  // Every clinic's agent, for the platform roles. A clinic owner is told there is no such page.
+  'GET /api/v1/platform/agents': 'phone_voice_mapping:read',
   // The rendered prompt: the same cell as the clinic page it is shown on.
   'GET /api/v1/organisations/:organisationId/prompt-preview': 'organisations:read',
   // A clinic's logins: `clinic_users`, which grants the two platform roles the page allows.
+  'GET /api/v1/organisations/:organisationId/users': 'clinic_users:read',
   'POST /api/v1/organisations/:organisationId/owners': 'clinic_users:write',
+  // D-050: the ClinicAI team, a super admin's alone.
+  'GET /api/v1/platform/team': 'platform_users:read',
+  'POST /api/v1/platform/team': 'platform_users:write',
+  'PATCH /api/v1/platform/team/:userId': 'platform_users:write',
+  'POST /api/v1/platform/team/:userId/password': 'platform_users:write',
 };
+
+/**
+ * What an internal admin must have been given to use each route the matrix lets them reach
+ * (D-050), for the request its recipe sends. Stated by hand, for the reason the cells are.
+ *
+ * A route with two answers, such as saving a doctor, has its other one in `tests/team.test.ts`.
+ */
+const EXPECTED_SECTIONS: Readonly<Record<string, AdminNeed>> = {
+  'GET /api/v1/analytics/overview': 'reports:read',
+  'GET /api/v1/analytics/figures': 'reports:read',
+  'GET /api/v1/appointments': 'appointments:read',
+  'GET /api/v1/appointments/:appointmentId': 'appointments:read',
+  'GET /api/v1/appointments/agenda': 'appointments:read',
+  'GET /api/v1/appointments/availability': 'appointments:read',
+  'GET /api/v1/audit-logs': 'activity:read',
+  'GET /api/v1/audit-logs/activity': 'activity:read',
+  'GET /api/v1/calls': 'calls:read',
+  'GET /api/v1/calls/:callId': 'calls:read',
+  'GET /api/v1/devices/android-apk-url': 'clinics:read',
+  'GET /api/v1/patients': 'patients:read',
+  'GET /api/v1/patients/:patientId': 'patients:read',
+  'GET /api/v1/patients/summary': 'patients:read',
+  'GET /api/v1/organisations': 'clinics:read',
+  'POST /api/v1/organisations': 'clinics:write',
+  'GET /api/v1/organisations/:organisationId': 'clinics:read',
+  'PATCH /api/v1/organisations/:organisationId': 'clinics:update',
+  'PUT /api/v1/organisations/:organisationId/profile': 'profile:update',
+  'PUT /api/v1/organisations/:organisationId/hours': 'hours:update',
+  'PUT /api/v1/organisations/:organisationId/booking-policy': 'booking:update',
+  'PUT /api/v1/organisations/:organisationId/agent-profile': 'greeting:update',
+  'PUT /api/v1/organisations/:organisationId/telephony': 'recording:update',
+  'PUT /api/v1/organisations/:organisationId/faqs': 'answers:update',
+  'GET /api/v1/organisations/:organisationId/weekly-report': 'weekly_report:read',
+  'PUT /api/v1/organisations/:organisationId/weekly-report': 'weekly_report:update',
+  'POST /api/v1/organisations/:organisationId/weekly-report/test': 'weekly_report:update',
+  'POST /api/v1/organisations/:organisationId/services': 'services:write',
+  'PATCH /api/v1/organisations/:organisationId/services/:serviceId': 'services:update',
+  'POST /api/v1/organisations/:organisationId/doctors': 'doctors:write',
+  'PATCH /api/v1/organisations/:organisationId/doctors/:doctorId': 'doctors:update',
+  'GET /api/v1/organisations/:organisationId/doctors/:doctorId/hours': 'doctors:read',
+  'PUT /api/v1/organisations/:organisationId/doctors/:doctorId/hours': 'doctors:update',
+  'GET /api/v1/platform/agents': 'agent:read',
+  'PUT /api/v1/organisations/:organisationId/sarvam-mapping': 'agent:update',
+  'GET /api/v1/organisations/:organisationId/prompt-preview': 'agent:read',
+  'GET /api/v1/organisations/:organisationId/users': 'people:read',
+  'POST /api/v1/organisations/:organisationId/owners': 'people:write',
+};
+
+const setGrants = async (grants: AdminGrants): Promise<void> => {
+  await asPlatform(ownerClient(), (tx) =>
+    tx.user.update({
+      where: { email: emailByRole.get('INTERNAL_ADMIN') ?? '' },
+      data: { adminGrants: { ...grants } },
+    }),
+  );
+};
+
+/** Everything except one action. Taking `read` away takes the whole section, as the form does. */
+const everythingBut = (need: AdminNeed): AdminGrants => {
+  const area = ADMIN_AREA_KEYS.find((key) => need.startsWith(`${key}:`));
+  const action = ADMIN_ACTIONS.find((name) => need.endsWith(`:${name}`));
+  if (area === undefined || action === undefined) {
+    throw new Error(`${need} names no section`);
+  }
+  // The clinic list cannot be switched off under the sections that need it, so by hand.
+  return need === 'clinics:read'
+    ? { ...EVERY_GRANT, clinics: [] }
+    : setAdminGrant(EVERY_GRANT, area, action, false);
+};
+
+describe('an internal admin reaches only the sections they were given', () => {
+  beforeAll(async () => {
+    // The fixture's agent has no secret, so saving it would be connecting one: `agent:write`.
+    const connect = RECIPES.get('PUT /api/v1/organisations/:organisationId/sarvam-mapping');
+    expect(await connect?.(await tokenFor('SUPER_ADMIN'))).toBe(200);
+  });
+
+  afterAll(async () => {
+    await setGrants(EVERY_GRANT);
+  });
+
+  it('states a section for every route the matrix lets an internal admin reach', () => {
+    const reachable = Object.entries(EXPECTED_CELLS)
+      .filter(([, cell]) => {
+        const parsed = parsePermission(cell);
+        return (
+          parsed !== undefined &&
+          permissionScope('INTERNAL_ADMIN', parsed.resource, parsed.action) !== false
+        );
+      })
+      .map(([key]) => key);
+
+    expect(Object.keys(EXPECTED_SECTIONS).sort()).toEqual(reachable.sort());
+  });
+
+  for (const [key, need] of Object.entries(EXPECTED_SECTIONS)) {
+    it(`${key} is closed by taking away ${need}, and by having nothing`, async () => {
+      const drive = RECIPES.get(key);
+      if (drive === undefined) {
+        throw new Error(`no recipe for ${key}`);
+      }
+      const token = await tokenFor('INTERNAL_ADMIN');
+
+      await setGrants(everythingBut(need));
+      expect(await drive(token), `without ${need}`).toBe(403);
+      await setGrants({});
+      expect(await drive(token), 'with nothing').toBe(403);
+      // The same session, given it back: the change applies to the very next request.
+      await setGrants(EVERY_GRANT);
+      expect(await drive(token), 'given back').not.toBe(403);
+    }, 60_000);
+  }
+});
 
 describe('every declared route permission is a real matrix cell and is enforced', () => {
   const declaring = getRegisteredRoutes().filter((route) => route.permission !== undefined);
