@@ -63,20 +63,22 @@ beforeEach(() => {
 });
 
 describe('who can sign in', () => {
-  it('lists each person with their role and whether they have signed in', async () => {
+  it('lists the owner and says so when an older sign-in of another role still works', async () => {
     users.mockResolvedValue({
       items: [
         OWNER,
         { ...OWNER, userId: 'u-2', fullName: 'Neel Shah', role: 'STAFF', active: false },
+        { ...OWNER, userId: 'u-3', fullName: 'Mira Das', role: 'CLINIC_MANAGER' },
       ],
     });
     open('people');
 
     expect(await screen.findByText('Asha Rao')).toBeVisible();
-    expect(screen.getByText('Owner')).toBeVisible();
     expect(screen.getByText('Not signed in yet')).toBeVisible();
-    expect(screen.getByText('Front desk')).toBeVisible();
-    expect(screen.getByText('No access')).toBeVisible();
+    expect(screen.queryByText('Neel Shah')).toBeNull();
+    expect(screen.queryByText('Mira Das')).toBeNull();
+    // The one without access is left out, the one that can still get in is not.
+    expect(screen.getByText(/1 older sign-in .* still works \(Manager\)/)).toBeVisible();
   });
 
   it('says so when nobody can, and offers a retry when the list cannot be read', async () => {
@@ -85,7 +87,7 @@ describe('who can sign in', () => {
     expect(await screen.findByText(/the network went away/)).toBeVisible();
 
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText(/Nobody yet/)).toBeVisible();
+    expect(await screen.findByText(/No owner yet/)).toBeVisible();
   });
 });
 
