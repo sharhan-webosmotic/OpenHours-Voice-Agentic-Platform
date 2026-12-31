@@ -3,6 +3,7 @@ import { ApiError, type ProblemDetails } from '@clinicai/api-client';
 import type {
   ClinicDetailView,
   ClinicListFilters,
+  ClinicUserView,
   OrganisationPage,
   SarvamSecretRegeneration,
   SavedSarvamMapping,
@@ -72,6 +73,12 @@ const clinicsEndpoints = api.injectEndpoints({
       invalidatesTags: [{ type: 'Clinic', id: 'LIST' }],
     }),
 
+    // Under the clinic's own tag, so adding its owner re-reads this too.
+    clinicUsers: build.query<{ readonly items: readonly ClinicUserView[] }, string>({
+      queryFn: async (organisationId) => toQueryResult(() => clinicsApi.users(organisationId)),
+      providesTags: (_result, _error, organisationId) => [{ type: 'Clinic', id: organisationId }],
+    }),
+
     // The weekly report (D-048): its own tag, so saving it does not refetch the whole clinic.
     weeklyReport: build.query<WeeklyReportSettingsView, string>({
       queryFn: async (organisationId) =>
@@ -103,6 +110,7 @@ const clinicsEndpoints = api.injectEndpoints({
 });
 
 export const {
+  useClinicUsersQuery,
   useWeeklyReportQuery,
   useSaveWeeklyReportMutation,
   useSendWeeklyReportTestMutation,
@@ -172,7 +180,7 @@ export const useCreateClinic = () => {
 };
 
 /**
- * A section save: one shape for all fifteen of them.
+ * A section save: one shape for all of them.
  *
  * Every one does the same three things, which is why they share this rather than repeating
  * it: send the section, invalidate the clinic so the readiness indicator and every other
@@ -193,11 +201,8 @@ export const useSaveSection = <TInput, TResult = void>(
         /**
          * The WHOLE clinic, not just this section.
          *
-         * A section save changes readiness, and some of them change another section: saving
-         * the profile's contact number also replaces the clinic's public line, and saving
-         * the Sarvam mapping can change both numbers. Invalidating only the section that was
-         * submitted would leave the page showing a readiness count that no longer matches
-         * what it is displaying.
+         * A section save changes what is still missing before the clinic is ready, which the
+         * overview and the section menu both show.
          */
         dispatch(api.util.invalidateTags([{ type: 'Clinic', id: organisationId }]));
         return result;
@@ -213,8 +218,8 @@ export const useSaveSection = <TInput, TResult = void>(
   return { isPending, mutateAsync };
 };
 
-export const useSaveSarvamMapping = (organisationId: string) => {
-  const inner = useSaveSection<
+export const useSaveSarvamMapping = (organisationId: string) =>
+  useSaveSection<
     {
       readonly mapping: Parameters<typeof clinicsApi.saveSarvamMapping>[1];
       readonly regenerate: SarvamSecretRegeneration;
@@ -223,9 +228,6 @@ export const useSaveSarvamMapping = (organisationId: string) => {
   >(organisationId, (id, { mapping, regenerate }) =>
     clinicsApi.saveSarvamMapping(id, mapping, regenerate),
   );
-
-  return inner;
-};
 
 /**
  * Puts the server's field errors onto the form.
@@ -246,17 +248,12 @@ export const useSaveSarvamMapping = (organisationId: string) => {
 export const applyServerErrors = <TValues extends FieldValues>(
   error: unknown,
   setError: UseFormSetError<TValues>,
+  fallback = 'Something went wrong. Please try again.',
 ): string | undefined => {
-  const problem = toProblemDetails(error);
-
-  if (problem === undefined) {
-    return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
-  }
-
-  const fieldErrors = problem.errors ?? [];
+  const fieldErrors = toProblemDetails(error)?.errors ?? [];
 
   if (fieldErrors.length === 0) {
-    return problem.detail ?? problem.title;
+    return errorMessage(error, fallback);
   }
 
   const unmapped: string[] = [];
@@ -273,6 +270,16 @@ export const applyServerErrors = <TValues extends FieldValues>(
   }
 
   return unmapped.length === 0 ? undefined : unmapped.join(' ');
+};
+
+/** A sentence to show the person, never a raw object. */
+export const errorMessage = (error: unknown, fallback: string): string => {
+  const problem = toProblemDetails(error);
+
+  if (problem === undefined) {
+    return error instanceof Error ? error.message : fallback;
+  }
+  return problem.detail ?? problem.title;
 };
 
 /**
