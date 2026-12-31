@@ -343,7 +343,7 @@ export const Select = ({
                     choose(index);
                   }}
                   className={cn(
-                    'flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm max-md:min-h-10',
+                    'flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm touch:min-h-10',
                     index === active && 'bg-surface-muted',
                     isSelected ? 'font-semibold text-accent' : 'text-default',
                   )}

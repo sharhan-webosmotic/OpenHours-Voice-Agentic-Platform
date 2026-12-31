@@ -47,7 +47,14 @@ export const SOURCES: Readonly<
   },
 };
 
-export const SourceFlag = ({ source }: { readonly source: Source }) => {
+export const SourceFlag = ({
+  source,
+  tight = false,
+}: {
+  readonly source: Source;
+  /** In a table's heading, where a tablet has room for the icon and not for the words. */
+  readonly tight?: boolean | undefined;
+}) => {
   const { text, meaning, Icon, look } = SOURCES[source];
 
   return (
@@ -60,7 +67,7 @@ export const SourceFlag = ({ source }: { readonly source: Source }) => {
       )}
     >
       <Icon size={12} aria-hidden="true" />
-      {text}
+      <span className={cn(tight && 'md:max-lg:sr-only')}>{text}</span>
     </span>
   );
 };
