@@ -32,19 +32,19 @@ export const PatientsSection = ({
           <Cell>
             <Hidden who="Patient" />
           </Cell>
-          <Cell>
+          <Cell className="max-md:col-span-2">
             <span className="text-muted md:sr-only">Last visit </span>
             {item.lastAppointmentAt === null
               ? 'None yet'
               : dateText(item.lastAppointmentAt, timeZone)}
           </Cell>
-          <Cell>
+          <Cell className="max-md:col-span-2">
             <span className="text-muted md:sr-only">Next visit </span>
             {item.nextAppointmentAt === null
               ? 'None booked'
               : dateTimeText(item.nextAppointmentAt, timeZone)}
           </Cell>
-          <Cell muted>
+          <Cell muted className="max-md:col-span-2">
             <span className="md:sr-only">Added </span>
             {dateText(item.createdAt, timeZone)}
           </Cell>
