@@ -228,8 +228,9 @@ works from a 320px phone up to a 1920px monitor. The breakpoints are Tailwind's 
   finger, because a tablet is as wide as a laptop) and `short` (under 480px high, a phone held
   sideways). Write `touch:h-10` beside the desktop size for a 40px target. A control that must
   stay small to the eye grows its tappable area with `touch:after:` instead.
-- **Text in a field is 16px on a touch screen**, set once in `theme.css`, because an iPhone zooms
-  the page in when a field with smaller text takes the focus.
+- **Text in a field is 16px on an iPhone or iPad only**, set once in `theme.css`, because they zoom
+  the page in when a field with smaller text takes the focus. Everywhere else it keeps the size of
+  the buttons and labels around it, on every width.
 - **Names of doctors and services wrap** onto a second line and are never cut.
 - **The clinic dashboard does not have these.** It was left as it is on purpose.
 

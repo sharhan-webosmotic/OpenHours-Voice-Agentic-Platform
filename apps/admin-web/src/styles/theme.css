@@ -109,10 +109,11 @@
 @custom-variant short (@media (height < 30rem));
 
 /*
- * An iPhone zooms the whole page in when a field with text under 16px takes the focus, and leaves
- * it zoomed. Outside the layers, so it wins over a field's own text size.
+ * An iPhone or iPad zooms the whole page in when a field with text under 16px takes the focus, and
+ * leaves it zoomed. Only their browsers know `-webkit-touch-callout`: anywhere else a field keeps
+ * the size of the text around it. Outside the layers, so it wins over a field's own text size.
  */
-@media (pointer: coarse) {
+@supports (-webkit-touch-callout: none) {
   input,
   select,
   textarea {
