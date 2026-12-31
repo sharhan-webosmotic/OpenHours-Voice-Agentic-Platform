@@ -3,14 +3,18 @@ import {
   ADMIN_ACTIONS,
   ADMIN_AREAS,
   ADMIN_AREA_KEYS,
+  ADMIN_GROUPS,
   EVERY_GRANT,
   READ_ONLY_GRANTS,
   allowsAdmin,
   areaAllows,
+  hasWholeGroup,
   setAdminGrant,
+  setAdminGroup,
   storedAdminGrants,
 } from './admin-access.js';
 import { ROLES, isPermitted } from './permissions.js';
+import { adminGrantsSchema } from './team-member.js';
 
 describe('ADMIN_AREAS', () => {
   it.each(ADMIN_AREA_KEYS)('offers nothing in %s that the matrix refuses the role', (area) => {
@@ -84,6 +88,38 @@ describe('setAdminGrant', () => {
 
   it('does not need the clinic list for a page outside a clinic', () => {
     expect(setAdminGrant({}, 'activity', 'read', true)).toEqual({ activity: ['read'] });
+  });
+});
+
+describe('setAdminGroup', () => {
+  it('turns on everything a group has, and the clinic list it is reached through', () => {
+    const grants = setAdminGroup({}, 'AI agent', true);
+
+    expect(hasWholeGroup(grants, 'AI agent')).toBe(true);
+    expect(hasWholeGroup(grants, 'Clinics')).toBe(false);
+    expect(grants.clinics).toEqual(['read']);
+  });
+
+  it('turns all of a group off and leaves the others alone', () => {
+    const grants = setAdminGroup(EVERY_GRANT, 'AI agent', false);
+
+    expect(grants.agent).toEqual([]);
+    expect(hasWholeGroup(grants, 'Clinics')).toBe(true);
+    expect(hasWholeGroup(grants, 'Clinic records')).toBe(true);
+  });
+
+  it('keeps the clinic list while another group needs it', () => {
+    expect(setAdminGroup(EVERY_GRANT, 'Clinics', false).clinics).toEqual(['read']);
+    const only = setAdminGroup({}, 'Clinics', true);
+    expect(setAdminGroup(only, 'Clinics', false).clinics).toEqual([]);
+  });
+
+  it.each(ADMIN_GROUPS)('makes only what the API accepts, with %s on or off', (group) => {
+    for (const from of [{}, READ_ONLY_GRANTS, EVERY_GRANT]) {
+      for (const on of [true, false]) {
+        expect(adminGrantsSchema.safeParse(setAdminGroup(from, group, on)).success).toBe(true);
+      }
+    }
   });
 });
 

@@ -187,6 +187,13 @@ export type AdminNeed = {
 
 export const ADMIN_AREA_KEYS = Object.keys(ADMIN_AREAS) as readonly AdminArea[];
 
+/** The headings the sections are listed under. */
+export type AdminGroup = Area['group'];
+
+export const ADMIN_GROUPS: readonly AdminGroup[] = [
+  ...new Set(ADMIN_AREA_KEYS.map((area) => ADMIN_AREAS[area].group)),
+];
+
 export type AdminGrants = Readonly<Partial<Record<AdminArea, readonly AdminAction[]>>>;
 
 const areaOf = (area: AdminArea): Area => ADMIN_AREAS[area];
@@ -227,6 +234,12 @@ export const READ_ONLY_GRANTS: AdminGrants = grantsWhere((action) => action === 
 export const clinicsNeeded = (grants: AdminGrants): boolean =>
   ADMIN_AREA_KEYS.some((area) => areaOf(area).insideClinic && (grants[area]?.length ?? 0) > 0);
 
+/** Adds the clinic list when a section that is reached through it is on. */
+const withClinicList = (grants: AdminGrants): AdminGrants =>
+  clinicsNeeded(grants) && grants.clinics?.includes('read') !== true
+    ? { ...grants, clinics: ['read'] }
+    : grants;
+
 /**
  * Turns one action on or off, keeping the rest sensible: a person has to see a section to change
  * it, and has to see the clinic list to reach a section inside a clinic.
@@ -243,12 +256,27 @@ export const setAdminGrant = (
     (candidate) =>
       areaAllows(area, candidate) && wanted.includes(candidate) && (on || candidate !== action),
   );
-  const changed: AdminGrants = { ...grants, [area]: next };
-
-  return clinicsNeeded(changed) && changed.clinics?.includes('read') !== true
-    ? { ...changed, clinics: ['read'] }
-    : changed;
+  return withClinicList({ ...grants, [area]: next });
 };
+
+const areasIn = (group: AdminGroup): readonly AdminArea[] =>
+  ADMIN_AREA_KEYS.filter((area) => ADMIN_AREAS[area].group === group);
+
+/** True when every action every section of a group has is on. */
+export const hasWholeGroup = (grants: AdminGrants, group: AdminGroup): boolean =>
+  areasIn(group).every((area) =>
+    areaOf(area).actions.every((action) => grants[area]?.includes(action) ?? false),
+  );
+
+/**
+ * Turns on everything a group has, or turns all of it off. The clinic list stays on while a
+ * section of another group still needs it.
+ */
+export const setAdminGroup = (grants: AdminGrants, group: AdminGroup, on: boolean): AdminGrants =>
+  withClinicList({
+    ...grants,
+    ...Object.fromEntries(areasIn(group).map((area) => [area, on ? areaOf(area).actions : []])),
+  });
 
 /**
  * The grants out of a stored value, keeping only what this version knows.
