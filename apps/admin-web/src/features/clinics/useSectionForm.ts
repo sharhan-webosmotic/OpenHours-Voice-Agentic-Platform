@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, type DefaultValues, type FieldValues, type UseFormReturn } from 'react-hook-form';
 import type { ZodType } from 'zod';
 import { useToast } from '../../components/ui/Toast';
@@ -19,10 +19,10 @@ import { applyServerErrors } from './useClinics';
  * form showing something different from what is now stored, and the next save would send
  * the typed form again.
  *
- * IT DOES NOT TRACK SERVER STATE. The form is initialised from the clinic query once, and
- * `react-hook-form`'s `values` option is deliberately not used: that would re-synchronise
- * the form on every refetch, and since saving any section invalidates the whole clinic, a
- * save in one section would wipe half-finished typing in another.
+ * WHAT SOMEBODY ELSE SAVES IS TAKEN IN, FIELD BY FIELD (2026-12-31). The clinic changes the same
+ * answers on its own dashboard, so a re-read clinic updates every field nobody has typed in, and a
+ * save never puts an old answer back over a newer one. A field being typed in is left alone, which
+ * is why `react-hook-form`'s `values` option is not used on its own: that would wipe it.
  */
 export const useSectionForm = <TInput extends FieldValues, TForm extends FieldValues = TInput>({
   schema,
@@ -54,6 +54,24 @@ export const useSectionForm = <TInput extends FieldValues, TForm extends FieldVa
     defaultValues,
   });
 
+  // Read here because the library tracks which fields were typed in only once something asks.
+  const { isDirty, dirtyFields } = form.formState;
+  void dirtyFields;
+
+  const latest = JSON.stringify(defaultValues);
+  const read = useRef(latest);
+  const { reset } = form;
+  useEffect(() => {
+    if (read.current !== latest) {
+      read.current = latest;
+      reset(JSON.parse(latest) as DefaultValues<TForm>, {
+        keepDirtyValues: true,
+        keepDirty: true,
+        keepErrors: true,
+      });
+    }
+  }, [latest, reset]);
+
   const [error, setError] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
 
@@ -83,7 +101,7 @@ export const useSectionForm = <TInput extends FieldValues, TForm extends FieldVa
   return {
     form,
     section: {
-      dirty: form.formState.isDirty,
+      dirty: isDirty,
       saving,
       error,
       submit: () => {

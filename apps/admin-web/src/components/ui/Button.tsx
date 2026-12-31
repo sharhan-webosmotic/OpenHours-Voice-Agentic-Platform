@@ -46,7 +46,7 @@ const BASE =
  * for every type size it absorbed. Review finding M3.
  */
 const SIZES: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3.5 text-xs',
+  sm: 'h-8 px-3.5 text-xs touch:h-10',
   md: 'h-10 px-[18px] text-sm',
   lg: 'h-11 px-6 text-base',
 };

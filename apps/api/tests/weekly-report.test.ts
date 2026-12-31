@@ -263,6 +263,10 @@ describe('the scheduled run', () => {
     // The Monday after the week ends: in neither figure.
     await billedVisit('DASHBOARD', new Date('2026-12-20T19:00:00.000Z'), 90_000);
 
+    // A server told not to send them sends none, and leaves the week for one that does.
+    expect(await sendDueReports(mailer, monday, false)).toEqual({ sent: 0, failed: 0 });
+    expect(sent).toHaveLength(0);
+
     const first = await sendDueReports(mailer, monday);
     const again = await sendDueReports(mailer, new Date(monday.getTime() + 60 * 60_000));
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import type { ClinicDetailView } from '@clinicai/api-client';
 import type { AiHoursWindow } from '@clinicai/shared';
 import { AppRoutes } from '../../../app/routes';
@@ -65,20 +65,32 @@ beforeEach(() => {
 });
 
 describe('appointments', () => {
-  it('shows what is coming, then what has been, with the patient hidden', async () => {
+  it('open on all of them, then only what is coming or what has been', async () => {
+    const coming = visit('a1', '2027-01-02T04:30:00.000Z');
+    const been = visit('a2', '2026-12-01T04:30:00.000Z', {
+      status: 'NO_SHOW',
+      source: 'DASHBOARD',
+    });
     const stub = await open('appointments', {
-      'sort=start_asc': page(visit('a1', '2027-01-02T04:30:00.000Z')),
-      'sort=start_desc': page(
-        visit('a2', '2026-12-01T04:30:00.000Z', { status: 'NO_SHOW', source: 'DASHBOARD' }),
-      ),
+      // Matched in this order by how the address ends: all of them, with no date asked for.
+      'limit=25&sort=start_desc': page(coming, been),
+      'sort=start_asc': page(coming),
+      'sort=start_desc': page(been),
     });
 
     const table = await screen.findByRole('table', { name: 'Appointments' });
     // In the clinic's time: 04:30 UTC is 10:00 in Kolkata.
     expect(within(table).getByText(/2 Jan 2027, 10:00/)).toBeInTheDocument();
-    expect(within(table).getByText(/Hidden/)).toBeInTheDocument();
+    expect(within(table).getByText('Not visited')).toBeInTheDocument();
+    expect(within(table).getAllByText(/Hidden/)).toHaveLength(2);
     expect(within(table).getByText('AI receptionist')).toBeInTheDocument();
     expect(screen.getByText(/names and numbers are hidden/)).toBeInTheDocument();
+
+    await chooseOption(screen.getByLabelText('Show'), 'Upcoming');
+    await waitFor(() => {
+      expect(screen.queryByText('Not visited')).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText(/2 Jan 2027/)).toBeInTheDocument();
 
     await chooseOption(screen.getByLabelText('Show'), 'Past');
     expect(await screen.findByText('Not visited')).toBeInTheDocument();
@@ -86,9 +98,12 @@ describe('appointments', () => {
     expect(stub.sent).toEqual([]);
   });
 
-  it('says so when there are none', async () => {
-    await open('appointments', { 'sort=start_asc': page() });
-    expect(await screen.findByText('No appointments here yet.')).toBeInTheDocument();
+  it('say where the rest are when nothing is coming', async () => {
+    await open('appointments', { 'sort=start_desc': page(), 'sort=start_asc': page() });
+    expect(await screen.findByText('No appointments yet.')).toBeInTheDocument();
+
+    await chooseOption(screen.getByLabelText('Show'), 'Upcoming');
+    expect(await screen.findByText(/Choose All to see earlier visits/)).toBeInTheDocument();
   });
 });
 

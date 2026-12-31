@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { doctorSchema, type DoctorInput } from '@clinicai/shared';
-import type { DoctorView, ServiceView } from '@clinicai/api-client';
+import type { ClinicDetailView, DoctorView, ServiceView } from '@clinicai/api-client';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { Field } from '../../../components/ui/Field';
@@ -9,6 +9,7 @@ import { MultiSelect } from '../../../components/ui/MultiSelect';
 import { Overlay } from '../../../components/ui/Overlay';
 import { useToast } from '../../../components/ui/Toast';
 import { applyServerErrors } from '../useClinics';
+import { useClinicHoursFor } from '../useClinicHoursFor';
 import { useCreateDoctorMutation, useUpdateDoctorMutation } from '../../../lib/clinicDashboardApi';
 
 /**
@@ -21,17 +22,22 @@ import { useCreateDoctorMutation, useUpdateDoctorMutation } from '../../../lib/c
  * service to start with, and saved with the doctor in one request. Choosing every service
  * sends nothing, which is "every service", so services added later reach the doctor too. An
  * existing doctor's services are changed in the Bookable services panel beside their week.
+ *
+ * A NEW DOCTOR STARTS WITH THE CLINIC'S HOURS (2026-12-31), as in the guided setup. When they
+ * cannot be given, the message says so, because the doctor cannot be booked until they are set.
  */
 export const DoctorForm = ({
   clinicId,
   doctor,
   services,
+  clinicHours,
   onClose,
   onSaved,
 }: {
   readonly clinicId: string;
   readonly doctor?: DoctorView;
   readonly services: readonly ServiceView[];
+  readonly clinicHours: ClinicDetailView['hours'];
   readonly onClose: () => void;
   readonly onSaved: (doctorId: string) => void;
 }) => {
@@ -44,6 +50,7 @@ export const DoctorForm = ({
   const choosesServices = doctor === undefined && bookable.length > 0;
   const [create] = useCreateDoctorMutation();
   const [update] = useUpdateDoctorMutation();
+  const hours = useClinicHoursFor(clinicId, clinicHours);
   const toast = useToast();
   const {
     register,
@@ -86,7 +93,19 @@ export const DoctorForm = ({
     try {
       if (doctor === undefined) {
         const created = await create({ clinicId, input: parsed.data }).unwrap();
-        toast.success('Doctor added');
+        const given =
+          hours.known &&
+          (await hours.give(created.doctorId).then(
+            () => true,
+            () => false,
+          ));
+        if (given) {
+          toast.success("Doctor added, with the clinic's opening hours");
+        } else {
+          toast.error(
+            'Doctor added without working hours. Set them, or nobody can book this doctor.',
+          );
+        }
         onSaved(created.doctorId);
       } else {
         await update({ clinicId, doctorId: doctor.id, input: parsed.data }).unwrap();

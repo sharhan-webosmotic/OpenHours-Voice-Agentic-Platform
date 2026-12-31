@@ -13,7 +13,7 @@ import {
 import { READ_ONLY_GRANTS, type AdminGrants, type Role } from '@clinicai/shared';
 import { AuthProvider } from '../app/AuthProvider';
 import { createSessionBus, type SessionBus } from '../app/sessionBus';
-import { createAppStore } from '../app/store';
+import { createAppStore, type AppStore } from '../app/store';
 import { ToastProvider } from '../components/ui/Toast';
 
 /**
@@ -160,7 +160,7 @@ export const renderWith = (
   children: ReactNode,
   stub: Stub,
   initialEntries: readonly string[] = ['/'],
-): RenderResult => {
+): RenderResult & { readonly store: AppStore } => {
   // A data router with one route, as in `App.tsx`, so the leave warning works here too.
   const router = createMemoryRouter(
     [
@@ -176,13 +176,15 @@ export const renderWith = (
     { initialEntries: [...initialEntries] },
   );
 
-  return render(
-    <Provider store={createAppStore(stub.client)}>
+  const store = createAppStore(stub.client);
+  const result = render(
+    <Provider store={store}>
       <ToastProvider>
         <RouterProvider router={router} />
       </ToastProvider>
     </Provider>,
   );
+  return { ...result, store };
 };
 
 /** Picks from a dropdown as a person does. Its list is on the body, so it is found on the screen. */

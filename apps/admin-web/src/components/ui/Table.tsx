@@ -63,7 +63,7 @@ export const Table = ({
               ) : (
                 <span className="flex flex-col items-start gap-1.5">
                   {heading.label}
-                  <SourceFlag source={heading.source} />
+                  <SourceFlag source={heading.source} tight />
                 </span>
               )}
             </th>

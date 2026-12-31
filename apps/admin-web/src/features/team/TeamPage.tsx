@@ -44,7 +44,7 @@ const ListChoice = ({
           onChoose(list);
         }}
         className={cn(
-          'flex h-9 items-center gap-2 rounded-full px-4 font-semibold text-sm transition-colors',
+          'flex h-9 touch:h-10 items-center gap-2 rounded-full px-4 font-semibold text-sm transition-colors',
           list.show === open.show ? 'bg-ink text-inverse' : 'text-muted hover:bg-surface-muted',
         )}
       >

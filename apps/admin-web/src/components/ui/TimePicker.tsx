@@ -37,12 +37,15 @@ const formatTwelveHour = ({ hour, minute }: Parts): string =>
 /** Where the panel starts when there is no time yet: a usual opening time. */
 const MORNING: Parts = { hour: 9, minute: 0 };
 
-/** The panel's size: `w-80` below, and as tall as its rows come to. */
-const PANEL = { width: 320, height: 390 } as const;
+/** The panel's size: as wide as this where the screen allows, and as tall as its rows come to. */
+const PANEL = { width: 320, height: 450 };
+
+/** The least space left between the panel and either side of the screen. */
+const EDGE = 8;
 
 const choice = (selected: boolean): string =>
   cn(
-    'h-8 rounded-lg font-semibold text-xs tabular-nums transition-colors',
+    'h-8 touch:h-10 rounded-lg font-semibold text-xs tabular-nums transition-colors',
     selected
       ? 'bg-accent text-inverse shadow-accent'
       : 'bg-surface-muted text-default hover:bg-accent-surface hover:text-accent',
@@ -66,7 +69,7 @@ export const TimePicker = ({
   readonly onChange: (next: string) => void;
 }) => {
   const [open, setOpen] = useState(false);
-  const [side, setSide] = useState({ fromRight: false, upward: false });
+  const [place, setPlace] = useState({ left: 0, width: PANEL.width, upward: false });
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const labelId = useId();
@@ -86,9 +89,13 @@ export const TimePicker = ({
     if (anchor !== undefined) {
       const { clientWidth, clientHeight } = document.documentElement;
       const below = clientHeight - anchor.bottom;
-      // To the side, and up or down, where it does not run off the screen.
-      setSide({
-        fromRight: anchor.left + PANEL.width > clientWidth,
+      const width = Math.min(PANEL.width, clientWidth - 2 * EDGE);
+      // Slid sideways, and up or down, to where it does not run off the screen. Lining it up with
+      // one side of the field was not enough: on a 320px phone it ran off the other side.
+      const left = Math.max(EDGE, Math.min(anchor.left, clientWidth - width - EDGE));
+      setPlace({
+        left: left - anchor.left,
+        width,
         upward: below < PANEL.height && anchor.top > PANEL.height,
       });
     }
@@ -174,11 +181,11 @@ export const TimePicker = ({
           id={panelId}
           role="group"
           aria-label={`${label}: hour, minute and AM or PM`}
+          style={{ left: place.left, width: place.width }}
           className={cn(
-            'absolute z-30 flex w-80 flex-col gap-3.5 rounded-2xl border border-border-chrome bg-surface p-4 shadow-popover',
-            side.fromRight ? 'right-0' : 'left-0',
+            'absolute z-30 flex flex-col gap-3.5 rounded-2xl border border-border-chrome bg-surface p-4 shadow-popover',
             // Just above the field, which is `h-10`.
-            side.upward ? 'bottom-11' : 'top-full mt-1',
+            place.upward ? 'bottom-11' : 'top-full mt-1',
           )}
         >
           <div className="flex items-center justify-between">
@@ -203,7 +210,7 @@ export const TimePicker = ({
                       }
                     }}
                     className={cn(
-                      'h-7 rounded-full px-3 font-semibold text-xs transition-colors',
+                      'h-7 touch:h-10 rounded-full px-3 font-semibold text-xs transition-colors',
                       selected ? 'bg-surface text-default shadow-card' : 'text-muted',
                     )}
                   >
@@ -267,7 +274,7 @@ export const TimePicker = ({
                 onClick={() => {
                   set({ ...current, minute: (current.minute + 59) % 60 });
                 }}
-                className="grid size-7 place-items-center rounded-full bg-surface-muted text-default hover:bg-border"
+                className="grid size-7 touch:size-10 place-items-center rounded-full bg-surface-muted text-default hover:bg-border"
               >
                 <Minus size={13} aria-hidden="true" />
               </button>
@@ -280,7 +287,7 @@ export const TimePicker = ({
                 onClick={() => {
                   set({ ...current, minute: (current.minute + 1) % 60 });
                 }}
-                className="grid size-7 place-items-center rounded-full bg-surface-muted text-default hover:bg-border"
+                className="grid size-7 touch:size-10 place-items-center rounded-full bg-surface-muted text-default hover:bg-border"
               >
                 <Plus size={13} aria-hidden="true" />
               </button>
@@ -291,7 +298,7 @@ export const TimePicker = ({
             <button
               type="button"
               onClick={closeAndReturn}
-              className="h-8 rounded-full bg-ink px-4 font-semibold text-inverse text-xs hover:bg-ink/90"
+              className="h-8 touch:h-10 rounded-full bg-ink px-4 font-semibold text-inverse text-xs hover:bg-ink/90"
             >
               Done
             </button>

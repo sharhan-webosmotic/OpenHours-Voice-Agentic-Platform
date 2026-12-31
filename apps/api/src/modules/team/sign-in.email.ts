@@ -6,8 +6,13 @@ export type PasswordReason = 'added' | 'reset';
 
 type Person = { readonly fullName: string; readonly email: string };
 
+const TITLES: Readonly<Record<PasswordReason, string>> = {
+  added: 'Your Invitation',
+  reset: 'Your New Password',
+};
+
 const OPENINGS: Readonly<Record<PasswordReason, string>> = {
-  added: 'You have been invited to the ClinicAI admin portal. Sign in with these details.',
+  added: 'You have been invited to the ClinicAI admin portal.',
   reset:
     'You have a new temporary password for the ClinicAI admin portal. Your old one no longer works.',
 };
@@ -28,12 +33,11 @@ export const signInEmail = (details: {
   to: [details.person.email],
   ...renderTeamEmail({
     subject: 'Your ClinicAI admin sign-in',
+    title: TITLES[details.reason],
     fullName: details.person.fullName,
     opening: OPENINGS[details.reason],
-    facts: [
-      { label: 'Email', value: details.person.email },
-      { label: 'Temporary password', value: details.password },
-    ],
+    main: { label: 'Temporary password', value: details.password },
+    facts: [{ label: 'Sign in with this email', value: details.person.email }],
     next: 'You will choose your own password the first time you sign in.',
     ...(details.signInUrl === undefined
       ? {}
@@ -63,10 +67,11 @@ export const confirmationEmail = (details: {
       details.reason === 'added'
         ? 'You added a person to ClinicAI'
         : 'You gave a person a new ClinicAI password',
+    title: details.reason === 'added' ? 'Person Added' : 'New Password Given',
     fullName: details.superAdmin.fullName,
     opening: DONE[details.reason],
+    main: { label: 'Name', value: details.person.fullName },
     facts: [
-      { label: 'Name', value: details.person.fullName },
       { label: 'Email', value: details.person.email },
       {
         label: 'Temporary password',

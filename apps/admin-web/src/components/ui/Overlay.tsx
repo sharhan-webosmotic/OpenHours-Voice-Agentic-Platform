@@ -182,7 +182,7 @@ export const Overlay = ({
     <div
       className={cn(
         'fixed inset-0 z-50 flex bg-scrim backdrop-blur-[3px]',
-        drawer ? 'items-stretch justify-end' : 'items-center justify-center p-4',
+        drawer ? 'items-stretch justify-end' : 'items-center justify-center p-4 short:p-2',
       )}
       onClick={onClose}
     >
@@ -199,13 +199,13 @@ export const Overlay = ({
             : full
               ? 'h-[min(calc(100dvh-6rem),760px)] max-w-[1080px] rounded-[20px]'
               : cn(
-                  'max-h-[min(92vh,900px)] rounded-[20px]',
+                  'max-h-[min(92dvh,900px)] rounded-[20px]',
                   size === 'wide'
                     ? 'max-w-[1120px]'
                     : size === 'compact'
                       ? 'max-w-md'
                       : 'max-w-2xl',
-                  scroll === 'columns' && 'md:h-[min(92vh,900px)]',
+                  scroll === 'columns' && 'md:h-[min(92dvh,900px)]',
                 ),
         )}
         // A click inside the panel must not reach the backdrop's dismiss handler.
@@ -222,7 +222,7 @@ export const Overlay = ({
             'flex justify-between border-border-chrome border-b',
             full
               ? 'flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3'
-              : 'items-start gap-4 px-7 pt-6 pb-5',
+              : 'items-start gap-4 px-7 pt-6 pb-5 max-sm:px-5 short:pt-3 short:pb-2.5',
           )}
         >
           <div className={cn('flex min-w-0 flex-col', full ? 'gap-0.5' : 'gap-1.5')}>
@@ -253,7 +253,7 @@ export const Overlay = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-muted text-muted hover:bg-border hover:text-default"
+            className="grid size-9 shrink-0 place-items-center rounded-full touch:size-10 bg-surface-muted text-muted hover:bg-border hover:text-default"
           >
             <X size={16} aria-hidden="true" />
           </button>
@@ -264,8 +264,8 @@ export const Overlay = ({
             size === 'full'
               ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
               : cn(
-                  'min-h-0 flex-1 overflow-y-auto px-7',
-                  scroll === 'columns' ? 'py-6 md:overflow-hidden md:py-0' : 'py-6',
+                  'min-h-0 flex-1 overflow-y-auto px-7 max-sm:px-5',
+                  scroll === 'columns' ? 'py-6 md:overflow-hidden md:py-0' : 'py-6 short:py-4',
                 )
           }
         >
@@ -273,7 +273,7 @@ export const Overlay = ({
         </div>
 
         {footer !== undefined && (
-          <div className="flex items-center justify-end gap-2.5 border-border-chrome border-t px-7 py-4">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-border-chrome border-t px-7 py-4 max-sm:px-5 short:py-2.5">
             {footer}
           </div>
         )}

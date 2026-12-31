@@ -63,7 +63,7 @@ export const DoctorServices = ({
   return (
     <section
       aria-label="Bookable services"
-      className="@container flex flex-col gap-3 rounded-xl border border-border-chrome p-4 2xl:min-h-0 2xl:flex-1"
+      className="@container flex flex-col gap-3 rounded-xl border border-border-chrome p-4"
     >
       <div>
         <h3 className="m-0 font-semibold text-default text-sm">Bookable services</h3>
@@ -102,14 +102,15 @@ export const DoctorServices = ({
           )}
           <ul
             aria-label="Assigned services"
-            className="m-0 grid max-h-[18rem] list-none grid-cols-1 content-start gap-1 overflow-y-auto p-0 @md:grid-cols-2 2xl:max-h-none 2xl:min-h-0 2xl:flex-1"
+            className="m-0 grid max-h-[22rem] list-none grid-cols-1 content-start gap-1 overflow-y-auto p-0 @md:grid-cols-2 @3xl:grid-cols-3"
           >
             {assigned.map((service) => (
               <li
                 key={service.id}
-                className="flex min-h-10 items-center justify-between gap-2 rounded-lg bg-surface-muted pr-1 pl-3 text-default text-sm"
+                className="flex min-h-10 items-center justify-between gap-2 rounded-lg bg-surface-muted pr-2 pl-3 text-default text-sm"
               >
-                <span className="min-w-0 truncate">{service.name}</span>
+                {/* Whole, never cut: a clinic's visits often differ only in their last words. */}
+                <span className="min-w-0 break-words py-2 leading-snug">{service.name}</span>
                 {editable && (
                   <button
                     type="button"
@@ -117,7 +118,7 @@ export const DoctorServices = ({
                     onClick={() => {
                       setSelected((current) => current.filter((id) => id !== service.id));
                     }}
-                    className="grid size-8 shrink-0 place-items-center rounded-control text-muted hover:bg-danger-surface hover:text-danger max-md:size-10"
+                    className="grid size-8 shrink-0 place-items-center rounded-control text-muted hover:bg-danger-surface hover:text-danger touch:size-10"
                   >
                     <X size={14} aria-hidden="true" />
                   </button>

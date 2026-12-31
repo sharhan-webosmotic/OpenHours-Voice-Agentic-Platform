@@ -90,6 +90,24 @@ describe('the time picker', () => {
     expect(panel()).not.toBeInTheDocument();
   });
 
+  it('stays on a phone screen, whichever side of it the field is on', async () => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(320);
+    const at = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect');
+
+    for (const left of [30, 170]) {
+      at.mockReturnValue(new DOMRect(left, 100, 120, 40));
+      const { unmount } = render(<Held />);
+      await userEvent.click(field());
+
+      const { style } = panel() as HTMLElement;
+      const start = left + Number.parseFloat(style.left);
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(start + Number.parseFloat(style.width)).toBeLessThanOrEqual(320);
+      unmount();
+    }
+    vi.restoreAllMocks();
+  });
+
   it('does not open while it is disabled', async () => {
     render(<Held disabled />);
 

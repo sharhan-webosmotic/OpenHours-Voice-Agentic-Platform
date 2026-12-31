@@ -1114,7 +1114,7 @@ export const saveSarvamMapping = async (
   if (input.promptVersion !== null && findPromptVersion(input.promptVersion) === undefined) {
     throw new ConflictError(
       `unknown prompt version ${input.promptVersion}`,
-      'That master prompt version does not exist in this build.',
+      'There is no master prompt version with that name. Copy the name shown on the Master prompt page.',
     );
   }
 

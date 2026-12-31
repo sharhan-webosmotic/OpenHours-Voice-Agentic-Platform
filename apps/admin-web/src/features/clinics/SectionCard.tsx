@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { LeaveGuard } from '../../components/ui/LeaveGuard';
 import { SourceFlag, type Source } from '../../components/ui/SourceFlag';
+import { cn } from '../../components/ui/cn';
 import { Badge } from '../../components/ui/Table';
 
 /**
@@ -32,8 +33,14 @@ export type SectionForm = {
   readonly holding?: { readonly title: string; readonly body: string } | undefined;
 };
 
+/** Stays in view only while there is something to save, so that it never covers a page being read. */
 const SaveBar = ({ form }: { readonly form: SectionForm }) => (
-  <div className="sticky bottom-0 -mx-6 mt-8 -mb-6 flex flex-col gap-3 rounded-b-card border-border-chrome border-t bg-surface px-6 py-4">
+  <div
+    className={cn(
+      '-mx-6 mt-6 -mb-6 max-sm:-mx-4 max-sm:-mb-4 flex flex-col gap-3 rounded-b-card border-border-chrome border-t bg-surface px-6 py-4 max-sm:px-4',
+      (form.dirty || form.error !== undefined) && 'sticky bottom-0',
+    )}
+  >
     {/* Beside the button that caused it: at the top of a long form it would be off screen. */}
     {form.error !== undefined && <Alert kind="danger">{form.error}</Alert>}
     <div className="flex flex-wrap items-center justify-end gap-2.5">
@@ -59,6 +66,7 @@ export const SectionCard = ({
   missing = [],
   canWrite,
   form,
+  wide = false,
   aside,
   children,
 }: {
@@ -71,6 +79,8 @@ export const SectionCard = ({
   readonly canWrite: boolean;
   /** Omitted for a section that saves through its own controls, such as services. */
   readonly form?: SectionForm | undefined;
+  /** For a form of many short fields: its heading goes above them, and they get the whole card. */
+  readonly wide?: boolean | undefined;
   /** The section's own action, beside its heading. */
   readonly aside?: ReactNode | undefined;
   readonly children: ReactNode;
@@ -82,7 +92,9 @@ export const SectionCard = ({
           <h2 className="m-0 font-semibold text-default text-md">{title}</h2>
           {source !== undefined && <SourceFlag source={source} />}
         </div>
-        <p className="m-0 max-w-prose text-muted text-sm leading-relaxed">{description}</p>
+        <p className={cn('m-0 text-muted text-sm leading-relaxed', !wide && 'max-w-prose')}>
+          {description}
+        </p>
       </div>
       {aside !== undefined && <div className="shrink-0">{aside}</div>}
     </div>
@@ -126,7 +138,12 @@ export const SectionCard = ({
       >
         {/* The heading beside the fields where there is room: a field as wide as the page is hard
             to read back. A container query, because the team's card is narrower than a clinic's. */}
-        <div className="grid gap-x-12 gap-y-6 @5xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
+        <div
+          className={cn(
+            'grid gap-x-12 gap-y-6',
+            !wide && '@5xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]',
+          )}
+        >
           {heading}
           {body}
         </div>

@@ -1714,6 +1714,11 @@ the database. For the product's Gmail account: smtp.gmail.com, port 465, and a G
 (2-Step Verification on), never the account password. With none set, nothing is sent and the
 admin console says so. Tests never use a real mailbox.
 
+**A server that must not send them (added 2026-12-31):** the team's sign-in emails (D-050) use the
+same mailbox, so turning it on for them also turned on the reports. `WEEKLY_REPORT_AUTO_SEND=false`
+stops the scheduled reports only. It is for a developer's machine and the test server, and it is on
+when not set, so production needs nothing.
+
 **Totals only:** no patient name, phone number or note is in the email or the PDF.
 
 ## D-049 A call is linked to what the agent did on it, by the caller's line and the time

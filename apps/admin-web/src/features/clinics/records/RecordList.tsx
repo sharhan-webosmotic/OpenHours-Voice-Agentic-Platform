@@ -27,6 +27,7 @@ export const RecordList = <Item,>({
   title,
   description,
   what,
+  empty = `No ${what} here yet.`,
   head,
   row,
   result,
@@ -37,6 +38,8 @@ export const RecordList = <Item,>({
   readonly description: string;
   /** The records in the plural, lower case: "appointments". */
   readonly what: string;
+  /** What an empty list says, where the filter is the reason it is empty. */
+  readonly empty?: string | undefined;
   readonly head: readonly string[];
   readonly row: (item: Item) => ReactNode;
   readonly result: Result<Item>;
@@ -65,7 +68,7 @@ export const RecordList = <Item,>({
       )}
       {page !== undefined && page.items.length === 0 && (
         <p className="m-0 rounded-xl bg-surface-muted px-4 py-6 text-center text-muted text-sm">
-          No {what} here yet.
+          {empty}
         </p>
       )}
       {page !== undefined && page.items.length > 0 && (

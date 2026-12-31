@@ -113,7 +113,7 @@ const Form = ({
       )}
 
       <fieldset disabled={!canWrite} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
-        <label className="flex items-center gap-2.5 text-default text-sm">
+        <label className="flex min-h-10 items-center gap-2.5 text-default text-sm">
           <Toggle
             checked={enabled}
             onChange={(event) => {

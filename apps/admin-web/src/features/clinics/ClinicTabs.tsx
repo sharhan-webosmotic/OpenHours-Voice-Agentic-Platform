@@ -152,7 +152,7 @@ export const ClinicTabs = ({
   const open = tabs.find(({ sections }) => sections.some(({ slug }) => slug === current));
 
   return (
-    <>
+    <div className="relative flex flex-col gap-4">
       <PhoneMenu tabs={tabs} clinicId={clinicId} readiness={readiness} current={current} />
 
       <nav
@@ -180,14 +180,18 @@ export const ClinicTabs = ({
         <SectionBar tab={open} clinicId={clinicId} readiness={readiness} />
       )}
       {open?.sameAs !== undefined && (
-        <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted text-sm">
+        // At the end of the row of tabs where there is room, so that it takes no line of its own.
+        <p
+          title="A change in either place shows in both."
+          className="m-0 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-muted text-xs 2xl:absolute 2xl:top-0 2xl:right-0 2xl:h-12"
+        >
           <SourceFlag source="records" />
           <span>
-            The same as <strong className="font-semibold text-default">{open.sameAs}</strong> on the
-            clinic&apos;s own dashboard. A change in either place shows in both.
+            Same as <strong className="font-semibold text-default">{open.sameAs}</strong> on the
+            clinic&apos;s own dashboard
           </span>
         </p>
       )}
-    </>
+    </div>
   );
 };

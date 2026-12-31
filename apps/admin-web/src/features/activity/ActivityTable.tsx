@@ -77,7 +77,10 @@ export const ActivityTable = ({
             {showClinic && (
               <Cell muted className="max-md:col-span-2">
                 {item.clinic !== null && (
-                  <Link to={sectionPath(item.clinic.id)} className="hover:underline">
+                  <Link
+                    to={sectionPath(item.clinic.id)}
+                    className="hover:underline touch:-my-2.5 touch:inline-flex touch:min-h-10 touch:items-center"
+                  >
                     {item.clinic.name}
                   </Link>
                 )}

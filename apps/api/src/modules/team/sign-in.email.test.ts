@@ -24,6 +24,23 @@ describe('the sign-in email (D-003, amended)', () => {
     }
   });
 
+  it('looks as the weekly report does, with the mark it asks for in the message', () => {
+    const { html, attachments } = signInEmail(invitation);
+
+    expect(html).toContain('linear-gradient(110deg');
+    expect(html).toContain('The ClinicAI Team');
+    expect(attachments?.map(({ cid }) => cid)).toEqual(['clinicai-logo']);
+    expect(html).toContain('src="cid:clinicai-logo"');
+  });
+
+  it('keeps the password out of the line an inbox shows', () => {
+    const preview = /max-height:0;overflow:hidden;">(.*?)<\/div>/.exec(
+      signInEmail(invitation).html,
+    );
+
+    expect(preview?.[1]).toBe('You have been invited to the ClinicAI admin portal.');
+  });
+
   it('does not let a name write its own HTML', () => {
     expect(signInEmail(invitation).html).toContain('Asha &lt;b&gt;Rao&lt;/b&gt;');
   });

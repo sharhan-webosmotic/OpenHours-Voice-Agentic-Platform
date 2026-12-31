@@ -22,9 +22,18 @@ import { api } from './api';
 
 const PAGE_SIZE = 25;
 
-export const APPOINTMENT_PERIODS = ['upcoming', 'past'] as const;
+export const APPOINTMENT_PERIODS = ['all', 'upcoming', 'past'] as const;
 
 export type AppointmentPeriod = (typeof APPOINTMENT_PERIODS)[number];
+
+/** The next visit first when they are to come, and otherwise the latest first. */
+const PERIOD_FILTERS: Readonly<
+  Record<AppointmentPeriod, (asOf: string) => Readonly<Record<string, string>>>
+> = {
+  all: () => ({ sort: 'start_desc' }),
+  upcoming: (asOf) => ({ from: asOf, sort: 'start_asc' }),
+  past: (asOf) => ({ to: asOf, sort: 'start_desc' }),
+};
 
 type PageRequest = { readonly clinicId: string; readonly cursor?: string | undefined };
 
@@ -44,9 +53,7 @@ const recordEndpoints = api.injectEndpoints({
       query: ({ period, asOf, ...page }) => ({
         path: `${DASHBOARD_PATHS.appointments}${toQueryString({
           ...listOf(page),
-          ...(period === 'upcoming'
-            ? { from: asOf, sort: 'start_asc' }
-            : { to: asOf, sort: 'start_desc' }),
+          ...PERIOD_FILTERS[period](asOf),
         })}`,
       }),
     }),

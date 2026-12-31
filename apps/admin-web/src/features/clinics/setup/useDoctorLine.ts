@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { doctorSchema } from '@clinicai/shared';
 import type { ClinicDetailView } from '@clinicai/api-client';
-import {
-  useCreateDoctorMutation,
-  useReplaceDoctorHoursMutation,
-} from '../../../lib/clinicDashboardApi';
+import { useCreateDoctorMutation } from '../../../lib/clinicDashboardApi';
+import { useClinicHoursFor } from '../useClinicHoursFor';
 import { errorMessage } from '../useClinics';
 
 const EMPTY = { fullName: '', specialty: '' };
@@ -20,33 +18,6 @@ export type Line<T> = {
   readonly add: () => Promise<boolean>;
 };
 
-/** Gives a doctor the clinic's own opening hours as their working week. */
-export const useClinicHoursFor = (
-  clinic: ClinicDetailView,
-): {
-  readonly give: (doctorId: string) => Promise<void>;
-  readonly busy: boolean;
-  readonly known: boolean;
-} => {
-  const [replace, replacing] = useReplaceDoctorHoursMutation();
-
-  return {
-    known: clinic.hours.some(({ segments }) => segments.length > 0),
-    busy: replacing.isLoading,
-    give: (doctorId) =>
-      replace({
-        clinicId: clinic.organisation.id,
-        doctorId,
-        input: {
-          days: clinic.hours.map(({ weekday, segments }) => ({
-            weekday,
-            segments: [...segments],
-          })),
-        },
-      }).unwrap(),
-  };
-};
-
 /**
  * The line a new doctor is typed on.
  *
@@ -57,7 +28,7 @@ export const useDoctorLine = (clinic: ClinicDetailView): Line<typeof EMPTY> => {
   const [draft, setDraft] = useState(EMPTY);
   const [problem, setProblem] = useState<string>();
   const [create, creating] = useCreateDoctorMutation();
-  const hours = useClinicHoursFor(clinic);
+  const hours = useClinicHoursFor(clinic.organisation.id, clinic.hours);
 
   const add = async (): Promise<boolean> => {
     const input = doctorSchema.safeParse({ ...draft, bufferMinutes: 0, active: true });
