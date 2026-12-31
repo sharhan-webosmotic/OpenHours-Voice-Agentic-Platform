@@ -43,6 +43,8 @@ import { callsRouter } from './modules/calls/calls.routes.js';
 import { changeHistoryRouter } from './modules/change-history/change-history.routes.js';
 import { prescriptionsRouter, visitsRouter } from './modules/visits/visits.routes.js';
 import { analyticsRouter } from './modules/analytics/analytics.routes.js';
+import { agentsRouter } from './modules/agents/agents.routes.js';
+import { teamRouter } from './modules/team/team.routes.js';
 import { bodyErrorKind } from './common/body-errors.js';
 import { redactRequestUrl } from './common/url-redaction.js';
 import { spokenBodyError, voiceToolsRouter } from './voice/tools.routes.js';
@@ -127,6 +129,9 @@ export const ROUTER_MOUNTS: readonly (readonly [string, () => Router])[] = [
   ['/api/v1/change-history', changeHistoryRouter],
   ['/api/v1/analytics', analyticsRouter],
   ['/api/v1/reports', reportsRouter],
+  // The ClinicAI team and what each person may do (D-050).
+  ['/api/v1/platform', teamRouter],
+  ['/api/v1/platform', agentsRouter],
   /**
    * Deliberately NOT under `/api/v1`: a provider-facing surface authenticated by a
    * per-clinic secret rather than a session. See the note in `voice/tools.routes.ts`.
