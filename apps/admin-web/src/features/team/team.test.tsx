@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ApiClient, TeamMemberView } from '@clinicai/api-client';
+import type { ApiClient, HandedOverSignIn, TeamMemberView } from '@clinicai/api-client';
 import type { Role } from '@clinicai/shared';
 import { AppRoutes } from '../../app/routes';
 import {
@@ -27,15 +27,18 @@ const member = (over: Partial<TeamMemberView>): TeamMemberView => ({
 });
 
 const PASSWORD = 'ABCD-EFGH-JKMN';
-const HANDOVER = {
+const EMAILED: HandedOverSignIn = {
   userId: 'u-2',
   fullName: 'Asha Rao',
   email: 'asha@example.test',
-  temporaryPassword: PASSWORD,
+  delivery: 'EMAILED',
+  temporaryPassword: null,
 };
+let handedOver: HandedOverSignIn;
 let people: TeamMemberView[];
 
 beforeEach(() => {
+  handedOver = EMAILED;
   people = [
     member({ userId: 'user-1', fullName: 'Test Person', role: 'SUPER_ADMIN', grants: {} }),
     member({}),
@@ -53,10 +56,10 @@ const open = (path: string, role: Role = 'SUPER_ADMIN'): readonly SentRequest[] 
   const { request } = stub.client;
   const client: ApiClient = {
     ...stub.client,
-    // Both POSTs answer with a password, and one shares its path with the list.
+    // Both POSTs answer with the sign-in, and one shares its path with the list.
     request: async (path, method, ...rest) => {
       const answer = await request(path, method, ...rest);
-      return method === 'POST' ? new Response(JSON.stringify(HANDOVER)) : answer;
+      return method === 'POST' ? new Response(JSON.stringify(handedOver)) : answer;
     },
   };
   renderWith(<AppRoutes />, { ...stub, client }, [path]);
@@ -91,7 +94,7 @@ describe('the team', () => {
 });
 
 describe('adding a person', () => {
-  it('sends the sections ticked, and shows the password once', async () => {
+  it('sends the sections ticked, and says the sign-in was emailed', async () => {
     people = people.slice(0, 1);
     const sent = open('/team/new');
     await userEvent.type(await screen.findByLabelText('Full name'), 'Asha Rao');
@@ -117,7 +120,27 @@ describe('adding a person', () => {
         grants: { clinics: ['read'], hours: ['read', 'update'] },
       },
     });
+    expect(
+      await screen.findByText(
+        'Asha Rao was added. Their sign-in was emailed to asha@example.test.',
+      ),
+    ).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Team' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['NOT_CONFIGURED', /this server has no mailbox/],
+    ['FAILED', /could not be emailed/],
+  ] as const)('shows the password once when the email is %s', async (delivery, why) => {
+    handedOver = { ...EMAILED, delivery, temporaryPassword: PASSWORD };
+    open('/team/new');
+    await userEvent.type(await screen.findByLabelText('Full name'), 'Asha Rao');
+    await userEvent.type(screen.getByLabelText('Email address'), 'asha@example.test');
+    await press('Add this person');
+
     expect(await screen.findByText(PASSWORD)).toBeVisible();
+    expect(screen.getByText(why)).toBeVisible();
     await userEvent.click(screen.getByRole('checkbox', { name: 'I have copied it' }));
     await press('Done');
     expect(await screen.findByRole('heading', { name: 'Team' })).toBeVisible();
@@ -162,14 +185,26 @@ describe('one person', () => {
     });
   });
 
-  it('gives a new password once, after asking', async () => {
+  it('is emailed a new password, after asking', async () => {
     const sent = open('/team/u-2');
     await press('New temporary password');
     expect(sent).toHaveLength(0);
-    await press('Create the password');
+    await press('Email a new password');
+
+    expect(
+      await screen.findByText('A new temporary password was emailed to asha@example.test.'),
+    ).toBeVisible();
+    expect(sent[0]).toMatchObject({ method: 'POST', path: '/api/v1/platform/team/u-2/password' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('has a new password shown once when it could not be emailed', async () => {
+    handedOver = { ...EMAILED, delivery: 'FAILED', temporaryPassword: PASSWORD };
+    open('/team/u-2');
+    await press('New temporary password');
+    await press('Email a new password');
 
     expect(await screen.findByText(PASSWORD)).toBeVisible();
-    expect(sent[0]).toMatchObject({ method: 'POST', path: '/api/v1/platform/team/u-2/password' });
     // Closing is the only way to lose it, so it asks for the tick first.
     await press('Done');
     expect(screen.getByText(PASSWORD)).toBeVisible();

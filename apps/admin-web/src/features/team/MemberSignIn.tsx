@@ -1,23 +1,23 @@
 import { useState } from 'react';
-import type { TeamMemberView, TemporaryPassword as Handover } from '@clinicai/api-client';
+import type { HandedOverSignIn, TeamMemberView } from '@clinicai/api-client';
 import { Button } from '../../components/ui/Button';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { TemporaryPassword } from '../../components/ui/TemporaryPassword';
 import { useToast } from '../../components/ui/Toast';
 import { agoText, dateTimeText } from '../../lib/dates';
 import { useChangeTeamMemberMutation, useTeamPasswords } from '../../lib/teamApi';
 import { toProblemDetails } from '../clinics/useClinics';
+import { PasswordNotEmailed } from './PasswordNotEmailed';
 
 /** How one person gets in: a new password, and removing or giving back their access. */
 export const MemberSignIn = ({ member }: { readonly member: TeamMemberView }) => {
   const [asking, setAsking] = useState<'password' | 'remove'>();
   const [resetting, setResetting] = useState(false);
-  const [created, setCreated] = useState<Handover>();
+  const [created, setCreated] = useState<HandedOverSignIn>();
   const [change, changing] = useChangeTeamMemberMutation();
   const { reset } = useTeamPasswords();
   const toast = useToast();
-  const { userId, fullName } = member;
+  const { userId, fullName, email } = member;
 
   const setActive = async (active: boolean): Promise<void> => {
     try {
@@ -35,7 +35,12 @@ export const MemberSignIn = ({ member }: { readonly member: TeamMemberView }) =>
   const newPassword = async (): Promise<void> => {
     setResetting(true);
     try {
-      setCreated(await reset(userId));
+      const handedOver = await reset(userId);
+      if (handedOver.delivery === 'EMAILED') {
+        toast.success(`A new temporary password was emailed to ${email}.`);
+      } else {
+        setCreated(handedOver);
+      }
     } catch (caught) {
       toast.error(toProblemDetails(caught)?.detail ?? 'The password was not changed.');
     } finally {
@@ -56,7 +61,7 @@ export const MemberSignIn = ({ member }: { readonly member: TeamMemberView }) =>
       />
       {member.active ? (
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* One super admin seeing another's password could act as them, so the API refuses it. */}
+          {/* It shows here when the email fails, and one super admin could then act as another. */}
           {member.role === 'INTERNAL_ADMIN' && (
             <Button
               kind="secondary"
@@ -85,7 +90,7 @@ export const MemberSignIn = ({ member }: { readonly member: TeamMemberView }) =>
       {asking === 'password' && (
         <ConfirmDialog
           title={`New password for ${fullName}?`}
-          confirmLabel="Create the password"
+          confirmLabel="Email a new password"
           busy={resetting}
           onConfirm={() => void newPassword()}
           onCancel={() => {
@@ -93,7 +98,8 @@ export const MemberSignIn = ({ member }: { readonly member: TeamMemberView }) =>
           }}
         >
           <p className="m-0">
-            Their old password stops working and they are signed out. You see the new one once.
+            Their old password stops working and they are signed out. The new one is emailed to{' '}
+            {email}.
           </p>
         </ConfirmDialog>
       )}
@@ -113,8 +119,8 @@ export const MemberSignIn = ({ member }: { readonly member: TeamMemberView }) =>
         </ConfirmDialog>
       )}
       {created !== undefined && (
-        <TemporaryPassword
-          created={created}
+        <PasswordNotEmailed
+          handedOver={created}
           onClose={() => {
             setCreated(undefined);
           }}
