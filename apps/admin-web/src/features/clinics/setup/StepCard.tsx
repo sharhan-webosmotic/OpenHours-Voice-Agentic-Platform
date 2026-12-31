@@ -87,7 +87,7 @@ export const StepCard = ({
           ) : (
             <Link
               to={flow.back}
-              className="inline-flex min-h-10 items-center font-semibold text-muted text-sm hover:underline"
+              className="inline-flex min-h-10 min-w-10 items-center font-semibold text-muted text-sm hover:underline"
             >
               Back
             </Link>

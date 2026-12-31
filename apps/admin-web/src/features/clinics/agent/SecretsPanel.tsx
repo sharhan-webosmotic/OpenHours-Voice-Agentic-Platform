@@ -65,43 +65,46 @@ export const SecretsPanel = ({
   const [asking, setAsking] = useState<(typeof SECRETS)[number] | undefined>(undefined);
 
   return (
-    <div className="flex flex-col gap-1">
-      <h3 className="m-0 font-semibold text-default text-sm">Secrets</h3>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="m-0 font-semibold text-default text-sm">Secrets</h3>
+        {mapping?.toolSecretSet === true && (
+          <p className="m-0 text-muted text-xs">Neither secret can be shown again.</p>
+        )}
+      </div>
 
       {mapping?.toolSecretSet !== true ? (
         <p className="m-0 text-muted text-xs leading-relaxed">
           Not set yet. Both are created, and shown once, the first time this section is saved.
         </p>
       ) : (
-        <>
-          <p className="m-0 text-muted text-xs">Neither secret can be shown again.</p>
-          <ul className="m-0 flex list-none flex-col p-0">
-            {SECRETS.map((secret) => (
-              <li
-                key={secret.key}
-                className="flex items-center justify-between gap-4 border-border-chrome border-b py-3 last:border-b-0 max-sm:flex-col max-sm:items-start"
-              >
-                <div className="flex flex-col gap-0.5 text-xs">
-                  <span className="font-semibold text-default text-sm first-letter:uppercase">
-                    {secret.name}
-                  </span>
-                  <span className="text-muted">{secret.purpose}</span>
-                  <span className="text-muted">{stateOf(mapping, secret.key)}</span>
-                </div>
-                {canWrite && (
-                  <Button
-                    kind="secondary"
-                    onClick={() => {
-                      setAsking(secret);
-                    }}
-                  >
-                    Replace the {secret.name}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
+        <ul className="m-0 grid list-none gap-4 p-0 @4xl:grid-cols-2">
+          {SECRETS.map((secret) => (
+            <li
+              key={secret.key}
+              className="flex items-center justify-between gap-4 rounded-xl border border-border-chrome p-4 max-sm:flex-col max-sm:items-start"
+            >
+              <div className="flex min-w-0 flex-col gap-0.5 text-xs">
+                <span className="font-semibold text-default text-sm first-letter:uppercase">
+                  {secret.name}
+                </span>
+                <span className="text-muted">{secret.purpose}</span>
+                <span className="text-muted">{stateOf(mapping, secret.key)}</span>
+              </div>
+              {canWrite && (
+                <Button
+                  kind="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setAsking(secret);
+                  }}
+                >
+                  Replace the {secret.name}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
 
       {asking !== undefined && (

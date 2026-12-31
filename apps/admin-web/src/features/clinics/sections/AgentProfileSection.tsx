@@ -165,28 +165,30 @@ export const AgentProfileSection = ({
         />
       </div>
 
-      <TextAreaField
-        label="When nothing is available"
-        hint="What the agent says when there is no slot to offer. It must not guess at availability."
-        rows={2}
-        disabled={!canWrite}
-        error={fieldError('fullyBookedResponse')}
-        {...register('fullyBookedResponse' as never)}
-      />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <TextAreaField
+          label="When nothing is available"
+          hint="What the agent says when there is no slot to offer. It must not guess at availability."
+          rows={3}
+          disabled={!canWrite}
+          error={fieldError('fullyBookedResponse')}
+          {...register('fullyBookedResponse' as never)}
+        />
 
-      <TextAreaField
-        label="When to hand the call to a person"
-        hint="In the clinic's own words."
-        rows={3}
-        disabled={!canWrite}
-        error={fieldError('escalationRules')}
-        {...register('escalationRules' as never)}
-      />
+        <TextAreaField
+          label="When to hand the call to a person"
+          hint="In the clinic's own words."
+          rows={3}
+          disabled={!canWrite}
+          error={fieldError('escalationRules')}
+          {...register('escalationRules' as never)}
+        />
+      </div>
 
       <TextAreaField
         label="What the agent must never say or promise"
         hint="One rule per line. Each becomes a separate instruction. The agent never diagnoses or prescribes regardless of what is here; this is for the clinic's own refusals."
-        rows={4}
+        rows={3}
         disabled={!canWrite}
         error={fieldError('neverPromise')}
         {...register('neverPromise')}

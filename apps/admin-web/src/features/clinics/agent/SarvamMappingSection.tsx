@@ -3,6 +3,7 @@ import { sarvamMappingSchema } from '@clinicai/shared';
 import type { ClinicDetailView, SarvamSecretRegeneration } from '@clinicai/api-client';
 import { Field } from '../../../components/ui/Field';
 import { useToast } from '../../../components/ui/Toast';
+import { cn } from '../../../components/ui/cn';
 import { SectionCard } from '../SectionCard';
 import { useDraft } from '../useDraft';
 import { applyServerErrors, useSaveSarvamMapping } from '../useClinics';
@@ -36,6 +37,8 @@ type Draft = {
 
 const FIELDS: readonly {
   readonly heading: string;
+  /** How its fields stand where the two groups are side by side: both come out two rows tall. */
+  readonly columns: string;
   readonly fields: readonly {
     readonly key: keyof Draft;
     readonly label: string;
@@ -44,6 +47,7 @@ const FIELDS: readonly {
 }[] = [
   {
     heading: 'Phone numbers',
+    columns: '@4xl:grid-cols-1',
     fields: [
       {
         key: 'agentPhone',
@@ -59,6 +63,7 @@ const FIELDS: readonly {
   },
   {
     heading: 'From the Sarvam console',
+    columns: '@4xl:grid-cols-3',
     fields: [
       { key: 'sarvamAppId', label: 'Sarvam app id' },
       { key: 'sarvamAppVersion', label: 'App version' },
@@ -67,7 +72,7 @@ const FIELDS: readonly {
       {
         key: 'promptVersion',
         label: 'Master prompt version',
-        hint: 'The version loaded in Sarvam right now. The Master prompt section shows it.',
+        hint: 'The version you pasted into Sarvam. Its name is on the Master prompt page.',
       },
     ],
   },
@@ -139,6 +144,7 @@ export const SarvamMappingSection = ({
       description="The agent and number made for this clinic in Sarvam, copied here so its calls can be matched to it. Nothing here changes Sarvam."
       missing={missing}
       canWrite={canWrite}
+      wide
       form={{
         dirty,
         saving: save.isPending,
@@ -184,26 +190,28 @@ export const SarvamMappingSection = ({
         </ShownOnceSecret>
       )}
 
-      {FIELDS.map((group) => (
-        <fieldset key={group.heading} className="m-0 flex flex-col gap-3 border-0 p-0">
-          <legend className="mb-3 p-0 font-semibold text-default text-sm">{group.heading}</legend>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {group.fields.map((field) => (
-              <Field
-                key={field.key}
-                label={field.label}
-                hint={field.hint}
-                disabled={!canWrite}
-                value={draft[field.key]}
-                onChange={(event) => {
-                  const { value } = event.target;
-                  setDraft((previous) => ({ ...previous, [field.key]: value }));
-                }}
-              />
-            ))}
-          </div>
-        </fieldset>
-      ))}
+      <div className="grid gap-x-10 gap-y-6 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+        {FIELDS.map((group) => (
+          <fieldset key={group.heading} className="m-0 min-w-0 border-0 p-0">
+            <legend className="mb-3 p-0 font-semibold text-default text-sm">{group.heading}</legend>
+            <div className={cn('grid gap-4 sm:grid-cols-2', group.columns)}>
+              {group.fields.map((field) => (
+                <Field
+                  key={field.key}
+                  label={field.label}
+                  hint={field.hint}
+                  disabled={!canWrite}
+                  value={draft[field.key]}
+                  onChange={(event) => {
+                    const { value } = event.target;
+                    setDraft((previous) => ({ ...previous, [field.key]: value }));
+                  }}
+                />
+              ))}
+            </div>
+          </fieldset>
+        ))}
+      </div>
 
       <SecretsPanel
         mapping={mapping}
