@@ -1,7 +1,12 @@
 import {
+  ADMIN_ACTIONS,
+  ADMIN_AREA_KEYS,
+  allowsAdmin,
   isUserRole,
   permissionScope,
   type Action,
+  type AdminGrants,
+  type AdminNeed,
   type Resource,
   type Role,
   type Scope,
@@ -23,6 +28,8 @@ export type Principal = {
   readonly userId: string;
   readonly role: Role;
   readonly organisationId: string | undefined;
+  /** An INTERNAL_ADMIN's sections (D-050). Without them that role may do nothing. */
+  readonly adminGrants?: AdminGrants | undefined;
 };
 
 export const currentPrincipal = (): Principal => {
@@ -53,7 +60,38 @@ export const currentPrincipal = (): Principal => {
     userId: context.userId,
     role: context.role,
     organisationId: context.organisationId,
+    adminGrants: context.adminGrants,
   };
+};
+
+/**
+ * Whether this principal holds one action in one section of the admin console.
+ *
+ * True for every role but INTERNAL_ADMIN, whose access is decided per person (D-050). The matrix
+ * speaks for the others, so this is never asked instead of `requirePermission`, only as well.
+ */
+export const holdsSection = (principal: Principal, need: AdminNeed): boolean => {
+  if (principal.role !== 'INTERNAL_ADMIN') {
+    return true;
+  }
+  const area = ADMIN_AREA_KEYS.find((key) => need.startsWith(`${key}:`));
+  const action = ADMIN_ACTIONS.find((name) => need.endsWith(`:${name}`));
+
+  return (
+    area !== undefined &&
+    action !== undefined &&
+    allowsAdmin(principal.role, principal.adminGrants ?? {}, area, action)
+  );
+};
+
+/** For a change that needs more than the action its `requirePermission` named. */
+export const requireSection = (principal: Principal, need: AdminNeed): void => {
+  if (!holdsSection(principal, need)) {
+    throw new ForbiddenError(
+      `this internal admin has not been given ${need}`,
+      'You do not have permission to do that. A super admin can change what you may do.',
+    );
+  }
 };
 
 /**
@@ -63,11 +101,16 @@ export const currentPrincipal = (): Principal => {
  * boolean gate would give a doctor every patient in the clinic rather than their own.
  * The scope has to be applied to the query, and handing it back makes forgetting
  * visible at the call site.
+ *
+ * `need` IS THE SECTION AN INTERNAL ADMIN MUST HAVE BEEN GIVEN (D-050), and a check that names
+ * none refuses that role. So a service that is new, or that forgot, is closed to internal admins
+ * rather than open to all of them. Every other role is decided by the matrix alone.
  */
 export const requirePermission = (
   resource: Resource,
   action: Action,
   principal: Principal = currentPrincipal(),
+  need?: AdminNeed,
 ): Scope => {
   const scope = permissionScope(principal.role, resource, action);
 
@@ -79,6 +122,16 @@ export const requirePermission = (
       `${principal.role} may not ${action} ${resource}`,
       'You do not have permission to do that.',
     );
+  }
+
+  if (principal.role === 'INTERNAL_ADMIN') {
+    if (need === undefined) {
+      throw new ForbiddenError(
+        `no admin section covers ${action} ${resource}`,
+        'You do not have permission to do that.',
+      );
+    }
+    requireSection(principal, need);
   }
 
   return scope;

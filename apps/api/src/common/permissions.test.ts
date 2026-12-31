@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { Role } from '@clinicai/shared';
+import type { AdminGrants, Role } from '@clinicai/shared';
 import { ForbiddenError, UnauthorizedError } from './errors.js';
 import { runWithContext } from './request-context.js';
 import {
   MASKED_PATIENT_FIELDS,
   currentOrganisationId,
   currentPrincipal,
+  holdsSection,
   maskPatientFields,
   requirePermission,
+  requireSection,
   scopeFilter,
   shouldMask,
   type Principal,
@@ -126,6 +128,49 @@ describe('requirePermission', () => {
       // The detail is generic; the specifics are in the message, which is logged only.
       expect((error as ForbiddenError).detail).toBe('You do not have permission to do that.');
     }
+  });
+});
+
+describe('an internal admin and their sections', () => {
+  const internal = (adminGrants?: AdminGrants): Principal => ({
+    ...principal('INTERNAL_ADMIN', undefined),
+    adminGrants,
+  });
+  const hoursOnly = internal({ clinics: ['read'], hours: ['read', 'update'] });
+
+  it('allows what they were given, at the scope the matrix sets', () => {
+    expect(requirePermission('clinic_settings', 'write', hoursOnly, 'hours:update')).toBe('all');
+    expect(
+      requirePermission('patients', 'read', internal({ patients: ['read'] }), 'patients:read'),
+    ).toBe('masked');
+  });
+
+  it('refuses another section under the same row of the matrix', () => {
+    expect(() =>
+      requirePermission('clinic_settings', 'write', hoursOnly, 'profile:update'),
+    ).toThrow(ForbiddenError);
+  });
+
+  it('refuses a check that names no section, so a new service starts closed', () => {
+    expect(() => requirePermission('clinic_settings', 'write', hoursOnly)).toThrow(ForbiddenError);
+  });
+
+  it('refuses everything to one with nothing given', () => {
+    expect(holdsSection(internal(), 'clinics:read')).toBe(false);
+    expect(() => {
+      requireSection(internal({}), 'clinics:read');
+    }).toThrow(ForbiddenError);
+  });
+
+  it('cannot be given what the matrix refuses the role', () => {
+    expect(() => requirePermission('platform_users', 'read', hoursOnly, 'clinics:read')).toThrow(
+      ForbiddenError,
+    );
+  });
+
+  it('asks nobody else for a section', () => {
+    expect(holdsSection(principal('SUPER_ADMIN', undefined), 'doctors:delete')).toBe(true);
+    expect(requirePermission('clinic_settings', 'write', principal('CLINIC_OWNER'))).toBe('all');
   });
 });
 
