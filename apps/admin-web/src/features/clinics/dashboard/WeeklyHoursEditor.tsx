@@ -15,7 +15,7 @@ import { cn } from '../../../components/ui/cn';
  * The day list on the left is the week at a glance, each with a switch that opens or closes
  * it; the panel on the right edits the selected day's hours. The whole week is saved together,
  * because the API replaces a week whole: a day saved on its own would be a request the server
- * does not accept.
+ * does not accept. Somebody who may only read it is shown `WeekOverview` instead.
  *
  * ─── A DAY IS A LIST OF TIME RANGES (2026-12-01) ────────────────────────────────
  *
@@ -50,7 +50,7 @@ export const DAY_NAMES: Record<Weekday, string> = {
 };
 
 /** Sunday first, as the clinic's calendar and the reference both order the week. */
-const ORDER: readonly Weekday[] = ['SUNDAY', ...WEEKDAYS.filter((day) => day !== 'SUNDAY')];
+export const ORDER: readonly Weekday[] = ['SUNDAY', ...WEEKDAYS.filter((day) => day !== 'SUNDAY')];
 
 export const toTime = (minutes: number): string =>
   `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -134,12 +134,10 @@ const draftsFrom = (week: WeekHours): Record<Weekday, DayDraft> =>
 const Switch = ({
   checked,
   label,
-  disabled,
   onChange,
 }: {
   readonly checked: boolean;
   readonly label: string;
-  readonly disabled: boolean;
   readonly onChange: (next: boolean) => void;
 }) => (
   <button
@@ -147,14 +145,13 @@ const Switch = ({
     role="switch"
     aria-checked={checked}
     aria-label={label}
-    disabled={disabled}
     onClick={(event) => {
       // The row behind the switch selects the day; the switch only opens or closes it.
       event.stopPropagation();
       onChange(!checked);
     }}
     className={cn(
-      'relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50',
+      'relative h-5 w-9 shrink-0 rounded-full transition-colors touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.5',
       checked ? 'bg-success' : 'bg-border',
     )}
   >
@@ -170,14 +167,12 @@ const Switch = ({
 
 export const WeeklyHoursEditor = ({
   week,
-  canWrite,
   saving,
   noun,
   savedMessage,
   onSave,
 }: {
   readonly week: WeekHours;
-  readonly canWrite: boolean;
   readonly saving: boolean;
   /** Whose hours, for the sentences: "the clinic", "Dr Priya Sharma". */
   readonly noun: string;
@@ -223,7 +218,6 @@ export const WeeklyHoursEditor = ({
 
   const day = drafts[selected];
   const name = DAY_NAMES[selected];
-  const editable = canWrite;
 
   /**
    * A new range starts an hour after the day's last one ends, for an hour, so it rarely needs
@@ -248,9 +242,10 @@ export const WeeklyHoursEditor = ({
     // A container query, not a viewport one: on Doctor availability this editor sits in the
     // middle of three columns, so the window's width says nothing about the room it has.
     <div className="@container flex flex-1 flex-col gap-4">
-      {/* Fixed 17rem days at middling widths. In a wide container the days take a third, so
-          the list does not look thin beside an editor stretched across the rest. */}
-      <div className="grid flex-1 grid-cols-1 gap-4 @3xl:grid-cols-[17rem_minmax(0,1fr)] @6xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
+      {/* Side by side from 42rem, so the day being edited is never below the week and off the
+          screen. In a wide container the days take a third, so the list does not look thin beside
+          an editor stretched across the rest. */}
+      <div className="grid flex-1 grid-cols-1 gap-4 @2xl:grid-cols-[15rem_minmax(0,1fr)] @3xl:grid-cols-[17rem_minmax(0,1fr)] @6xl:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Days of the week">
           {ORDER.map((weekday) => {
             const draft = drafts[weekday];
@@ -292,7 +287,6 @@ export const WeeklyHoursEditor = ({
                   <Switch
                     checked={draft.open}
                     label={`${DAY_NAMES[weekday]} open`}
-                    disabled={!canWrite}
                     onChange={(open) => {
                       update(weekday, { open });
                     }}
@@ -305,7 +299,7 @@ export const WeeklyHoursEditor = ({
 
         <section
           aria-label={`${name} availability`}
-          className="flex flex-col gap-5 rounded-2xl border border-border-chrome p-6"
+          className="flex flex-col gap-4 rounded-2xl border border-border-chrome p-5 max-sm:p-4"
         >
           <div className="flex items-start justify-between gap-3 border-border-chrome border-b pb-4">
             <div className="flex flex-col gap-0.5">
@@ -333,7 +327,6 @@ export const WeeklyHoursEditor = ({
                       <TimePicker
                         label={index === 0 ? 'From' : `From (${String(index + 1)})`}
                         value={range.start}
-                        disabled={!editable}
                         hideLabel={index > 0}
                         onChange={(start) => {
                           setRange(range.key, { start });
@@ -342,14 +335,13 @@ export const WeeklyHoursEditor = ({
                       <TimePicker
                         label={index === 0 ? 'To' : `To (${String(index + 1)})`}
                         value={range.end}
-                        disabled={!editable}
                         hideLabel={index > 0}
                         onChange={(end) => {
                           setRange(range.key, { end });
                         }}
                       />
                     </div>
-                    {editable && day.ranges.length > 1 && (
+                    {day.ranges.length > 1 && (
                       <button
                         type="button"
                         aria-label={`Remove hours ${String(index + 1)} on ${name}`}
@@ -366,11 +358,11 @@ export const WeeklyHoursEditor = ({
                   </li>
                 ))}
               </ol>
-              {editable && day.ranges.length < MAX_RANGES && (
+              {day.ranges.length < MAX_RANGES && (
                 <button
                   type="button"
                   onClick={addRange}
-                  className="inline-flex h-9 w-fit items-center gap-1.5 rounded-full border border-accent/30 border-dashed bg-accent-surface/40 px-3.5 font-semibold text-accent text-xs hover:bg-accent-surface"
+                  className="inline-flex h-9 touch:h-10 w-fit items-center gap-1.5 rounded-full border border-accent/30 border-dashed bg-accent-surface/40 px-3.5 font-semibold text-accent text-xs hover:bg-accent-surface"
                 >
                   <Plus size={14} aria-hidden="true" />
                   Add hours
@@ -390,49 +382,47 @@ export const WeeklyHoursEditor = ({
       </div>
 
       <LeaveGuard
-        when={canWrite && dirty}
+        when={dirty}
         title="Leave without saving?"
         body="Your changes to these hours have not been saved, and leaving will lose them."
       />
       {problem !== undefined && <Alert kind="danger">{problem}</Alert>}
 
-      {canWrite && (
-        <div className="flex flex-wrap items-center justify-end gap-3 border-border-chrome border-t pt-4">
-          <Button
-            kind="secondary"
-            disabled={!dirty || saving}
-            onClick={() => {
-              setDrafts(draftsFrom(week));
-              setProblem(undefined);
-            }}
-          >
-            Discard changes
-          </Button>
-          <Button
-            loading={saving}
-            disabled={!dirty}
-            onClick={() => {
-              const invalid = ORDER.map((weekday) =>
-                rangeProblem(drafts[weekday], DAY_NAMES[weekday]),
-              ).find((message) => message !== undefined);
-              setProblem(invalid);
-              if (invalid !== undefined) {
-                return;
+      <div className="flex flex-wrap items-center justify-end gap-3 border-border-chrome border-t pt-4">
+        <Button
+          kind="secondary"
+          disabled={!dirty || saving}
+          onClick={() => {
+            setDrafts(draftsFrom(week));
+            setProblem(undefined);
+          }}
+        >
+          Discard changes
+        </Button>
+        <Button
+          loading={saving}
+          disabled={!dirty}
+          onClick={() => {
+            const invalid = ORDER.map((weekday) =>
+              rangeProblem(drafts[weekday], DAY_NAMES[weekday]),
+            ).find((message) => message !== undefined);
+            setProblem(invalid);
+            if (invalid !== undefined) {
+              return;
+            }
+            // A range refused here stays beside the days above. What the save says is a toast.
+            void onSave(toWeek()).then((message) => {
+              if (message === undefined) {
+                toast.success(savedMessage);
+              } else {
+                toast.error(message);
               }
-              // A range refused here stays beside the days above. What the save says is a toast.
-              void onSave(toWeek()).then((message) => {
-                if (message === undefined) {
-                  toast.success(savedMessage);
-                } else {
-                  toast.error(message);
-                }
-              });
-            }}
-          >
-            Save weekly schedule
-          </Button>
-        </div>
-      )}
+            });
+          }}
+        >
+          Save weekly schedule
+        </Button>
+      </div>
     </div>
   );
 };
