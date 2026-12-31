@@ -230,7 +230,7 @@ pnpm --filter @clinicai/clinic-web e2e
 The clinic suite walks the first-login change itself, so it **spends the temporary password**
 and needs a fresh `pnpm provision:clinic` for each run.
 
-The console suite needs a platform account, which only `pnpm db:seed` creates today:
+The console suite needs a platform account. `pnpm db:seed` creates one for development:
 
 ```
 E2E_EMAIL=owner@clinic-123456.test \
@@ -278,14 +278,12 @@ first run proved it by finding a defect both other suites missed. See the sectio
 **A demoted user keeps their old access for up to 15 minutes.** A role change takes effect at
 the next refresh, not immediately, because the role is a claim in the access token. This is
 accepted. A deactivated user, by contrast, is refused at the next refresh and the family is
-revoked.
+revoked. **This is about clinic users only.** A platform user is looked up on every request, so a
+new role, new sections or removed access takes effect at once (D-050).
 
-**Nothing provisions a platform user properly.** `pnpm provision:clinic` creates clinic
-accounts only, and the console's own "Internal users" page is a placeholder. The only
-SUPER_ADMIN comes from `pnpm db:seed`, as `super.admin@clinicai.test` with the password
-written in that file's source and `mustChangePassword` left false. That is fine for
-development and is not an account-creation path: it would hand every installation the same
-known credential. A real one is owed with the platform users feature.
+**Platform users are added on the console's Team page** (D-050), after the first super admin, who
+comes from `pnpm bootstrap:super-admin`. See `pilot-clinic.md`. The account `pnpm db:seed` creates
+has a password written in that file's source, so it is for development only.
 
 **No email provider**, so forgot-password is disabled and a locked-out user needs an
 administrator.
