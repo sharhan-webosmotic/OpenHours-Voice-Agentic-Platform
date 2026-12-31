@@ -1,106 +1,56 @@
 import { describe, expect, it } from 'vitest';
-import { PERMISSIONS, PLATFORM_ROLES, ROLES, isPermitted, isPlatformRole } from '@clinicai/shared';
-import { ADMIN_NAV, landingPath, permits, visibleNavigation } from './navigation';
+import {
+  EVERY_GRANT,
+  READ_ONLY_GRANTS,
+  ROLES,
+  allowsAdmin,
+  isPlatformRole,
+  type AdminGrants,
+} from '@clinicai/shared';
+import type { Allows } from '../lib/useCan';
+import { ADMIN_NAV, landingPath, visibleNavigation } from './navigation';
 
 /**
- * The admin menu against the permission matrix, for every role in it.
+ * The admin menu, for every role and for what an internal admin was given (D-050).
  *
- * Expectations are DERIVED from `PERMISSIONS`, never transcribed. A test that hardcoded
- * "an internal admin sees three items" would need editing whenever a permission changed,
- * and the natural way to make it pass again is to copy whatever the code now does, which is
- * how a test stops testing anything.
+ * What each section allows is tested with the rule itself, in `packages/shared`. Here: that the
+ * menu asks it, and where a person lands.
  */
 
-describe('every item is governed by a real matrix cell', () => {
-  it.each(ADMIN_NAV)('$label reads $resource:$action', (item) => {
-    // A typo in a resource name would make an item invisible to everyone, which looks like
-    // a permission decision rather than a mistake.
-    expect(PERMISSIONS[item.resource]).toBeDefined();
-  });
-});
+const accessOf =
+  (role: (typeof ROLES)[number], grants: AdminGrants = {}): Allows =>
+  (section, action) =>
+    allowsAdmin(role, grants, section, action);
 
-describe('visibleNavigation agrees with the matrix, for platform roles', () => {
-  it.each(PLATFORM_ROLES)('%s sees exactly the items it is permitted', (role) => {
-    const visible = visibleNavigation(ADMIN_NAV, role);
+const pathsFor = (allows: Allows): readonly string[] =>
+  visibleNavigation(ADMIN_NAV, allows).map(({ path }) => path);
 
-    for (const item of ADMIN_NAV) {
-      const permitted = isPermitted(role, item.resource, item.action);
-      expect(
-        visible.includes(item),
-        `${role} ${permitted ? 'should' : 'should not'} see ${item.label}`,
-      ).toBe(permitted);
-    }
+describe('the menu', () => {
+  it('shows a super admin every page', () => {
+    expect(pathsFor(accessOf('SUPER_ADMIN'))).toEqual(ADMIN_NAV.map(({ path }) => path));
+    expect(landingPath(ADMIN_NAV, accessOf('SUPER_ADMIN'))).toBe('/clinics');
   });
 
-  it.each(ROLES.filter((role) => !isPlatformRole(role)))('%s sees nothing at all', (role) => {
-    /**
-     * The case that found the bug. `organisations:read` and `phone_voice_mapping:read` are
-     * granted to CLINIC_OWNER, so filtering on the matrix cell alone put "Clinics" and
-     * "Settings" in a clinic owner's sidebar. Those cells mean "my own organisation", which
-     * tenant isolation enforces, not "the platform's list of clinics". This console is
-     * platform-only, so the role is checked as well as the cell.
-     */
-    expect(visibleNavigation(ADMIN_NAV, role)).toHaveLength(0);
-  });
-});
-
-describe('the denials that shape this console', () => {
-  it('hides Internal users from an INTERNAL_ADMIN, because platform_users is SUPER_ADMIN only', () => {
-    const internal = visibleNavigation(ADMIN_NAV, 'INTERNAL_ADMIN').map((item) => item.label);
-    const superAdmin = visibleNavigation(ADMIN_NAV, 'SUPER_ADMIN').map((item) => item.label);
-
-    // Three of four. The difference is the matrix being honoured, not an omission here.
-    expect(internal).not.toContain('Internal users');
-    expect(superAdmin).toContain('Internal users');
+  it('never shows an internal admin the team, whatever they were given', () => {
+    expect(pathsFor(accessOf('INTERNAL_ADMIN', EVERY_GRANT))).toEqual([
+      '/clinics',
+      '/agents',
+      '/activity',
+    ]);
   });
 
-  it('shows a clinic owner nothing, despite holding two of the four cells', () => {
-    // CLINIC_OWNER really does hold organisations:read and phone_voice_mapping:read. The
-    // console is still empty for them, because those grants are about their own clinic.
-    expect(isPermitted('CLINIC_OWNER', 'organisations', 'read')).toBe(true);
-    // And the console's own predicate says no, which is what the route guard asks too.
-    expect(permits('CLINIC_OWNER', 'organisations', 'read')).toBe(false);
-    expect(visibleNavigation(ADMIN_NAV, 'CLINIC_OWNER')).toHaveLength(0);
-  });
-});
-
-describe('landingPath', () => {
-  it.each(ROLES)('sends %s to a page it may read, or nowhere', (role) => {
-    const path = landingPath(ADMIN_NAV, role);
-
-    if (path === undefined) {
-      expect(visibleNavigation(ADMIN_NAV, role)).toHaveLength(0);
-      return;
-    }
-
-    const item = ADMIN_NAV.find((candidate) => candidate.path === path);
-    expect(item).toBeDefined();
-    expect(isPermitted(role, item!.resource, item!.action)).toBe(true);
+  it('shows an internal admin only what they may read', () => {
+    const onlyActivity = accessOf('INTERNAL_ADMIN', { activity: ['read'] });
+    expect(pathsFor(onlyActivity)).toEqual(['/activity']);
+    expect(landingPath(ADMIN_NAV, onlyActivity)).toBe('/activity');
+    expect(landingPath(ADMIN_NAV, accessOf('INTERNAL_ADMIN'))).toBeUndefined();
   });
 
-  it('returns nothing for every clinic role, which is a case that really happens', () => {
-    // Unlike the dashboard, where no current role is shut out, this branch is reached by
-    // four of the six roles. It is why the no-access page exists rather than a redirect.
-    expect(landingPath(ADMIN_NAV, 'CLINIC_MANAGER')).toBeUndefined();
-    expect(landingPath(ADMIN_NAV, 'CLINIC_OWNER')).toBeUndefined();
-    expect(landingPath(ADMIN_NAV, 'STAFF')).toBeUndefined();
-    expect(landingPath(ADMIN_NAV, 'SUPER_ADMIN')).toBe('/clinics');
-    expect(landingPath(ADMIN_NAV, 'INTERNAL_ADMIN')).toBe('/clinics');
-  });
-});
-
-/**
- * The voice agent is a principal, not a person.
- *
- * It is excluded here by `permits`, which already requires a platform role, so this is a
- * statement that the existing guard covers the new principal rather than a new guard. The
- * clinic dashboard needed a change for the same requirement, because its menu filters on
- * the matrix alone and the agent has real grants in it.
- */
-describe('the voice agent has no admin menu', () => {
-  it('sees nothing and lands nowhere', () => {
-    expect(visibleNavigation(ADMIN_NAV, 'VOICE_AGENT')).toHaveLength(0);
-    expect(landingPath(ADMIN_NAV, 'VOICE_AGENT')).toBeUndefined();
-    expect(permits('VOICE_AGENT', 'organisations', 'read')).toBe(false);
+  /**
+   * A clinic owner may read their own organisation in the permission matrix. That is not access
+   * to the platform's list of clinics, so this console is empty for them and for the voice agent.
+   */
+  it.each(ROLES.filter((role) => !isPlatformRole(role)))('shows %s nothing at all', (role) => {
+    expect(pathsFor(accessOf(role, READ_ONLY_GRANTS))).toEqual([]);
   });
 });
