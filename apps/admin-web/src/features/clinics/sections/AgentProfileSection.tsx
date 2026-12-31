@@ -5,6 +5,7 @@ import {
   type AgentProfileInput,
 } from '@clinicai/shared';
 import type { ClinicDetailView } from '@clinicai/api-client';
+import { Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { SelectField, TextAreaField } from '../../../components/ui/Input';
 import { clinicsApi } from '../../../lib/clinicsApi';
@@ -70,21 +71,18 @@ const toForm = (saved: AgentProfileInput): AgentProfileFormValues => ({
 export const AgentProfileSection = ({
   clinic,
   canWrite,
-  missingCount,
+  missing,
 }: {
   readonly clinic: ClinicDetailView;
   readonly canWrite: boolean;
-  readonly missingCount: number;
+  readonly missing: readonly string[];
 }) => {
   const save = useSaveSection<AgentProfileInput>(
     clinic.organisation.id,
     clinicsApi.saveAgentProfile,
   );
 
-  const { form, submit, saving, error, success } = useSectionForm<
-    AgentProfileInput,
-    AgentProfileFormValues
-  >({
+  const { form, section } = useSectionForm<AgentProfileInput, AgentProfileFormValues>({
     schema: agentProfileFormSchema,
     defaultValues: {
       greeting: clinic.agentProfile?.greeting ?? '',
@@ -95,7 +93,7 @@ export const AgentProfileSection = ({
       neverPromise: arrayToLines(clinic.agentProfile?.neverPromise ?? []),
     } as never,
     save: (input) => save.mutateAsync(input),
-    successMessage: 'Agent behaviour saved.',
+    successMessage: 'Greeting and tone saved.',
     toForm,
   });
 
@@ -119,15 +117,12 @@ export const AgentProfileSection = ({
 
   return (
     <SectionCard
-      id="agentProfile"
-      title="Agent behaviour"
-      description="What the agent says, in which languages, and what it must never promise. These words are read out to patients, so they are stored exactly as written."
-      missingCount={missingCount}
+      title="Greeting and tone"
+      source="records"
+      description="What the AI receptionist says, in which languages, and what it must never promise. These words are read out to patients exactly as written."
+      missing={missing}
       canWrite={canWrite}
-      saving={saving}
-      error={error}
-      success={success}
-      onSubmit={canWrite ? submit : undefined}
+      form={section}
     >
       <TextAreaField
         label="Greeting"
@@ -148,18 +143,25 @@ export const AgentProfileSection = ({
           {...register('languages')}
         />
 
-        <SelectField
-          label="Tone"
-          placeholder="Not decided"
-          disabled={!canWrite}
-          error={fieldError('tone')}
-          options={AGENT_TONES.map((tone) => ({
-            value: tone,
-            label: tone.charAt(0) + tone.slice(1).toLowerCase(),
-          }))}
-          {...register('tone' as never, {
-            setValueAs: (value: unknown) => (value === '' ? null : value),
-          })}
+        <Controller
+          control={form.control}
+          name="tone"
+          render={({ field }) => (
+            <SelectField
+              label="Tone"
+              placeholder="Not decided"
+              disabled={!canWrite}
+              error={fieldError('tone')}
+              options={AGENT_TONES.map((tone) => ({
+                value: tone,
+                label: tone.charAt(0) + tone.slice(1).toLowerCase(),
+              }))}
+              value={field.value ?? ''}
+              onChange={(value) => {
+                field.onChange(value === '' ? null : value);
+              }}
+            />
+          )}
         />
       </div>
 
