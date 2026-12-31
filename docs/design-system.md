@@ -219,8 +219,19 @@ works from a 320px phone up to a 1920px monitor. The breakpoints are Tailwind's 
   over icon-only action buttons (2026-12-02).
 - **Check at 320, 375, 768, 1280 and 1920 pixels** before calling a screen done.
 
-The console (`apps/admin-web`) has not had this pass. Its shell and `Table` are separate copies
-(D-009), so the same work has to be repeated there.
+### The console (2026-12-31)
+
+`apps/admin-web` follows the rules above in its own copies of the shell, `Table` and controls
+(D-009), and works from 320px to 2560px. It differs in these ways:
+
+- **Two more variants in its `theme.css`**: `touch` (below 768px, or any screen worked with a
+  finger, because a tablet is as wide as a laptop) and `short` (under 480px high, a phone held
+  sideways). Write `touch:h-10` beside the desktop size for a 40px target. A control that must
+  stay small to the eye grows its tappable area with `touch:after:` instead.
+- **Text in a field is 16px on a touch screen**, set once in `theme.css`, because an iPhone zooms
+  the page in when a field with smaller text takes the focus.
+- **Names of doctors and services wrap** onto a second line and are never cut.
+- **The clinic dashboard does not have these.** It was left as it is on purpose.
 
 ## Accessibility decisions that are not negotiable
 
@@ -236,8 +247,7 @@ The console (`apps/admin-web`) has not had this pass. Its shell and `Table` are 
 
 - **No dark mode.** Deliberate, and the token structure is ready for it.
 - **The prototype is desktop-only.** Its `body` sets `min-width: 1180px` and its stage
-  `1920px`. The clinic dashboard now has its own responsive rules (see Responsive layout). The
-  console does not yet, and a narrow viewport there is untested.
+  `1920px`. Both applications now have their own responsive rules (see Responsive layout).
 - **No disabled or hover state was specified for anything but buttons and the accent.** Those
   were derived.
 - **Only seven components exist.** Tables, the calendar, dialogs, toasts, badges and the date
