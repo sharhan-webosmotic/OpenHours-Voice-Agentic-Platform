@@ -547,6 +547,15 @@ const RECIPES = new Map<string, (token: string) => Promise<number>>([
       ).status,
   ],
   [
+    'DELETE /api/v1/platform/team/:userId',
+    async (token) =>
+      (
+        await request(app)
+          .delete(`/api/v1/platform/team/${uuidV7()}`)
+          .set('Authorization', `Bearer ${token}`)
+      ).status,
+  ],
+  [
     'POST /api/v1/platform/team/:userId/password',
     async (token) =>
       (
@@ -1141,6 +1150,7 @@ const EXPECTED_CELLS: Readonly<Record<string, `${Resource}:${Action}`>> = {
   'GET /api/v1/platform/team': 'platform_users:read',
   'POST /api/v1/platform/team': 'platform_users:write',
   'PATCH /api/v1/platform/team/:userId': 'platform_users:write',
+  'DELETE /api/v1/platform/team/:userId': 'platform_users:write',
   'POST /api/v1/platform/team/:userId/password': 'platform_users:write',
 };
 

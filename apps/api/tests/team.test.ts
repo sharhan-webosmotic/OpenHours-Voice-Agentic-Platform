@@ -115,13 +115,14 @@ const tokenOf = async (email: string, password = PASSWORD): Promise<string> => {
 };
 
 const as = (token: string) => {
-  const send = (method: 'get' | 'post' | 'patch' | 'put', path: string, body?: object) =>
+  const send = (method: 'get' | 'post' | 'patch' | 'put' | 'delete', path: string, body?: object) =>
     request(app)[method](path).set('Authorization', `Bearer ${token}`).send(body);
   return {
     get: (path: string) => send('get', path),
     post: (path: string, body?: object) => send('post', path, body),
     patch: (path: string, body: object) => send('patch', path, body),
     put: (path: string, body: object) => send('put', path, body),
+    delete: (path: string) => send('delete', path),
   };
 };
 
@@ -347,6 +348,61 @@ describe('changing what a person may do', () => {
 
     expect((await as(superToken).patch(login, { active: false })).status).toBe(404);
     expect((await as(superToken).post(`${login}/password`)).status).toBe(404);
+  });
+});
+
+describe('deleting a person', () => {
+  it('needs their access removed first, keeps what they did, and frees their email', async () => {
+    const { id, email } = await internalWith({ clinics: ['read'] });
+    const path = `${TEAM}/${id}`;
+
+    expect((await as(superToken).delete(path)).status).toBe(409);
+    expect((await as(superToken).patch(path, { active: false })).status).toBe(204);
+    const before = await auditOf(id);
+    expect((await as(superToken).delete(path)).status).toBe(204);
+
+    const { items } = jsonBody<{ items: Member[] }>(await as(superToken).get(TEAM));
+    expect(items.map(({ userId }) => userId)).not.toContain(id);
+    expect((await as(superToken).delete(path)).status).toBe(404);
+    const after = await auditOf(id);
+    expect(after).toHaveLength(before.length + 1);
+    expect(after.map(({ action }) => action)).toContain('platform_user.deleted');
+    expect(JSON.stringify(after)).not.toContain(email);
+
+    const again = await as(superToken).post(TEAM, {
+      fullName: 'Back Again',
+      email,
+      role: 'INTERNAL_ADMIN',
+      grants: {},
+    });
+    expect(again.status).toBe(201);
+    expect(jsonBody<Handover>(again).userId).not.toBe(id);
+  });
+
+  it('keeps somebody a record of looking at patient names points at', async () => {
+    const { id } = await internalWith({ clinics: ['read'], patients: ['read'] });
+    await asPlatform(ownerClient(), (tx) =>
+      tx.supportSession.create({
+        data: {
+          id: uuidV7(),
+          organisationId: clinic.organisationId,
+          platformUserId: id,
+          reason: 'A synthetic reason for a test',
+          expiresAt: new Date(),
+        },
+      }),
+    );
+    await as(superToken).patch(`${TEAM}/${id}`, { active: false });
+
+    const refused = await as(superToken).delete(`${TEAM}/${id}`);
+
+    expect(refused.status).toBe(409);
+    expect(problemBody(refused).detail).toContain('must be kept');
+  });
+
+  it('is not for yourself, or for a clinic’s own login', async () => {
+    expect((await as(superToken).delete(`${TEAM}/${superAdmin.id}`)).status).toBe(409);
+    expect((await as(superToken).delete(`${TEAM}/${String(clinic.ids.users)}`)).status).toBe(404);
   });
 });
 
