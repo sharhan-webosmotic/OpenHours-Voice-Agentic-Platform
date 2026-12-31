@@ -83,7 +83,7 @@ export const ADMIN_AREAS = {
   },
   people: {
     group: 'Clinics',
-    label: 'Owner and staff',
+    label: 'Clinic owner',
     note: 'Write adds an owner.',
     resource: 'clinic_users',
     actions: ['read', 'write'],

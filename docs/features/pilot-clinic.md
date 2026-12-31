@@ -105,8 +105,9 @@ scope and is the thing to revisit when branches arrive.
 
 ### The owner's login, the prompt and the secrets, on the clinic page
 
-- **Owner and staff** lists who can sign in to the clinic's dashboard: name, email, role and last
-  sign-in, never a password. It reads `GET /organisations/:id/users`. It also creates the owner's
+- **Owner** shows the owner, the only role a clinic signs in with: name, email and last sign-in,
+  never a password. A working sign-in of an older role (manager, doctor, front desk) is counted
+  in one line under it, so access is never hidden. It reads `GET /organisations/:id/users`. It also creates the owner's
   sign-in. The server generates a temporary password by the same code as `pnpm provision:clinic`, stores only its argon2 hash,
   and returns it in that one response, which no cache may keep. The page shows it once with a
   copy button, and closes it only after a tick that it was copied. The owner must replace it at

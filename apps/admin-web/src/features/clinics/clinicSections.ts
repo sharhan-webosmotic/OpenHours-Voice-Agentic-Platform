@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   Stethoscope,
   Users,
-  UsersRound,
+  UserRound,
   type LucideIcon,
 } from 'lucide-react';
 import type { ReadinessSection } from '@clinicai/shared';
@@ -201,9 +201,9 @@ export const CLINIC_TABS = [
       },
       {
         slug: 'people',
-        title: 'Owner and staff',
-        hint: 'Who can sign in',
-        Icon: UsersRound,
+        title: 'Owner',
+        hint: 'Who signs in',
+        Icon: UserRound,
         readiness: null,
         area: 'people',
       },
