@@ -21,4 +21,5 @@ export const ACTIVITY_WORDS: Readonly<Record<ActivityAction, string>> = {
   'platform_user.created': 'Added a person to the team',
   'platform_user.updated': 'Changed a person’s access',
   'platform_user.password_reset': 'Gave a person a new password',
+  'platform_user.deleted': 'Deleted a person from the team',
 };

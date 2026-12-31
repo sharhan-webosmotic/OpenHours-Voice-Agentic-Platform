@@ -26,6 +26,7 @@ export const ACTIVITY_ACTIONS = [
   'platform_user.created',
   'platform_user.updated',
   'platform_user.password_reset',
+  'platform_user.deleted',
 ] as const;
 
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
