@@ -132,7 +132,8 @@ export const DoctorAvailability = ({
                       aria-pressed={doctorId === candidate.id}
                       onClick={() => setSelected(candidate.id)}
                       className={cn(
-                        'flex min-h-14 w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left',
+                        // As tall as the tallest in its row, where they stand side by side.
+                        'flex h-full min-h-14 w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left',
                         doctorId === candidate.id
                           ? 'border-accent bg-accent-surface'
                           : 'border-border-chrome bg-surface hover:border-accent',
@@ -143,15 +144,22 @@ export const DoctorAvailability = ({
                         <span className="break-words font-semibold text-default text-sm">
                           {candidate.fullName}
                         </span>
-                        {candidate.specialty !== null && (
-                          <span className="truncate text-muted text-xs">{candidate.specialty}</span>
-                        )}
-                        {/* Only the exception is marked, and under the name, which stays whole. */}
-                        {!candidate.active && (
-                          <span className="mt-1">
-                            <DoctorStatusBadge active={false} />
-                          </span>
-                        )}
+                        {/* Only the exception is marked, on the specialty's own line, so that it
+                            makes no card taller than the next and leaves the name whole. */}
+                        <span className="flex min-w-0 items-center gap-1.5 text-muted text-xs">
+                          {candidate.specialty !== null && (
+                            <span className="truncate">{candidate.specialty}</span>
+                          )}
+                          {!candidate.active && (
+                            <span className="inline-flex shrink-0 items-center gap-1 font-semibold">
+                              <span
+                                aria-hidden="true"
+                                className="size-1.5 rounded-full bg-subtle"
+                              />
+                              Inactive
+                            </span>
+                          )}
+                        </span>
                       </span>
                     </button>
                   </li>
