@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
-import type { OrganisationStatus } from '@clinicai/shared';
-import { PageHeading } from '../../app/AppShell';
+import { Plus } from 'lucide-react';
+import { Link, useNavigate } from 'react-router';
+import { ORGANISATION_STATUSES, type OrganisationStatus } from '@clinicai/shared';
+import type { OrganisationListItem } from '@clinicai/api-client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
+import { ButtonLink } from '../../components/ui/ButtonLink';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Field } from '../../components/ui/Field';
+import { SelectField } from '../../components/ui/Input';
 import { TableSkeleton } from '../../components/ui/Skeleton';
+import { Avatar } from '../../components/ui/Avatar';
 import { Badge, Cell, Row, Table } from '../../components/ui/Table';
 import { useCan } from '../../lib/useCan';
+import { AGENT_BADGE, STATUS_BADGE } from './clinicLabels';
+import { sectionPath } from './clinicSections';
 import { toProblemDetails, useClinicList } from './useClinics';
 
 /**
@@ -25,24 +31,69 @@ import { toProblemDetails, useClinicList } from './useClinics';
  * a clinic is created mid-browse.
  */
 
-const STATUS_BADGES: Record<OrganisationStatus, 'success' | 'warning' | 'danger'> = {
-  ACTIVE: 'success',
-  SUSPENDED: 'warning',
-  DEACTIVATED: 'danger',
-};
-
 const PAGE_SIZE = 25;
 
-const formatDate = (iso: string): string =>
-  new Date(iso).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' });
+/** One clinic. The whole row opens it; the name is the link a keyboard reaches. */
+const ClinicRow = ({ clinic }: { readonly clinic: OrganisationListItem }) => {
+  const navigate = useNavigate();
+  const { setup } = clinic;
+  const agent = AGENT_BADGE[clinic.voiceAgentState];
+  const status = STATUS_BADGE[clinic.status];
+
+  return (
+    <Row
+      onClick={() => {
+        void navigate(sectionPath(clinic.id));
+      }}
+    >
+      <Cell className="py-5 max-md:col-span-2">
+        <div className="flex items-center gap-3">
+          <Avatar name={clinic.name} />
+          <div className="flex flex-col gap-0.5">
+            <Link
+              to={sectionPath(clinic.id)}
+              className="font-semibold hover:underline"
+              // The row would navigate too, putting the clinic in the history twice.
+              onClick={(event) => {
+                event.stopPropagation();
+              }}
+            >
+              {clinic.name}
+            </Link>
+            {clinic.status !== 'ACTIVE' && (
+              <span className="mt-1">
+                <Badge kind={status.kind}>{status.text}</Badge>
+              </span>
+            )}
+          </div>
+        </div>
+      </Cell>
+      <Cell className="py-5 max-md:col-span-2">
+        <Badge kind={agent.kind}>{agent.text}</Badge>
+      </Cell>
+      <Cell muted>
+        <span className="whitespace-nowrap">
+          <span className="md:sr-only">Setup </span>
+          {setup.ready
+            ? 'Finished'
+            : `${String(setup.satisfiedCount)} of ${String(setup.totalCount)} done`}
+        </span>
+      </Cell>
+      <Cell muted>
+        <span className="whitespace-nowrap">{clinic.clinicPhone ?? 'No phone number'}</span>
+      </Cell>
+    </Row>
+  );
+};
 
 export const ClinicsListPage = () => {
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
+  const [status, setStatus] = useState<OrganisationStatus | ''>('');
   /** Cursors already used, so "previous" can walk back. The first page has no cursor. */
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
 
-  const canCreate = useCan('organisations', 'write');
+  const canCreate = useCan('clinics', 'write');
   const cursor = cursors[cursors.length - 1];
 
   /**
@@ -60,27 +111,25 @@ export const ClinicsListPage = () => {
     };
   }, [search]);
 
-  // A new search starts a new sequence of pages: keeping the old cursor would ask for the
+  // A new search or filter starts a new sequence of pages: keeping the old cursor would ask for the
   // page after a row that the new filter may not even return.
   useEffect(() => {
     setCursors([undefined]);
-  }, [debounced]);
+  }, [debounced, status]);
 
   const { data, isPending, isError, error, refetch, isFetching } = useClinicList({
     q: debounced === '' ? undefined : debounced,
+    status: status === '' ? undefined : status,
     cursor,
     limit: PAGE_SIZE,
   });
 
+  const filtered = debounced !== '' || status !== '';
+
   return (
     <>
-      <PageHeading
-        title="Clinics"
-        description="Every clinic on the platform, and how far each one is from going live."
-      />
-
-      <div className="mb-4 flex items-end justify-between gap-4">
-        <div className="w-full max-w-sm">
+      <div className="mb-5 flex flex-wrap items-end gap-3">
+        <div className="w-full sm:max-w-xs">
           <Field
             label="Search"
             type="search"
@@ -91,20 +140,33 @@ export const ClinicsListPage = () => {
             }}
           />
         </div>
+        <div className="w-full sm:w-44">
+          <SelectField
+            label="Status"
+            placeholder="All"
+            value={status}
+            options={ORGANISATION_STATUSES.map((value) => ({
+              value,
+              label: STATUS_BADGE[value].text,
+            }))}
+            onChange={(value) => {
+              setStatus(value as OrganisationStatus | '');
+            }}
+          />
+        </div>
 
-        {/*
-          Hidden when the role may not create, which is cosmetic only: the API refuses an
-          INTERNAL_ADMIN this action because the matrix gives that role read on
-          `organisations`, and typing the path reaches a form whose submit is refused.
-        */}
+        {/* Hidden when the role may not create, which is cosmetic only: the API decides. */}
         {canCreate && (
-          <Link to="/clinics/new">
-            <Button>Add clinic</Button>
-          </Link>
+          <div className="sm:ml-auto">
+            <ButtonLink to="/clinics/new">
+              <Plus size={16} aria-hidden="true" />
+              Add clinic
+            </ButtonLink>
+          </div>
         )}
       </div>
 
-      {isPending && <TableSkeleton label="Loading the clinics" columns={5} />}
+      {isPending && <TableSkeleton label="Loading the clinics" columns={4} />}
 
       {isError && (
         <div className="flex flex-col items-start gap-3">
@@ -124,29 +186,26 @@ export const ClinicsListPage = () => {
 
       {data !== undefined && data.items.length === 0 && (
         <EmptyState
-          title={debounced === '' ? 'No clinics yet' : 'Nothing matched that search'}
+          title={filtered ? 'No clinics match' : 'No clinics yet'}
           body={
-            debounced === ''
-              ? 'A clinic is created here by hand, then configured section by section before its voice agent goes live.'
-              : 'Try part of the clinic name, or the phone number without the country code.'
+            filtered
+              ? 'Try part of the clinic name, the phone number without the country code, or another status.'
+              : 'Add a clinic here, then give it an AI agent.'
           }
           action={
-            debounced === '' ? (
-              canCreate ? (
-                <Link to="/clinics/new">
-                  <Button>Add the first clinic</Button>
-                </Link>
-              ) : undefined
-            ) : (
+            filtered ? (
               <Button
                 kind="secondary"
                 onClick={() => {
                   setSearch('');
+                  setStatus('');
                 }}
               >
-                Clear the search
+                Clear the filters
               </Button>
-            )
+            ) : canCreate ? (
+              <ButtonLink to="/clinics/new">Add the first clinic</ButtonLink>
+            ) : undefined
           }
         />
       )}
@@ -155,53 +214,42 @@ export const ClinicsListPage = () => {
         <>
           <Table
             caption="Clinics on the platform, newest first"
-            head={['Clinic', 'Status', 'Phone', 'Created']}
+            head={['Clinic', 'AI agent', 'Setup', 'Clinic phone']}
+            stacked
           >
             {data.items.map((clinic) => (
-              <Row key={clinic.id}>
-                <Cell>
-                  <Link to={`/clinics/${clinic.id}`} className="font-semibold hover:underline">
-                    {clinic.name}
-                  </Link>
-                </Cell>
-                <Cell>
-                  <Badge kind={STATUS_BADGES[clinic.status]}>{clinic.status.toLowerCase()}</Badge>
-                </Cell>
-                {/* A clinic with no number recorded says so, rather than showing a gap. */}
-                <Cell muted={clinic.clinicPhone === null}>
-                  {clinic.clinicPhone ?? 'Not recorded'}
-                </Cell>
-                <Cell muted>{formatDate(clinic.createdAt)}</Cell>
-              </Row>
+              <ClinicRow key={clinic.id} clinic={clinic} />
             ))}
           </Table>
 
-          <div className="mt-4 flex items-center gap-3">
-            <Button
-              kind="secondary"
-              disabled={cursors.length === 1 || isFetching}
-              onClick={() => {
-                setCursors((previous) => previous.slice(0, -1));
-              }}
-            >
-              Previous
-            </Button>
-            <Button
-              kind="secondary"
-              disabled={data.nextCursor === null || isFetching}
-              onClick={() => {
-                setCursors((previous) =>
-                  data.nextCursor === null ? previous : [...previous, data.nextCursor],
-                );
-              }}
-            >
-              Next
-            </Button>
-            <span className="text-xs text-muted">
-              Page {cursors.length}
-              {isFetching && ', loading'}
-            </span>
-          </div>
+          {(cursors.length > 1 || data.nextCursor !== null) && (
+            <div className="mt-4 flex items-center gap-3">
+              <Button
+                kind="secondary"
+                disabled={cursors.length === 1 || isFetching}
+                onClick={() => {
+                  setCursors((previous) => previous.slice(0, -1));
+                }}
+              >
+                Previous
+              </Button>
+              <Button
+                kind="secondary"
+                disabled={data.nextCursor === null || isFetching}
+                onClick={() => {
+                  setCursors((previous) =>
+                    data.nextCursor === null ? previous : [...previous, data.nextCursor],
+                  );
+                }}
+              >
+                Next
+              </Button>
+              <span className="text-xs text-muted">
+                Page {cursors.length}
+                {isFetching && ', loading'}
+              </span>
+            </div>
+          )}
         </>
       )}
     </>
