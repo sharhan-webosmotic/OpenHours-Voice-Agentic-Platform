@@ -125,7 +125,7 @@ export const getSettings = async (
   mailer: Mailer,
   now: Date = new Date(),
 ): Promise<WeeklyReportSettingsView> => {
-  requirePermission('organisations', 'read', principal);
+  requirePermission('organisations', 'read', principal, 'weekly_report:read');
   const clinic = await withClinicScope(
     principal,
     organisationId,
@@ -147,7 +147,7 @@ export const updateSettings = async (
   input: WeeklyReportSettingsInput,
   now: Date = new Date(),
 ): Promise<void> => {
-  requirePermission('organisations', 'write', principal);
+  requirePermission('organisations', 'write', principal, 'weekly_report:update');
   await withClinicScope(principal, organisationId, 'weekly_report.settings.updated', async (db) => {
     const clinic = await reachable(db, organisationId);
     // Unique, in the order given: the same inbox twice would get the email twice.
@@ -194,7 +194,7 @@ export const sendTest = async (
   readonly sentTo: number;
   readonly week: { readonly firstDay: string; readonly lastDay: string };
 }> => {
-  requirePermission('organisations', 'write', principal);
+  requirePermission('organisations', 'write', principal, 'weekly_report:update');
 
   const { report, recipients } = await withClinicScope(
     principal,

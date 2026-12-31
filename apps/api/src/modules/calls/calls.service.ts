@@ -189,7 +189,7 @@ export const list = async (
   readonly nextCursor: string | null;
   readonly total: number;
 }> => {
-  const scope = requirePermission('call_history', 'read', principal);
+  const scope = requirePermission('call_history', 'read', principal, 'calls:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'calls.list', async (db) => {
@@ -247,7 +247,7 @@ export const get = async (
   requestedOrganisationId: string | undefined,
   callId: string,
 ): Promise<CallDetail> => {
-  const scope = requirePermission('call_history', 'read', principal);
+  const scope = requirePermission('call_history', 'read', principal, 'calls:read');
   const organisationId = organisationInScope(principal, requestedOrganisationId);
 
   return withOrganisationScope(principal, organisationId, 'calls.read', async (db) => {
