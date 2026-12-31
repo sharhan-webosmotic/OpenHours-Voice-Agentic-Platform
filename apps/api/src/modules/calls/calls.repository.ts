@@ -2,6 +2,7 @@ import type { TenantDb } from '../../db/tenant-client.js';
 import type {
   CallDirection,
   CallEndedBy,
+  CallOutcome,
   CallStatus,
   CallTranscriptRole,
   CallVerification,
@@ -519,3 +520,28 @@ export const fillOutputs = async (
 
   return summary + callerName;
 };
+
+/** What the call led to and the appointment it concerns. Only ever fills an empty outcome. */
+export const setOutcome = async (
+  db: TenantDb,
+  organisationId: string,
+  callId: string,
+  result: { readonly outcome: CallOutcome; readonly appointmentId: string },
+): Promise<void> => {
+  await db.call.updateMany({
+    where: { id: callId, organisationId, outcome: 'NONE' },
+    data: { outcome: result.outcome, appointmentId: result.appointmentId },
+  });
+};
+
+/** Calls with no outcome, in every clinic, newest first. For the one-off backfill. Ids only. */
+export const withoutOutcome = async (
+  db: TenantDb,
+  take: number,
+): Promise<readonly { readonly id: string; readonly organisationId: string }[]> =>
+  db.call.findMany({
+    where: { outcome: 'NONE' },
+    select: { id: true, organisationId: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take,
+  });

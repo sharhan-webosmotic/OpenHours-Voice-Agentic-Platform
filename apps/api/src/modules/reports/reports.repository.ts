@@ -1,3 +1,4 @@
+import type { ReportBookedBy } from '@clinicai/shared';
 import type { TenantDb } from '../../db/tenant-client.js';
 
 /**
@@ -82,9 +83,18 @@ export const visitHistory = async (
  * report from the newest row down, as it does every other history in the app. A report cut
  * at its row limit therefore keeps the newest rows and drops the oldest.
  */
-export const appointmentsInWindow = async (db: TenantDb, organisationId: string, window: Window) =>
+export const appointmentsInWindow = async (
+  db: TenantDb,
+  organisationId: string,
+  window: Window,
+  bookedBy?: ReportBookedBy,
+) =>
   db.appointment.findMany({
-    where: { organisationId, startAt: { gte: window.start, lt: window.end } },
+    where: {
+      organisationId,
+      startAt: { gte: window.start, lt: window.end },
+      ...(bookedBy === undefined ? {} : { source: bookedBy }),
+    },
     select: {
       id: true,
       patientId: true,

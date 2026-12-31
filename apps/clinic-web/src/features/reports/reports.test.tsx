@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReportDocument } from '@clinicai/api-client';
-import { renderWith, stubClient, toasts, user, type StubRoutes } from '../../test-support/harness';
+import {
+  chooseOption,
+  renderWith,
+  stubClient,
+  toasts,
+  user,
+  type StubRoutes,
+} from '../../test-support/harness';
 import { APPOINTMENT_ID, baseRoutes } from '../../test-support/fixtures';
 import { clinicToday, formatShortDay } from '../../lib/clinicTime';
 import { pickDate } from '../../test-support/datePicker';
@@ -449,10 +456,8 @@ describe('the reports page', () => {
 
   it('previews a quick period as soon as it is chosen, and shows it as chosen', async () => {
     /**
-     * A FIXED DAY, mid-month. The page opens on this month, and on the 7th "This month" and
-     * "Last 7 days" are the same seven days, so "Last 7 days" is rightly already chosen and
-     * this test failed on the 7th of every month (CI, 2026-12-07). Only `Date` is faked, so
-     * the timers user-event and the queries wait on still run.
+     * A FIXED DAY, mid-month, when no two quick periods are the same days. Only `Date` is faked,
+     * so the timers user-event and the queries wait on still run.
      */
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-18T06:30:00.000Z'));
@@ -492,6 +497,89 @@ describe('the reports page', () => {
     await setRange('2020-01-01', '2020-01-31');
 
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it.each([
+    // The day, and the period that is the same days as "This month" on it.
+    ['2026-12-30T06:30:00.000Z', 'Last 30 days'],
+    ['2026-12-07T06:30:00.000Z', 'Last 7 days'],
+    ['2026-12-01T06:30:00.000Z', 'Today'],
+  ])('lights one quick period when two are the same days (%s)', async (now, twin) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(now));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    renderWith(<ReportsPage />, signedIn(), ['/reports']);
+
+    const periods = await screen.findByRole('group', { name: 'Quick periods' });
+    const lit = () =>
+      within(periods)
+        .getAllByRole('button', { pressed: true })
+        .map((button) => button.textContent);
+
+    // It opens on this month, and then whichever of the two was clicked is the one lit.
+    expect(lit()).toEqual(['This month']);
+    await userEvent.click(within(periods).getByRole('button', { name: twin }));
+    expect(lit()).toEqual([twin]);
+    await userEvent.click(within(periods).getByRole('button', { name: 'This month' }));
+    expect(lit()).toEqual(['This month']);
+  });
+
+  it('asks for who booked, in the preview and in the file, and drops it for other reports', async () => {
+    const stub = signedIn({
+      'GET /api/v1/reports/calls': {
+        body: { ...document_, type: 'calls', title: 'Call logs report' },
+      },
+    });
+    renderWith(<ReportsPage />, stub, ['/reports?type=appointments&from=2026-11-01&to=2026-11-30']);
+    const asked = () => stub.calls.requests.map((request) => request.path).at(-1);
+    const period = 'from=2026-11-01&to=2026-11-30';
+
+    await screen.findByRole('article', { name: 'Appointments report preview' });
+    const bookedBy = () => screen.getByRole('combobox', { name: 'Booked by' });
+    expect(bookedBy()).toHaveTextContent('Everyone');
+
+    await chooseOption(bookedBy(), 'AI receptionist');
+    await waitFor(() => {
+      expect(asked()).toBe(`/api/v1/reports/appointments?${period}&bookedBy=VOICE_AGENT`);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    await waitFor(() => {
+      expect(asked()).toBe(`/api/v1/reports/appointments/pdf?${period}&bookedBy=VOICE_AGENT`);
+    });
+
+    // Nobody "books" a call, so the filter goes, and the choice is there on the way back.
+    await userEvent.click(screen.getByRole('radio', { name: 'Call logs' }));
+    await screen.findByRole('article', { name: 'Call logs report preview' });
+    expect(asked()).toBe(`/api/v1/reports/calls?${period}`);
+    expect(screen.queryByRole('combobox', { name: 'Booked by' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Appointments' }));
+    await waitFor(() => {
+      expect(asked()).toBe(`/api/v1/reports/appointments?${period}&bookedBy=VOICE_AGENT`);
+    });
+    await chooseOption(bookedBy(), 'Everyone');
+    await waitFor(() => {
+      expect(asked()).toBe(`/api/v1/reports/appointments?${period}`);
+    });
+  });
+
+  it('opens a shared link with its filter in place', async () => {
+    const stub = signedIn();
+    renderWith(<ReportsPage />, stub, [
+      '/reports?type=appointments&from=2026-11-01&to=2026-11-30&bookedBy=DASHBOARD',
+    ]);
+
+    expect(await screen.findByRole('combobox', { name: 'Booked by' })).toHaveTextContent(
+      'Clinic desk',
+    );
+    expect(stub.calls.requests.map((request) => request.path)).toContain(
+      '/api/v1/reports/appointments?from=2026-11-01&to=2026-11-30&bookedBy=DASHBOARD',
+    );
   });
 
   it('switches the report at once when another is chosen', async () => {

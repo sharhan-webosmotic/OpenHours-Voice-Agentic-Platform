@@ -1,4 +1,4 @@
-import type { ReportType } from '@clinicai/shared';
+import type { ReportBookedBy, ReportType } from '@clinicai/shared';
 import type * as repository from './reports.repository.js';
 import {
   formatClock,
@@ -36,6 +36,16 @@ export const TITLES: Readonly<Record<ReportType, string>> = {
   patients: 'Patients report',
   appointments: 'Appointments report',
   calls: 'Call logs report',
+};
+
+/**
+ * The appointments report's title when it holds only some of them. In the title, because that is
+ * printed on the preview, every page of the PDF and both sheets of the workbook: a file that
+ * left the platform must not be read as every appointment when it is not.
+ */
+const BOOKED_BY_TITLES: Readonly<Record<ReportBookedBy, string>> = {
+  VOICE_AGENT: 'Appointments booked by the AI receptionist',
+  DASHBOARD: 'Appointments booked by the clinic desk',
 };
 
 const count = (value: number): string => value.toLocaleString('en-IN');
@@ -175,6 +185,7 @@ export const buildAppointments = (
   appointments: Rows<typeof repository.appointmentsInWindow>,
   firsts: Rows<typeof repository.firstVisits>,
   timeZone: string,
+  bookedBy?: ReportBookedBy,
 ): Built => {
   let charged = 0;
   const paidBy = { CASH: 0, UPI: 0, CARD: 0 };
@@ -217,7 +228,7 @@ export const buildAppointments = (
     count(rows.filter((row) => row[key] === value).length);
 
   return {
-    title: TITLES.appointments,
+    title: bookedBy === undefined ? TITLES.appointments : BOOKED_BY_TITLES[bookedBy],
     columns: APPOINTMENT_COLUMNS,
     rows,
     rowIds: ordered.map((appointment) => appointment.id),
@@ -316,7 +327,10 @@ export const buildCalls = (
     summary: [
       { label: 'Calls', value: count(rows.length) },
       { label: 'Answered', value: count(answered.length) },
-      { label: 'Missed', value: count(calls.filter((call) => call.status === 'MISSED').length) },
+      {
+        label: 'Missed by the AI receptionist',
+        value: count(calls.filter((call) => call.status === 'MISSED').length),
+      },
       {
         label: 'Patients / new callers',
         value: `${count(rows.filter((row) => row.caller === KNOWN_CALLER).length)} / ${count(rows.filter((row) => row.caller === NEW_CALLER).length)}`,

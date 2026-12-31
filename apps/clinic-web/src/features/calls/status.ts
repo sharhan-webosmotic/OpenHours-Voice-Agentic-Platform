@@ -76,8 +76,8 @@ export const outcomeLabel = (outcome: string): string => {
     case 'TRANSFERRED':
       return 'Transferred';
     default:
-      // `NONE` is the default on every row today. Said plainly, because "none" reads as
-      // "nothing came of the call" and what is true is that nobody has classified it.
+      // `NONE`: no booking, move or cancellation was found for the call (D-049). Said plainly,
+      // because "none" would read as "nothing came of the call", which nobody has judged.
       return 'Not classified';
   }
 };

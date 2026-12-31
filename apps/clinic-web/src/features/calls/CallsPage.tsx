@@ -60,10 +60,9 @@ import { useLive } from '../../lib/live';
  *                                            "New patient" and "Reschedule"
  *   "All outcomes"     what the OUTCOME      Needs attention (flagged by the agent, or ended
  *                      column shows          unanswered), Answered and Missed (2026-12-11).
- *                                            `calls.outcome` exists and nothing writes it
- *                                            yet, so filtering by it would only ever match
- *                                            "Not classified". Ringing and In progress pass
- *                                            in a minute, so they are not offered either
+ *                                            Ringing and In progress pass in a minute, so
+ *                                            they are not offered. `calls.outcome` is written
+ *                                            since D-049; a filter on it has not been asked for
  *
  * ─── THE PROTOTYPE'S BANNER IS GONE, AND ITS REVIEW COLUMN WITH IT ──────────────
  *
