@@ -2,11 +2,14 @@ import {
   ADMIN_ACTIONS,
   ADMIN_AREAS,
   ADMIN_AREA_KEYS,
+  ADMIN_GROUPS,
   EVERY_GRANT,
   READ_ONLY_GRANTS,
   areaAllows,
   clinicsNeeded,
+  hasWholeGroup,
   setAdminGrant,
+  setAdminGroup,
   type AdminAction,
   type AdminArea,
   type AdminGrants,
@@ -15,7 +18,8 @@ import { Button } from '../../components/ui/Button';
 import { Toggle } from '../../components/ui/Toggle';
 
 /**
- * What one internal admin may do: a row for each section and a switch for each action.
+ * What one internal admin may do: a row for each section and a switch for each action. The switch
+ * on a heading is all of them under it.
  *
  * READ COMES WITH EVERY OTHER SWITCH, because a person has to see a section to change it. The rule
  * is in `setAdminGrant`, beside the check the API makes, so the form cannot make what it refuses.
@@ -27,8 +31,6 @@ const ACTION_WORDS: Readonly<Record<AdminAction, string>> = {
   update: 'Update',
   delete: 'Delete',
 };
-
-const GROUPS = [...new Set(ADMIN_AREA_KEYS.map((area) => ADMIN_AREAS[area].group))];
 
 const PRESETS: readonly { readonly label: string; readonly grants: AdminGrants }[] = [
   { label: 'Read everything', grants: READ_ONLY_GRANTS },
@@ -96,16 +98,28 @@ export const PermissionTable = ({
               ))}
             </tr>
           </thead>
-          {GROUPS.map((group) => (
+          {ADMIN_GROUPS.map((group) => (
             <tbody key={group}>
               <tr className="border-border-chrome border-b bg-surface-muted">
                 <th
                   scope="rowgroup"
-                  colSpan={ADMIN_ACTIONS.length + 1}
-                  className="px-4 py-2 text-left font-semibold text-default text-xs max-sm:px-2"
+                  colSpan={ADMIN_ACTIONS.length - 1}
+                  className="px-4 py-1 text-left font-semibold text-default text-xs max-sm:px-2"
                 >
                   {group}
                 </th>
+                <td colSpan={2} className="py-1 pr-4 text-right max-sm:pr-2">
+                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2.5 whitespace-nowrap font-semibold text-muted text-xs">
+                    <span aria-hidden="true">Allow all</span>
+                    <Toggle
+                      aria-label={`Allow all of ${group}`}
+                      checked={hasWholeGroup(grants, group)}
+                      onChange={(event) => {
+                        onChange(setAdminGroup(grants, group, event.target.checked));
+                      }}
+                    />
+                  </label>
+                </td>
               </tr>
               {ADMIN_AREA_KEYS.filter((area) => ADMIN_AREAS[area].group === group).map((area) => {
                 const { label } = ADMIN_AREAS[area];

@@ -77,9 +77,37 @@ describe('the team', () => {
 
     const row = (await screen.findByText('Asha Rao')).closest('tr');
     expect(row).toHaveTextContent('Sees 2 of 18 sections, changes 1');
-    expect(screen.getByText('Lee Kaur').closest('tr')).toHaveTextContent('No access');
+    expect(screen.queryByText('Lee Kaur')).not.toBeInTheDocument();
     expect(screen.getByText('Vik Sen').closest('tr')).toHaveTextContent('Everything');
     expect(screen.getByRole('link', { name: 'Add a person' })).toBeVisible();
+  });
+
+  it('keeps people with no access in a list of their own, where they can be deleted', async () => {
+    const sent = open('/team');
+    await press(/^No access/);
+
+    const row = (await screen.findByText('Lee Kaur')).closest('tr');
+    expect(row).toHaveTextContent('No access');
+    expect(screen.queryByText('Asha Rao')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Lee Kaur' })).toBeVisible();
+
+    await press('Delete Lee Kaur for good');
+    expect(sent).toHaveLength(0);
+    await press('Delete for good');
+    expect(await screen.findByText('Lee Kaur was deleted.')).toBeVisible();
+    expect(sent[0]).toMatchObject({ method: 'DELETE', path: '/api/v1/platform/team/u-4' });
+  });
+
+  it('offers no delete for somebody who has access', async () => {
+    open('/team');
+    expect(await screen.findByRole('link', { name: 'Open Asha Rao' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
+  });
+
+  it('says what the other list is for when nobody is in it', async () => {
+    people = people.slice(0, 2);
+    open('/team?show=no-access');
+    expect(await screen.findByText('Nobody here')).toBeVisible();
   });
 
   it.each(['/team', '/team/new', '/team/u-2'])(
@@ -154,6 +182,28 @@ describe('adding a person', () => {
     expect(await box('Doctor availability: Delete')).not.toBeChecked();
     // A list nobody can add to has no box for it.
     expect(screen.queryByRole('switch', { name: 'Patients: Write' })).not.toBeInTheDocument();
+  });
+
+  it('turns a whole group on or off with the switch on its heading', async () => {
+    open('/team/new');
+    await press('Clear all');
+    const group = await box('Allow all of AI agent');
+    expect(group).not.toBeChecked();
+
+    await userEvent.click(group);
+    expect(await box('Agent and master prompt: Update')).toBeChecked();
+    expect(await box('AI hours: Read')).toBeChecked();
+    // Reached through the clinic list, and nothing else of the clinics.
+    expect(await box('Clinics: Read')).toBeChecked();
+    expect(await box('Clinics: Delete')).not.toBeChecked();
+
+    // One switch off, and the heading no longer says all.
+    await userEvent.click(await box('Common answers: Update'));
+    expect(await box('Allow all of AI agent')).not.toBeChecked();
+
+    await userEvent.click(await box('Allow all of AI agent'));
+    await userEvent.click(await box('Allow all of AI agent'));
+    expect(await box('Agent and master prompt: Read')).not.toBeChecked();
   });
 
   it('has no table for a super admin, who may do everything', async () => {
@@ -236,6 +286,18 @@ describe('one person', () => {
     await waitFor(() => {
       expect(sent[0]?.body).toEqual({ active: true });
     });
+  });
+
+  it('with no access can be deleted from their own page', async () => {
+    const sent = open('/team/u-4');
+    await press('Delete for good');
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete for good' }),
+    );
+
+    expect(await screen.findByText('Lee Kaur was deleted.')).toBeVisible();
+    expect(sent[0]).toMatchObject({ method: 'DELETE', path: '/api/v1/platform/team/u-4' });
+    expect(await screen.findByRole('group', { name: 'Which people' })).toBeVisible();
   });
 
   it('cannot be yourself', async () => {
