@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { registerRoute } from '../../common/route-registry.js';
 import { validate, validatedData } from '../../common/validate.js';
-import { isPlatformRole } from '@clinicai/shared';
+import { ACTIVITY_ACTIONS, isPlatformRole } from '@clinicai/shared';
 import {
   requireAuth,
   requirePasswordChangeComplete,
@@ -11,6 +11,8 @@ import {
 import { currentPrincipal, requirePermission } from '../../common/permissions.js';
 import { withPrincipalScope } from '../../db/principal-scope.js';
 import { organisationIdsWithSessionFor } from '../support-sessions/support-sessions.repository.js';
+import { organisationInScope } from '../../common/organisation-scope.js';
+import { namesFor } from './audit.repository.js';
 import {
   MAX_PAGE_SIZE,
   list,
@@ -29,6 +31,33 @@ export const auditQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(50),
 });
 
+export const activityQuerySchema = z.object({
+  /** One clinic's changes. Every clinic this principal may see when absent. */
+  organisationId: z.uuid().optional(),
+  cursor: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(25),
+});
+
+type ActivityQuery = z.infer<typeof activityQuerySchema>;
+
+export const activityResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      at: z.string(),
+      action: z.enum(ACTIVITY_ACTIONS),
+      /** Null when the person's account no longer exists, or is not this reader's to see. */
+      actorName: z.string().nullable(),
+      /** The member of staff the change was about, for a change to a person. */
+      personName: z.string().nullable(),
+      clinic: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+    }),
+  ),
+  nextCursor: z.uuid().nullable(),
+});
+
+type Activity = z.infer<typeof activityResponseSchema>;
+
 /** Declared on the descriptor and written by the handler. One constant, so they agree. */
 const AUDIT_READ_ACTION = 'audit_log.read';
 
@@ -40,6 +69,18 @@ registerRoute({
   permission: 'audit_log:read',
   // The rows describe PHI access without containing PHI, so reading the trail is itself
   // worth recording.
+  phiSensitive: true,
+  auditAction: AUDIT_READ_ACTION,
+});
+
+registerRoute({
+  method: 'get',
+  path: '/api/v1/audit-logs/activity',
+  summary: 'What the platform team changed, newest first, with the names behind the ids',
+  query: activityQuerySchema,
+  response: activityResponseSchema,
+  permission: 'audit_log:read',
+  // The same trail as above, narrowed, so reading it is recorded in the same way.
   phiSensitive: true,
   auditAction: AUDIT_READ_ACTION,
 });
@@ -67,7 +108,7 @@ export const auditRouter = (): Router => {
       const principal = currentPrincipal();
 
       // Enforced in the service layer, not the controller, and before any query runs.
-      const scope = requirePermission('audit_log', 'read', principal);
+      const scope = requirePermission('audit_log', 'read', principal, 'activity:read');
 
       const { query } = validatedData<
         unknown,
@@ -98,6 +139,22 @@ export const auditRouter = (): Router => {
     },
   );
 
+  router.get(
+    '/activity',
+    requireAuth,
+    requireUser,
+    requirePasswordChangeComplete,
+    validate({ query: activityQuerySchema }),
+    async (req: Request, res: Response) => {
+      const { query } = validatedData<unknown, ActivityQuery>(req);
+      const activity = await readActivity(currentPrincipal(), query);
+
+      // Names of people: not for a shared cache.
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json(activity);
+    },
+  );
+
   return router;
 };
 
@@ -116,21 +173,88 @@ const readPage = async (
   baseFilters: AuditListFilters,
   requestedActorUserId: string | undefined,
 ): Promise<AuditPage> =>
-  withPrincipalScope(principal, 'audit.read', async (db) => {
-    const page = await readUnderScope(db, principal, scope, baseFilters, requestedActorUserId);
+  withPrincipalScope(principal, 'audit.read', (db) =>
+    readAndRecord(db, principal, scope, baseFilters, requestedActorUserId),
+  );
 
-    // Written AFTER the read, so this request's own entry is not inside its own result,
-    // and inside the same transaction, so a failed read records nothing. Counts only:
-    // the filters could name an actor, and an audit row never carries the values it
-    // describes.
-    await record(db, {
-      action: AUDIT_READ_ACTION,
-      entityType: 'audit_log',
-      metadata: { returned: page.items.length, limit: baseFilters.limit ?? 0, scope },
-    });
+/**
+ * The changes behind the admin console's Activity, under the same scope rules as the trail itself.
+ *
+ * NAMES ARE LOOKED UP IN THE SCOPE THE PAGE WAS READ IN. A clinic owner, whose scope is their own
+ * clinic, therefore learns that ClinicAI changed something and not which member of staff did.
+ */
+const readActivity = async (
+  principal: ReturnType<typeof currentPrincipal>,
+  query: ActivityQuery,
+): Promise<Activity> => {
+  const scope = requirePermission('audit_log', 'read', principal, 'activity:read');
+  // A platform role may leave the clinic out, and reads every one its scope allows. A clinic role
+  // naming another clinic is answered as for one that does not exist (rule 7).
+  const organisationId = isPlatformRole(principal.role)
+    ? query.organisationId
+    : organisationInScope(principal, query.organisationId);
 
-    return page;
+  return withPrincipalScope(principal, 'audit.activity', async (db) => {
+    const filters: AuditListFilters = {
+      actions: ACTIVITY_ACTIONS,
+      byPlatform: true,
+      limit: query.limit,
+      ...(organisationId === undefined ? {} : { organisationId }),
+      ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+    };
+    const page = await readAndRecord(db, principal, scope, filters, undefined);
+    const { people, clinics } = await namesFor(db, page.items);
+
+    return {
+      items: page.items.flatMap((row) => {
+        // The query asked for these actions and no other, so nothing is dropped here.
+        const action = ACTIVITY_ACTIONS.find((known) => known === row.action);
+        const name = row.organisationId === null ? undefined : clinics.get(row.organisationId);
+        return action === undefined
+          ? []
+          : [
+              {
+                id: row.id,
+                at: row.createdAt.toISOString(),
+                action,
+                actorName: row.actorUserId === null ? null : (people.get(row.actorUserId) ?? null),
+                personName:
+                  row.entityType === 'user' && row.entityId !== null
+                    ? (people.get(row.entityId) ?? null)
+                    : null,
+                clinic:
+                  row.organisationId === null || name === undefined
+                    ? null
+                    : { id: row.organisationId, name },
+              },
+            ];
+      }),
+      nextCursor: page.nextCursor,
+    };
   });
+};
+
+const readAndRecord = async (
+  db: Parameters<typeof list>[0],
+  principal: ReturnType<typeof currentPrincipal>,
+  scope: ReturnType<typeof requirePermission>,
+  baseFilters: AuditListFilters,
+  requestedActorUserId: string | undefined,
+): Promise<AuditPage> => {
+  const page = await readUnderScope(db, principal, scope, baseFilters, requestedActorUserId);
+
+  // Written AFTER the read, so this request's own entry is not inside its own result,
+  // and inside the same transaction, so a failed read records nothing. Counts only:
+  // the filters could name an actor, and an audit row never carries the values it
+  // describes.
+  await record(db, {
+    action: AUDIT_READ_ACTION,
+    entityType: 'audit_log',
+    metadata: { returned: page.items.length, limit: baseFilters.limit ?? 0, scope },
+  });
+
+  return page;
+};
 
 /** The scope resolution, split out so the audit write above cannot be skipped on a branch. */
 const readUnderScope = async (

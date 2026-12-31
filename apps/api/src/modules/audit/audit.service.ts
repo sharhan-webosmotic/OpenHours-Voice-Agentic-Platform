@@ -146,6 +146,9 @@ export type AuditListFilters = {
   /** Opaque cursor: the id of the last row from the previous page. */
   readonly cursor?: string;
   readonly limit?: number;
+  readonly organisationId?: string;
+  readonly actions?: readonly string[];
+  readonly byPlatform?: boolean;
   /** See audit.repository FindManyArgs.scopedTo. */
   readonly scopedTo?: {
     readonly organisationIds: readonly string[];
@@ -182,6 +185,9 @@ export const list = async (db: TenantDb, filters: AuditListFilters): Promise<Aud
     ...(filters.from === undefined ? {} : { from: filters.from }),
     ...(filters.to === undefined ? {} : { to: filters.to }),
     ...(filters.cursor === undefined ? {} : { cursor: filters.cursor }),
+    ...(filters.organisationId === undefined ? {} : { organisationId: filters.organisationId }),
+    ...(filters.actions === undefined ? {} : { actions: filters.actions }),
+    ...(filters.byPlatform === undefined ? {} : { byPlatform: filters.byPlatform }),
     ...(filters.scopedTo === undefined ? {} : { scopedTo: filters.scopedTo }),
     take: limit + 1,
   });

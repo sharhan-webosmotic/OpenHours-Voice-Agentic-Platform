@@ -152,6 +152,7 @@ describe('platform roles read the trail the matrix grants them', () => {
           passwordHash: await hashPassword(PASSWORD),
           fullName: 'Audit Internal Admin',
           role: 'INTERNAL_ADMIN',
+          adminGrants: { clinics: ['read'], activity: ['read'] },
           status: 'ACTIVE',
         },
       });
@@ -164,8 +165,12 @@ describe('platform roles read the trail the matrix grants them', () => {
 
     // Opening a session is what makes this admin involved with that clinic.
     await openSupportSession({
-      actorUserId: adminId,
-      actorRole: 'INTERNAL_ADMIN',
+      principal: {
+        userId: adminId,
+        role: 'INTERNAL_ADMIN',
+        organisationId: undefined,
+        adminGrants: { patients: ['read'] },
+      },
       organisationId: involved.organisationId,
       reason: 'Establishing involvement with this organisation',
     });
@@ -196,6 +201,7 @@ describe('platform roles read the trail the matrix grants them', () => {
           passwordHash: await hashPassword(PASSWORD),
           fullName: 'Audit Internal Admin Two',
           role: 'INTERNAL_ADMIN',
+          adminGrants: { clinics: ['read'], activity: ['read'] },
           status: 'ACTIVE',
         },
       }),
@@ -210,6 +216,116 @@ describe('platform roles read the trail the matrix grants them', () => {
     // No sessions opened and no actions of its own yet, so the scope is empty. A filter
     // cannot widen a scope.
     expect(jsonBody<AuditPage>(response).items).toHaveLength(0);
+  });
+});
+
+describe('GET /api/v1/audit-logs/activity: what the platform team changed', () => {
+  type Activity = {
+    readonly items: readonly {
+      readonly id: string;
+      readonly action: string;
+      readonly actorName: string | null;
+      readonly clinic: { readonly id: string; readonly name: string } | null;
+    }[];
+    readonly nextCursor: string | null;
+  };
+
+  const activity = (token: string, query = '') =>
+    request(app).get(`/api/v1/audit-logs/activity${query}`).set('Authorization', `Bearer ${token}`);
+
+  const saveFaqs = async (token: string, organisationId: string): Promise<void> => {
+    const response = await request(app)
+      .put(`/api/v1/organisations/${organisationId}/faqs`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ faqs: [] });
+    expect(response.status).toBe(204);
+  };
+
+  let changed: OrganisationGraph;
+  let untouched: OrganisationGraph;
+  let superToken: string;
+
+  beforeAll(async () => {
+    [changed, untouched] = await asPlatform(ownerClient(), async (tx) => [
+      await createOrganisationGraph(tx, 'ActivityChanged'),
+      await createOrganisationGraph(tx, 'ActivityUntouched'),
+    ]);
+    superToken = await loginAs(superAdminEmail);
+    await saveFaqs(superToken, changed.organisationId);
+    await saveFaqs(superToken, changed.organisationId);
+    // The clinic's own change, which is the clinic's Activity log and not this one.
+    await saveFaqs(await loginAs(ownerEmail), org.organisationId);
+  }, 60_000);
+
+  it('names who changed what for which clinic, and leaves the reads out', async () => {
+    const response = await activity(superToken, `?organisationId=${changed.organisationId}`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    // Two saves, and none of the rows that opening the platform scope wrote beside them.
+    const { items } = jsonBody<Activity>(response);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      action: 'clinic_settings.faqs.replaced',
+      actorName: 'Audit Super',
+      clinic: { id: changed.organisationId },
+    });
+    expect(items[0]?.clinic?.name).toContain('ActivityChanged');
+  });
+
+  it('is empty for a clinic the platform team has not changed, or that only changed itself', async () => {
+    for (const { organisationId } of [untouched, org]) {
+      const response = await activity(superToken, `?organisationId=${organisationId}`);
+      expect(jsonBody<Activity>(response).items).toEqual([]);
+    }
+  });
+
+  it('pages without skipping or repeating a change', async () => {
+    const query = `?organisationId=${changed.organisationId}&limit=1`;
+    const first = jsonBody<Activity>(await activity(superToken, query));
+    const second = jsonBody<Activity>(
+      await activity(superToken, `${query}&cursor=${first.nextCursor ?? ''}`),
+    );
+
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0]?.id).not.toBe(first.items[0]?.id);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('shows an INTERNAL_ADMIN nothing of a clinic they have had nothing to do with', async () => {
+    const email = `audit.activity.${Date.now()}@test.invalid`;
+    await asPlatform(ownerClient(), async (tx) =>
+      tx.user.create({
+        data: {
+          id: uuidV7(),
+          organisationId: null,
+          email,
+          passwordHash: await hashPassword(PASSWORD),
+          fullName: 'Audit Activity Admin',
+          role: 'INTERNAL_ADMIN',
+          adminGrants: { activity: ['read'], answers: ['read', 'update'] },
+          status: 'ACTIVE',
+        },
+      }),
+    );
+    const token = await loginAs(email);
+    const about = `?organisationId=${changed.organisationId}`;
+
+    expect(jsonBody<Activity>(await activity(token, about)).items).toEqual([]);
+    // Their own change is theirs to see, and still not the other person's.
+    await saveFaqs(token, changed.organisationId);
+    const { items } = jsonBody<Activity>(await activity(token, about));
+    expect(items.map((item) => item.actorName)).toEqual(['Audit Activity Admin']);
+  });
+
+  it('tells a clinic owner what was changed, not by whom, and nothing of another clinic', async () => {
+    await saveFaqs(superToken, org.organisationId);
+    const token = await loginAs(ownerEmail);
+    const { items } = jsonBody<Activity>(await activity(token));
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ actorName: null, clinic: { id: org.organisationId } });
+    expect((await activity(token, `?organisationId=${changed.organisationId}`)).status).toBe(404);
   });
 });
 
