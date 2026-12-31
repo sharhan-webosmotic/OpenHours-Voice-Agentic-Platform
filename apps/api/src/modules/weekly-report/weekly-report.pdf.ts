@@ -1,10 +1,9 @@
 import PDFDocument from 'pdfkit';
+import { BRAND_GRADIENT, COLOURS, SIGN_OFF } from '../../email/branded-email.js';
 import { LOGO_ATTACHMENT } from '../../email/logo.js';
 import {
   attentionLine,
-  BRAND_GRADIENT,
   CLOSING,
-  COLOURS,
   dayBars,
   dayKey,
   dayLine,
@@ -14,7 +13,6 @@ import {
   resultsOf,
   type Result,
   SECTIONS,
-  SIGN_OFF,
   splitsOf,
   summary,
   TITLE,

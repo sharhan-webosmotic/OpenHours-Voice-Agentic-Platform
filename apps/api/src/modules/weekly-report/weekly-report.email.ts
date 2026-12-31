@@ -1,6 +1,6 @@
 import { addDays } from '@clinicai/shared';
+import { COLOURS, renderBrandedHtml, SIGN_OFF } from '../../email/branded-email.js';
 import { escapeHtml } from '../../email/escape-html.js';
-import { LOGO_CID } from '../../email/logo.js';
 import type { ReportWeek, WeekFigures, WeeklyReport } from './weekly-report.figures.js';
 
 /**
@@ -14,8 +14,8 @@ import type { ReportWeek, WeekFigures, WeeklyReport } from './weekly-report.figu
  * It does not say what would have been lost without the AI, or that the clinic was closed, because
  * neither is measured. A quieter week is stated in the same tone as a busy one.
  *
- * Tables and inline styles, because that is what mail apps render, and a plain-text twin. The one
- * style block fits it to a phone. SMALL ENOUGH TO READ WITHOUT SCROLLING: few lines with
+ * The header, the sign-off and the foot are every ClinicAI email's (branded-email.ts), and there is
+ * a plain-text twin. SMALL ENOUGH TO READ WITHOUT SCROLLING: few lines with
  * room around them, rather than many lines close together. Totals only: nothing names a patient.
  */
 
@@ -224,8 +224,6 @@ export const SECTIONS = {
 } as const;
 
 export const CLOSING = 'Thank you for trusting ClinicAI with your patients’ calls.';
-export const SIGN_OFF = ['Kind regards,', 'The ClinicAI Team'] as const;
-
 export const FOOTNOTE =
   'Appointments and amounts are for visits during the week, including those booked earlier, as on ' +
   'the Reports page of your dashboard. This report contains totals only. It does not include patient names ' +
@@ -334,33 +332,6 @@ export const resultsOf = ({
 export const subjectOf = (report: WeeklyReport): string =>
   `Weekly Performance Report | ${report.clinicName} | ${shortWeek(report.week)}`;
 
-/**
- * The clinic dashboard's theme (apps/clinic-web/src/styles/tokens.css), as values: mail apps read
- * no variables. A change to the theme there is made here too.
- */
-export const COLOURS = {
-  navy: '#0a2540',
-  brand: '#0a649f',
-  accent: '#0b78bd',
-  soft: '#cfe4f4',
-  ink: '#0b1a2c',
-  muted: '#475467',
-  quiet: '#8a94a6',
-  border: '#e4e7ec',
-  panel: '#f8f9fb',
-  highlight: '#e3f0f9',
-  page: '#f2f4f7',
-  white: '#ffffff',
-} as const;
-
-/** The dashboard's brand gradient, dark to light: where each colour sits, 0 to 1. */
-export const BRAND_GRADIENT = [
-  [0, '#06101c'],
-  [0.42, COLOURS.navy],
-  [0.78, '#08507f'],
-  [1, COLOURS.accent],
-] as const;
-
 /** One result as a sentence, for the plain-text email. */
 const resultLine = ({ label, value, outOf, context }: Result): string =>
   `${label}: ${value}${outOf === '' ? '' : ` ${outOf}`}. ${context}.`;
@@ -404,45 +375,24 @@ const card = (result: Result): string =>
   `<td class="box" width="48%" valign="top" style="background:${COLOURS.white};border:1px solid ${COLOURS.border};border-radius:12px;padding:16px 20px;">` +
   `${resultBlock(result, { number: 24, outOf: 15, bar: 6 }, COLOURS.highlight)}</td>`;
 
-/** The mark. Its name is written beside it, so it says nothing itself to a screen reader. */
-const LOGO = `<img src="cid:${LOGO_CID}" width="44" height="44" alt="" style="display:block;border:0;">`;
-
-const GRADIENT_CSS = `linear-gradient(110deg,${BRAND_GRADIENT.map(
-  ([at, colour]) => `${colour} ${String(at * 100)}%`,
-).join(',')})`;
-
-/** Who it is from, in words only: the mark is at the top. */
-const signature = (): string =>
-  `<div style="margin-top:18px;padding-top:16px;border-top:1px solid ${COLOURS.border};">` +
-  `<div style="font-size:13px;line-height:1.5;color:${COLOURS.muted};">${escapeHtml(SIGN_OFF[0])}</div>` +
-  `<div style="font-size:15px;line-height:1.4;font-weight:bold;">${escapeHtml(SIGN_OFF[1])}</div></div>`;
-
 export const renderHtml = (report: WeeklyReport): string => {
   const [main, second, third] = resultsOf(report);
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(subjectOf(report))}</title>
-<style>@media (max-width:560px){.pad{padding-left:18px!important;padding-right:18px!important}.box{padding:14px!important}.row{display:block!important;white-space:normal!important;width:auto!important;text-align:left!important}.week{padding:12px 0 0!important}.label{min-height:39px}}</style></head>
-<body style="margin:0;padding:0;background:${COLOURS.page};">
-<div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(resultLine(main))}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${COLOURS.page};"><tr><td align="center" style="padding:16px 12px;">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:${COLOURS.white};border:1px solid ${COLOURS.border};border-radius:12px;overflow:hidden;font-family:Inter,'Segoe UI',Arial,Helvetica,sans-serif;color:${COLOURS.ink};text-align:left;">
-<tr><td class="pad" bgcolor="${COLOURS.navy}" style="background-color:${COLOURS.navy};background-image:${GRADIENT_CSS};padding:20px 28px;color:${COLOURS.white};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td class="row"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="44" valign="middle" style="padding-right:14px;">${LOGO}</td>
-<td valign="middle" style="color:${COLOURS.white};"><div style="font-size:13px;line-height:1.4;font-weight:bold;">Clinic<span style="color:${COLOURS.soft};">AI</span></div>
-<h1 style="margin:1px 0 0;font-size:19px;line-height:1.3;font-weight:bold;color:${COLOURS.white};">${escapeHtml(TITLE)}</h1>
-<div style="font-size:13px;line-height:1.5;">${escapeHtml(report.clinicName)}</div></td></tr></table></td>
-<td class="row week" align="right" style="padding-left:12px;"><div style="display:inline-block;background:${COLOURS.white};border-radius:10px;padding:7px 12px;text-align:left;font-size:14px;line-height:1.4;font-weight:bold;color:${COLOURS.brand};"><span style="font-size:12px;font-weight:normal;color:${COLOURS.ink};">${WEEK_LABEL}</span><br>${escapeHtml(weekLabel(report))}</div></td></tr></table></td></tr>
-<tr><td class="pad" style="padding:22px 28px;">
-<p style="margin:0 0 10px;font-size:14px;line-height:1.5;">${escapeHtml(greeting(report))}</p>
+  return renderBrandedHtml({
+    subject: subjectOf(report),
+    preview: resultLine(main),
+    title: TITLE,
+    subtitle: report.clinicName,
+    footnote: EMAIL_FOOTNOTE,
+    asideHtml: `<td class="row week" align="right" style="padding-left:12px;"><div style="display:inline-block;background:${COLOURS.white};border-radius:10px;padding:7px 12px;text-align:left;font-size:14px;line-height:1.4;font-weight:bold;color:${COLOURS.brand};"><span style="font-size:12px;font-weight:normal;color:${COLOURS.ink};">${WEEK_LABEL}</span><br>${escapeHtml(weekLabel(report))}</div></td>`,
+    bodyHtml: `<p style="margin:0 0 10px;font-size:14px;line-height:1.5;">${escapeHtml(greeting(report))}</p>
 <h2 style="margin:0;font-size:17px;line-height:1.4;font-weight:bold;">${escapeHtml(openingOf(report))}</h2>
 <div style="height:18px;font-size:0;line-height:0;">&nbsp;</div>
 ${mainFigure(main)}
 <div style="height:16px;font-size:0;line-height:0;">&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${card(second)}<td width="4%" style="font-size:0;line-height:0;">&nbsp;</td>${card(third)}</tr></table>
-<p style="margin:20px 0 0;font-size:14px;line-height:1.6;">${escapeHtml(ATTACHED)}</p>
-${signature()}</td></tr>
-<tr><td class="pad" style="padding:12px 28px;background:${COLOURS.panel};border-top:1px solid ${COLOURS.border};font-size:12px;line-height:1.5;color:${COLOURS.muted};">${escapeHtml(EMAIL_FOOTNOTE)}</td></tr>
-</table></td></tr></table></body></html>`;
+<p style="margin:20px 0 0;font-size:14px;line-height:1.6;">${escapeHtml(ATTACHED)}</p>`,
+  });
 };
 
 export const renderText = (report: WeeklyReport): string =>
