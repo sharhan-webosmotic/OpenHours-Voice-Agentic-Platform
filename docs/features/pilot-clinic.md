@@ -161,8 +161,11 @@ its form. `packages/shared/src/admin-access.ts` lists the sections.
 **Team**, for a super admin only, lists everybody who can sign in to the console.
 
 - **Add a person**: name, email, role, and for an internal admin what they may do. It starts at
-  reading everything and changing nothing. The temporary password is shown once, to hand over.
-- **A person's page** changes their role or sections, gives an internal admin a new temporary
+  reading everything and changing nothing. The temporary password is emailed to them and not shown.
+  It uses the weekly report's mailbox (`REPORT_EMAIL_*`), and links to `ADMIN_WEB_URL` when that is
+  set. The super admin is emailed a
+  confirmation without the password. With no mailbox, or when the email fails, the password is shown once with the reason.
+- **A person's page** changes their role or sections, emails an internal admin a new temporary
   password, and removes or gives back their access. A change of sections works at their next
   request. A new role, a new password or no access also signs them out.
 - **Nobody can change their own access.** Another super admin has to.

@@ -52,6 +52,9 @@ const trustProxySchema = z
 /** The clinic dashboard's local address (docs/features/sign-in.md). */
 const LOCAL_CLINIC_WEB_URL = 'http://app.clinicai.localhost:5173';
 
+/** The admin console's local address (docs/features/sign-in.md). */
+const LOCAL_ADMIN_WEB_URL = 'http://admin.clinicai.localhost:5174';
+
 const configSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -261,7 +264,7 @@ const configSchema = z
     REPORT_PDF_DELIVERY: z.enum(['inline', 'storage']).default('inline'),
 
     /**
-     * The mailbox the weekly report is sent from (D-048), over SMTP: for Gmail, smtp.gmail.com,
+     * The mailbox the weekly report and a team member's sign-in email are sent from (D-048), over SMTP: for Gmail, smtp.gmail.com,
      * port 465, the address, and an APP PASSWORD (never the account's own password). All empty
      * means email is not configured: the weekly report is not sent and its test answers that it
      * cannot be. `json` as the host is the in-memory transport the tests use, which sends nothing.
@@ -280,6 +283,12 @@ const configSchema = z
      * developer's machine. Elsewhere it falls back to the local dashboard address.
      */
     CLINIC_WEB_URL: z.url({ protocol: /^https?$/ }).optional(),
+
+    /**
+     * Where the admin console is served, for the link in a new team member's sign-in email.
+     * Optional in production too: without it the email is sent and simply has no link.
+     */
+    ADMIN_WEB_URL: z.url({ protocol: /^https?$/ }).optional(),
 
     /** How many days of database dumps to keep in the backups bucket. */
     BACKUP_RETENTION_DAYS: z.coerce.number().int().positive().max(3650).default(30),
@@ -387,6 +396,8 @@ const configSchema = z
   .transform((value) => ({
     ...value,
     CLINIC_WEB_URL: value.CLINIC_WEB_URL ?? LOCAL_CLINIC_WEB_URL,
+    ADMIN_WEB_URL:
+      value.ADMIN_WEB_URL ?? (value.NODE_ENV === 'production' ? undefined : LOCAL_ADMIN_WEB_URL),
   }));
 
 export type Config = Readonly<z.infer<typeof configSchema>>;

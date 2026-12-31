@@ -87,8 +87,8 @@ half signed in: refused at the screen and holding a credential that works.
 
 ## First sign-in with a temporary password
 
-There is no email provider (D-003), so a new user is created with a one-time password handed
-over out of band, stored only as an argon2 hash, with `mustChangePassword` set.
+A new user is created with a one-time password (D-003). It is emailed to a person on the ClinicAI
+team, and handed over out of band to a clinic's owner. It is stored only as an argon2 hash, with `mustChangePassword` set.
 
 Until it is replaced, the API refuses that user **every route but four**: `GET /auth/me` to
 discover the state, `POST /auth/change-password` to leave it, and refresh and logout. The
@@ -285,7 +285,7 @@ new role, new sections or removed access takes effect at once (D-050).
 comes from `pnpm bootstrap:super-admin`. See `pilot-clinic.md`. The account `pnpm db:seed` creates
 has a password written in that file's source, so it is for development only.
 
-**No email provider**, so forgot-password is disabled and a locked-out user needs an
+**No reset email**, so forgot-password is disabled and a locked-out user needs an
 administrator.
 
 **Login timing is claimed as a control and asserted nowhere.** The source and the foundation

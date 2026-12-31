@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, Navigate } from 'react-router';
-import type { TemporaryPassword as Handover } from '@clinicai/api-client';
+import type { HandedOverSignIn } from '@clinicai/api-client';
 import {
   READ_ONLY_GRANTS,
   createClinicOwnerSchema,
@@ -11,21 +11,23 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Field } from '../../components/ui/Field';
-import { TemporaryPassword } from '../../components/ui/TemporaryPassword';
+import { useToast } from '../../components/ui/Toast';
 import { useTeamPasswords } from '../../lib/teamApi';
 import { zodResolver } from '../../lib/zodResolver';
 import { applyServerErrors } from '../clinics/useClinics';
 import { AccessFields, type AccessDraft } from './AccessFields';
+import { PasswordNotEmailed } from './PasswordNotEmailed';
 
 /** Adds somebody to the ClinicAI team, with what they may do decided before they first sign in. */
 export const AddMemberPage = () => {
   const { add } = useTeamPasswords();
+  const toast = useToast();
   const [access, setAccess] = useState<AccessDraft>({
     role: 'INTERNAL_ADMIN',
     grants: READ_ONLY_GRANTS,
   });
   const [failure, setFailure] = useState<string>();
-  const [created, setCreated] = useState<Handover>();
+  const [created, setCreated] = useState<HandedOverSignIn>();
   const [finished, setFinished] = useState(false);
   const { register, handleSubmit, setError, formState } = useForm<CreateClinicOwnerInput>({
     // The same two fields, with the same limits, for every sign-in.
@@ -37,13 +39,17 @@ export const AddMemberPage = () => {
   const submit = handleSubmit(async (input) => {
     setFailure(undefined);
     try {
-      setCreated(
-        await add({
-          ...input,
-          role: access.role,
-          grants: access.role === 'SUPER_ADMIN' ? {} : access.grants,
-        }),
-      );
+      const added = await add({
+        ...input,
+        role: access.role,
+        grants: access.role === 'SUPER_ADMIN' ? {} : access.grants,
+      });
+      if (added.delivery === 'EMAILED') {
+        toast.success(`${added.fullName} was added. Their sign-in was emailed to ${added.email}.`);
+        setFinished(true);
+      } else {
+        setCreated(added);
+      }
     } catch (caught) {
       setFailure(applyServerErrors(caught, setError));
     }
@@ -76,7 +82,7 @@ export const AddMemberPage = () => {
               label="Email address"
               type="email"
               autoComplete="off"
-              hint="They sign in with this."
+              hint="Their temporary password is emailed here. You get a confirmation email too."
               error={email?.type === 'server' ? email.message : email && 'Enter an email address.'}
               {...register('email')}
             />
@@ -97,8 +103,8 @@ export const AddMemberPage = () => {
         </div>
       </form>
       {created !== undefined && (
-        <TemporaryPassword
-          created={created}
+        <PasswordNotEmailed
+          handedOver={created}
           onClose={() => {
             setCreated(undefined);
             setFinished(true);

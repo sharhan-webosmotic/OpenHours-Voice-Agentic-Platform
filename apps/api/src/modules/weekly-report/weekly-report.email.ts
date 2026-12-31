@@ -1,4 +1,5 @@
 import { addDays } from '@clinicai/shared';
+import { escapeHtml } from '../../email/escape-html.js';
 import { LOGO_CID } from '../../email/logo.js';
 import type { ReportWeek, WeekFigures, WeeklyReport } from './weekly-report.figures.js';
 
@@ -17,14 +18,6 @@ import type { ReportWeek, WeekFigures, WeeklyReport } from './weekly-report.figu
  * style block fits it to a phone. SMALL ENOUGH TO READ WITHOUT SCROLLING: few lines with
  * room around them, rather than many lines close together. Totals only: nothing names a patient.
  */
-
-const escapeHtml = (value: string): string =>
-  value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 
 const indian = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 

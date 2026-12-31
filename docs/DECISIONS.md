@@ -56,6 +56,22 @@ token-by-email flow is built until a provider is chosen and approved.
 **Why:** every email-based flow needs a deliverable, monitored provider, and building one
 against a provider that does not exist yet means building it twice.
 
+**AMENDED 2026-12-31, for the ClinicAI team only, with the product owner.** The mailbox of D-048
+exists, so a person added on the Team page is emailed their temporary password, and so is an
+internal admin given a new one. Once it is emailed it is not shown to anybody, the super admin
+included. If there is no mailbox, or the email fails, the person is still added and the password is
+shown once, as before. The first sign-in still replaces it. It is sent after the change is saved,
+and neither the address nor the password is logged. There is still no reset link and no invite
+link. **A clinic's owner is not emailed:** their password is still shown once and handed over.
+
+**The super admin is emailed too,** each time, saying who was added or given a new password from
+their account, without the password. It is sent even when the first email fails, so a super admin
+whose login is used by somebody else finds out. It is a notice after the fact, not a second step
+before it.
+
+**The risk accepted:** the email holds a working password until that first sign-in, so a mailbox
+somebody else can read is a way in until then.
+
 ---
 
 ## D-004 One Sarvam agent per clinic, with a per-clinic tool secret
@@ -1756,10 +1772,8 @@ names none refuses them, so a new endpoint nobody thought about is closed to the
 and write, so that the doctors and services sections can be given. Until now no internal admin could
 change them. A person still needs the tick.
 
-**Passwords are as in D-003:** the temporary password is shown once to the super admin, who hands it
-over. The product owner wants it emailed to the person and not shown at all. That is not built, and
-needs its own approval, because it sends real mail and changes D-003. A super admin can give an
-internal admin a new temporary password. Another super admin's is reset only with
+**Passwords are as in D-003, amended:** the temporary password is emailed to the person, and is shown
+to the super admin only when it cannot be. A super admin can give an internal admin a new one. Another super admin's is reset only with
 `pnpm reset-password`, so that nobody can sign in here as an equal and leave the wrong name in the
 trail.
 
