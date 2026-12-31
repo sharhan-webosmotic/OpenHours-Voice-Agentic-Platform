@@ -34,7 +34,7 @@ export const Card = ({
       // The card radius, a hairline at 90% of the chrome border, and the card shadow.
       // Every screen's cards share it, so none can drift.
       'rounded-card border border-border-chrome/70 bg-surface shadow-card',
-      padded && 'p-6',
+      padded && 'p-6 max-sm:p-4',
       className,
     )}
   >

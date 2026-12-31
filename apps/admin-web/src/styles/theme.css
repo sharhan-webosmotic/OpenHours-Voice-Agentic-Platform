@@ -95,3 +95,27 @@
  */
 @custom-variant fit (@media (width >= 80rem) and (height >= 36rem));
 @custom-variant fit-short (@media (width >= 80rem) and (height >= 36rem) and (height < 52rem));
+
+/*
+ * Every screen and device (2026-12-31). `touch` is a phone's width, or any screen worked with a
+ * finger: a tablet is as wide as a laptop and still needs targets of 40px. `short` is a phone held
+ * sideways, where a dialog's own header and footer would otherwise take most of the height.
+ */
+@custom-variant touch {
+  @media (width < 48rem), (pointer: coarse) {
+    @slot;
+  }
+}
+@custom-variant short (@media (height < 30rem));
+
+/*
+ * An iPhone zooms the whole page in when a field with text under 16px takes the focus, and leaves
+ * it zoomed. Outside the layers, so it wins over a field's own text size.
+ */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}
