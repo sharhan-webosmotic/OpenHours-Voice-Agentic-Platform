@@ -21,6 +21,7 @@ export const DoctorsPanel = ({
       clinicId={clinic.organisation.id}
       doctors={clinic.doctors}
       services={clinic.services}
+      clinicHours={clinic.hours}
     />
   </SettingsCard>
 );

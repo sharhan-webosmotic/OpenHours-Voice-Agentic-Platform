@@ -5,7 +5,8 @@ import { Field } from '../../../components/ui/Field';
 import { useDoctorHoursQuery } from '../../../lib/clinicDashboardApi';
 import { DoctorForm } from '../dashboard/DoctorForm';
 import { SavedLine } from './SavedLine';
-import { useClinicHoursFor, type useDoctorLine } from './useDoctorLine';
+import { useClinicHoursFor } from '../useClinicHoursFor';
+import type { useDoctorLine } from './useDoctorLine';
 import { hoursText } from './weekRows';
 
 /** When a doctor works, or that they cannot be booked because nobody has said. */
@@ -17,7 +18,7 @@ const WorkingHours = ({
   readonly doctorId: string;
 }) => {
   const { data } = useDoctorHoursQuery({ clinicId: clinic.organisation.id, doctorId });
-  const hours = useClinicHoursFor(clinic);
+  const hours = useClinicHoursFor(clinic.organisation.id, clinic.hours);
 
   if (data === undefined) {
     return null;
@@ -34,7 +35,7 @@ const WorkingHours = ({
           type="button"
           disabled={hours.busy}
           onClick={() => void hours.give(doctorId).catch(() => undefined)}
-          className="min-h-8 font-semibold text-accent-strong underline"
+          className="min-h-8 touch:min-h-10 font-semibold text-accent-strong underline"
         >
           Use the clinic&apos;s hours
         </button>
@@ -113,6 +114,7 @@ export const DoctorLines = ({
           clinicId={clinic.organisation.id}
           doctor={editing}
           services={clinic.services}
+          clinicHours={clinic.hours}
           onClose={close}
           onSaved={close}
         />
