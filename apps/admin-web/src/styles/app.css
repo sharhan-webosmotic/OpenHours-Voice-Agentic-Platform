@@ -1,33 +1,37 @@
 /**
  * The admin console's entry stylesheet.
  *
- * Identical to the clinic dashboard's but for the four values below: the three accent
- * tokens and the brand gradient. That is the whole of "only the accent colour and the logo
- * differ": the logo takes its colour from
- * `--ca-color-accent` through `currentColor`, so changing the accent changes the logo too
- * and there is no second asset to keep in step.
+ * The clinic dashboard's design system with a violet accent: the same surfaces, greys, status
+ * colours, radii and shadows (D-009, each application holds its own copy), so the two read as
+ * one product and the accent says which one you are in.
  *
- * The violet is the prototype's `--ca-violet-500`. Its darker companion is the one invented
- * colour in the token file: the prototype never built this console, so there was no violet
- * hover state to copy, and it was derived by applying the blue pair's own delta to the
- * violet so both accents behave identically on hover. See src/styles/tokens.css.
+ * THE FILL IS VIOLET 600, NOT 500 (2026-12-29). White button text on the prototype's 500
+ * measures 3.9:1, under the 4.5:1 that WCAG AA asks of text this size. On 600 it measures
+ * 5.2:1. The 500 is kept for the focus ring and the brand gradient, where no small text sits.
  */
 
 @import '@fontsource-variable/inter';
 @import './theme.css';
 
 :root {
-  --ca-color-accent: var(--ca-violet-500);
-  --ca-color-accent-strong: var(--ca-violet-600);
+  --ca-color-accent: var(--ca-violet-600);
+  --ca-color-accent-strong: var(--ca-violet-700);
+  /** Derived from the primitive, so changing the accent cannot leave the ring behind. */
+  --ca-color-accent-ring: color-mix(in srgb, var(--ca-violet-500) 32%, transparent);
+  --ca-color-accent-surface: var(--ca-violet-050);
+  --ca-color-accent-surface-soft: var(--ca-violet-025);
+  --ca-color-accent-contrast: var(--ca-violet-100);
+
+  --ca-shadow-accent: 0 1px 2px color-mix(in srgb, var(--ca-violet-600) 30%, transparent);
+  --ca-shadow-accent-strong: 0 2px 8px color-mix(in srgb, var(--ca-violet-700) 32%, transparent);
+
   /**
-   * Derived from the accent primitive rather than written out again.
-   *
-   * This was `rgba(53, 106, 230, 0.2)`, which is `--ca-blue-500` spelled in decimal, so
-   * changing the accent left the focus ring on the old hue, and it was the one raw colour
-   * outside tokens.css despite that file calling itself the only place one appears.
-   * Review finding M4.
+   * Darker than the shared palette, which measures 4.0:1 for a green label on its tint, 4.1:1
+   * for amber and 3.1:1 for table headings. These measure 4.8:1, over the 4.5:1 of WCAG AA.
    */
-  --ca-color-accent-ring: color-mix(in srgb, var(--ca-violet-500) 20%, transparent);
+  --ca-color-success: #357730;
+  --ca-color-warning: #975b0d;
+  --ca-color-text-subtle: #6a7280;
 
   /**
    * The sign-in panel's gradient. A fourth per-application value, alongside the three

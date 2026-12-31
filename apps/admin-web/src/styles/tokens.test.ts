@@ -140,5 +140,7 @@ describe('the colour classes the screens use', () => {
 
   it('read a theme with colours in it, so the check is not vacuous', () => {
     expect(definedColours().has('accent')).toBe(true);
+    expect(definedColours().has('accent-surface')).toBe(true);
+    expect(definedColours().has('scrim')).toBe(true);
   });
 });
