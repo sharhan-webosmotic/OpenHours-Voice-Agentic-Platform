@@ -1,3 +1,4 @@
+import { Alert } from './Alert';
 import { CopyButton } from './CopyButton';
 import { LeaveGuard } from './LeaveGuard';
 import { ShownOnceDialog } from './ShownOnceDialog';
@@ -5,6 +6,7 @@ import { ShownOnceDialog } from './ShownOnceDialog';
 /** A person's temporary password, on the one screen that ever shows it (D-003). */
 export const TemporaryPassword = ({
   created,
+  notEmailed,
   onClose,
 }: {
   readonly created: {
@@ -12,6 +14,8 @@ export const TemporaryPassword = ({
     readonly email: string;
     readonly temporaryPassword: string;
   };
+  /** Why it is on the screen, for a password that is normally emailed. */
+  readonly notEmailed?: string;
   readonly onClose: () => void;
 }) => (
   <>
@@ -26,6 +30,7 @@ export const TemporaryPassword = ({
       reminder="Copy it first, then tick the box. It cannot be shown again."
       onClose={onClose}
     >
+      {notEmailed !== undefined && <Alert kind="warning">{notEmailed}</Alert>}
       <p className="m-0 text-muted text-sm leading-relaxed">
         Shown once. Give it to {created.email} on a call or in person, not in a chat or an email.
         They choose their own the first time they sign in.

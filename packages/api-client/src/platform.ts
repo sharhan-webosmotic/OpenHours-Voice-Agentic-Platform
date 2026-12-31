@@ -90,10 +90,12 @@ export type TeamMemberView = {
   readonly lastSignInAt: string | null;
 };
 
-/** A sign-in with its temporary password, which the API answers with once and cannot repeat. */
-export type TemporaryPassword = {
+/** A sign-in that was just made, or given a new password, and how the person was told. */
+export type HandedOverSignIn = {
   readonly userId: string;
   readonly fullName: string;
   readonly email: string;
-  readonly temporaryPassword: string;
+  readonly delivery: 'EMAILED' | 'NOT_CONFIGURED' | 'FAILED';
+  /** Null once it has been emailed. Otherwise answered with once, and cannot be repeated. */
+  readonly temporaryPassword: string | null;
 };

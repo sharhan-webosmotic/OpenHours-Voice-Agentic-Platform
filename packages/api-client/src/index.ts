@@ -133,8 +133,8 @@ export {
   type ActivityPage,
   type ClinicFigures,
   type FigureRange,
+  type HandedOverSignIn,
   type PlatformAgent,
   type PlatformAgents,
   type TeamMemberView,
-  type TemporaryPassword,
 } from './platform.js';
