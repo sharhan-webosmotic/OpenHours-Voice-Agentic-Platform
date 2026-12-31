@@ -65,3 +65,15 @@ export const lockDeviceInstall = async (
 export const lockClinicAiHours = async (db: TenantDb, organisationId: string): Promise<void> => {
   await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`clinic_ai_hours:${organisationId}`}, 0))`;
 };
+
+/**
+ * Holds the ClinicAI team for the rest of the transaction (D-050).
+ *
+ * Two super admins removing each other at the same moment would each see the other still in place,
+ * and leave nobody who can sign in to give access back. Holding this makes the second wait, and
+ * find that it is no longer a super admin. Same rules and the same reason for raw SQL as
+ * `lockDoctorTimeline`.
+ */
+export const lockPlatformTeam = async (db: TenantDb): Promise<void> => {
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('platform_team', 0))`;
+};

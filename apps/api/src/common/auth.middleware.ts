@@ -1,8 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
+import { isPlatformRole } from '@clinicai/shared';
 import { ForbiddenError, PasswordChangeRequiredError, UnauthorizedError } from './errors.js';
 import { getContext, runWithContext } from './request-context.js';
 import { verifyAccessToken } from '../modules/auth/auth.tokens.js';
 import { authenticateDevice } from '../modules/devices/devices.service.js';
+import { currentAdminGrants } from '../modules/team/platform-access.js';
 
 /**
  * Authentication middleware.
@@ -10,6 +12,10 @@ import { authenticateDevice } from '../modules/devices/devices.service.js';
  * The verified token is the ONLY source of organisation and role (root CLAUDE.md
  * rule 2). Both are put into the request context here and nowhere else, so no handler
  * can be influenced by a header, query or body.
+ *
+ * THE PLATFORM TEAM IS LOOKED UP AS WELL, on every request (D-050). Their token reaches every
+ * clinic, so access a super admin has taken away must end now and not when the token expires.
+ * Clinic roles are not looked up: theirs ends at the next refresh, as before.
  */
 
 const bearerToken = (header: unknown): string | undefined => {
@@ -31,7 +37,10 @@ export const requireAuth = (req: Request, _res: Response, next: NextFunction): v
   }
 
   verifyAccessToken(token)
-    .then((claims) => {
+    .then(async (claims) => {
+      const adminGrants = isPlatformRole(claims.role)
+        ? await currentAdminGrants(claims.userId, claims.role)
+        : undefined;
       const existing = getContext();
       if (existing === undefined) {
         next(new Error('requireAuth used without requestContextMiddleware'));
@@ -46,6 +55,7 @@ export const requireAuth = (req: Request, _res: Response, next: NextFunction): v
           userId: claims.userId,
           role: claims.role,
           mustChangePassword: claims.mustChangePassword,
+          ...(adminGrants === undefined ? {} : { adminGrants }),
           ...(claims.organisationId === null ? {} : { organisationId: claims.organisationId }),
         },
         () => {

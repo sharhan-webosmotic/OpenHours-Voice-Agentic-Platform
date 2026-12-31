@@ -59,6 +59,7 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
  * field anywhere shares one of these names.
  */
 export const JSON_FIELDS: ReadonlySet<string> = new Set([
+  'adminGrants',
   'config',
   'metadata',
   'payload',
