@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidV7 } from '../src/common/uuid.js';
-import { overview, windowFor } from '../src/modules/analytics/analytics.service.js';
+import { figures, overview, windowFor } from '../src/modules/analytics/analytics.service.js';
 import type { Principal } from '../src/common/permissions.js';
 import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
@@ -205,6 +205,104 @@ describe('the window', () => {
     expect(window.days).toEqual(['2026-11-01', '2026-11-02', '2026-11-03']);
     expect(window.previousFrom.toISOString()).toBe('2026-09-30T18:30:00.000Z');
     expect(window.previousTo.toISOString()).toBe('2026-10-03T18:30:00.000Z');
+  });
+});
+
+describe('the totals the platform team reads', () => {
+  const superAdmin: Principal = {
+    userId: uuidV7(),
+    role: 'SUPER_ADMIN',
+    organisationId: undefined,
+  };
+
+  it('counts bookings by when they were made, and who made them', async () => {
+    const result = await figures(superAdmin, clinic.organisationId, '7d', NOW);
+
+    // The overview's own figures: four answered, and three AI bookings, the moved one once.
+    expect(result.callsAnswered).toBe(4);
+    expect(result.bookedByAi).toBe(3);
+    // The dashboard booking of 2 Nov. The move on the same day is not a new booking.
+    expect(result.bookedByStaff).toBe(1);
+  });
+
+  it('counts visits by the day of the visit, and patients by when they were added', async () => {
+    await asPlatform(ownerClient(), async (tx) => {
+      const visit = (day: string, hour: number, status: 'COMPLETED' | 'CANCELLED' | 'NO_SHOW') =>
+        tx.appointment.create({
+          data: {
+            id: uuidV7(),
+            organisationId: other.organisationId,
+            patientId: other.ids.patients ?? '',
+            doctorId: other.ids.doctors ?? '',
+            serviceId: other.ids.services ?? '',
+            startAt: at(day, hour),
+            endAt: new Date(at(day, hour).getTime() + 30 * 60_000),
+            status,
+            source: 'DASHBOARD',
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            ...(status === 'CANCELLED' ? { cancelledAt: at(day, hour) } : {}),
+          },
+        });
+      const patient = (createdAt: Date, deletedAt: Date | null = null) =>
+        tx.patient.create({
+          data: {
+            id: uuidV7(),
+            organisationId: other.organisationId,
+            fullName: 'Figures Synthetic',
+            phone: '+919812300003',
+            createdAt,
+            deletedAt,
+          },
+        });
+
+      // In the week: two completed, one cancelled, one who did not come. Before it: one completed.
+      await visit('2026-10-28', 10, 'COMPLETED');
+      await visit('2026-11-03', 11, 'COMPLETED');
+      await visit('2026-11-01', 10, 'CANCELLED');
+      await visit('2026-11-02', 10, 'NO_SHOW');
+      await visit('2026-10-27', 10, 'COMPLETED');
+      // Two added in the week, one of them deleted since, and one added before it.
+      await patient(at('2026-10-30'));
+      await patient(at('2026-10-31'), at('2026-11-01'));
+      await patient(at('2026-10-20'));
+    });
+
+    expect(await figures(superAdmin, other.organisationId, '7d', NOW)).toEqual({
+      range: '7d',
+      callsAnswered: 5,
+      bookedByAi: 0,
+      bookedByStaff: 0,
+      visitsCompleted: 2,
+      cancelled: 1,
+      noShows: 1,
+      newPatients: 1,
+    });
+    // Thirty days ending 3 Nov start on 5 Oct, so they take in the visit and the patient before.
+    const month = await figures(superAdmin, other.organisationId, '30d', NOW);
+    expect(month.visitsCompleted).toBe(3);
+    expect(month.newPatients).toBe(2);
+  });
+
+  it('answers a clinic owner about their own clinic, and no other', async () => {
+    expect((await figures(owner, undefined, '7d', NOW)).callsAnswered).toBe(4);
+    await expect(figures(owner, other.organisationId, '7d', NOW)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('counts nothing for a doctor whose login is linked to no doctor', async () => {
+    const doctor: Principal = {
+      userId: uuidV7(),
+      role: 'DOCTOR',
+      organisationId: clinic.organisationId,
+    };
+
+    expect(await figures(doctor, undefined, '7d', NOW)).toMatchObject({
+      callsAnswered: 0,
+      bookedByAi: 0,
+      bookedByStaff: 0,
+      newPatients: 0,
+    });
   });
 });
 

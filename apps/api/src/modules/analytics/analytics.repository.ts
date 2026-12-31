@@ -116,6 +116,23 @@ export const countAppointmentsVisiting = async (
   return { byAgent, total };
 };
 
+/** Patients registered in `[from, to)`. For a doctor, only those with an appointment with them. */
+export const countNewPatients = async (
+  db: TenantDb,
+  organisationId: string,
+  from: Date,
+  to: Date,
+  doctorId: string | undefined,
+): Promise<number> =>
+  db.patient.count({
+    where: {
+      organisationId,
+      deletedAt: null,
+      createdAt: { gte: from, lt: to },
+      ...(doctorId === undefined ? {} : { appointments: { some: { doctorId } } }),
+    },
+  });
+
 export type CallFact = {
   readonly at: Date;
   readonly status: string;

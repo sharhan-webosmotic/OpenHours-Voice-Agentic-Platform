@@ -23,6 +23,33 @@ export const overviewQuerySchema = z.object({
 
 export type OverviewQuery = z.infer<typeof overviewQuerySchema>;
 
+export const FIGURE_RANGES = ['7d', '30d'] as const;
+
+export type FigureRange = (typeof FIGURE_RANGES)[number];
+
+export const figuresQuerySchema = z.object({
+  range: z.enum(FIGURE_RANGES).default('7d'),
+  organisationId: z.uuid().optional(),
+});
+
+export type FiguresQuery = z.infer<typeof figuresQuerySchema>;
+
+const total = z.number().int().nonnegative();
+
+/** A clinic's totals for a period, for the platform team. Counts only, and no money (D-031). */
+export const figuresResponseSchema = z.object({
+  range: z.enum(FIGURE_RANGES),
+  callsAnswered: total,
+  bookedByAi: total,
+  bookedByStaff: total,
+  visitsCompleted: total,
+  cancelled: total,
+  noShows: total,
+  newPatients: total,
+});
+
+export type Figures = Readonly<z.infer<typeof figuresResponseSchema>>;
+
 const metric = z.object({
   value: z.number().int().nonnegative(),
   /** The same measure over the equal period immediately before, for the delta. */
