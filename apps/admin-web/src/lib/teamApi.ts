@@ -21,6 +21,10 @@ const teamEndpoints = api.injectEndpoints({
       }),
       invalidatesTags: ['Team'],
     }),
+    deleteTeamMember: build.mutation<void, string>({
+      query: (userId) => ({ path: `${PLATFORM_PATHS.team}/${userId}`, method: 'DELETE' }),
+      invalidatesTags: ['Team'],
+    }),
     addTeamMember: build.mutation<HandedOverSignIn, NewTeamMemberInput>({
       query: (body) => ({ path: PLATFORM_PATHS.team, method: 'POST', body }),
       invalidatesTags: ['Team'],
@@ -32,7 +36,8 @@ const teamEndpoints = api.injectEndpoints({
   }),
 });
 
-export const { useTeamQuery, useChangeTeamMemberMutation } = teamEndpoints;
+export const { useTeamQuery, useChangeTeamMemberMutation, useDeleteTeamMemberMutation } =
+  teamEndpoints;
 
 /**
  * The two calls that answer with a password, when it could not be emailed.
