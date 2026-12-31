@@ -42,11 +42,15 @@ export const api = createApi({
   keepUnusedDataFor: 30,
 
   /**
-   * No refetch on window focus, which is what the TanStack Query configuration also chose.
+   * Read again when a screen opens on something older than five seconds, and when the window
+   * regains focus (2026-12-31).
    *
-   * Turning it on means every tab switch refetches every mounted query. Clinic configuration
-   * is edited by one person at a time, so there is nothing for that to catch.
+   * A clinic is not edited by one person at a time: its owner changes the same hours, services and
+   * doctors on the clinic dashboard, and the AI receptionist books into it. Both used to stay
+   * hidden here until the page was reloaded, and saving the old week put it back over the new one.
+   * The focus half works only because `app/store.ts` calls `setupListeners`.
    */
-  refetchOnFocus: false,
+  refetchOnMountOrArgChange: 5,
+  refetchOnFocus: true,
   refetchOnReconnect: true,
 });

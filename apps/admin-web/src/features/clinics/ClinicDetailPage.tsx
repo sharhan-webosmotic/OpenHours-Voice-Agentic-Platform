@@ -110,6 +110,16 @@ const SectionBody = ({
   }
 };
 
+/**
+ * Reads the clinic again when a section opens (2026-12-31). Moving between sections keeps this page
+ * open, so nothing else would, and the clinic may have changed on its own dashboard meanwhile. What
+ * is known already stays on screen until the answer arrives.
+ */
+const ReadAgain = ({ clinicId }: { readonly clinicId: string }) => {
+  useClinic(clinicId);
+  return null;
+};
+
 export const ClinicDetailPage = () => {
   const { clinicId = '', section: slug } = useParams<{ clinicId: string; section: string }>();
   const { data, currentData, error, refetch, isFetching, isError } = useClinic(clinicId);
@@ -141,18 +151,16 @@ export const ClinicDetailPage = () => {
   const status = STATUS_BADGE[organisation.status];
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-4">
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
         <span className="max-sm:hidden">
-          <Avatar name={organisation.name} size="lg" />
+          <Avatar name={organisation.name} />
         </span>
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="m-0 font-bold text-2xl text-default tracking-[-0.5px]">
-              {organisation.name}
-            </h1>
-            <Badge kind={status.kind}>{status.text}</Badge>
-          </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="m-0 font-bold text-default text-xl tracking-[-0.4px]">
+            {organisation.name}
+          </h1>
+          <Badge kind={status.kind}>{status.text}</Badge>
           <p className="m-0 text-muted text-sm">
             {organisation.clinicPhone ?? 'No phone number recorded'}
           </p>
@@ -160,6 +168,8 @@ export const ClinicDetailPage = () => {
       </div>
 
       <ClinicTabs clinicId={clinicId} readiness={clinic.readiness} current={section?.slug} />
+
+      <ReadAgain key={`${clinicId}/${slug ?? ''}`} clinicId={clinicId} />
 
       <div className="min-w-0">
         {section === undefined ? (
