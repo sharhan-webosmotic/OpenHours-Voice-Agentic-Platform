@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { EVERY_GRANT, READ_ONLY_GRANTS, type AdminGrants, type TeamRole } from '@clinicai/shared';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/common/passwords.js';
 import { uuidV7 } from '../src/common/uuid.js';
+import type { Mailer, OutgoingEmail } from '../src/email/mailer.js';
 import { jsonBody, problemBody } from '../src/test-support/http.js';
 import { asPlatform, disconnectAll, ownerClient } from './support/db.js';
 import { createOrganisationGraph, type OrganisationGraph } from './support/fixtures.js';
@@ -16,6 +17,47 @@ import { SARVAM_MAPPING_BODY, uniquePhone, uniqueSuffix } from './support/clinic
  * `declared-permissions-are-enforced.test.ts`. Here: who may run the team, how fast a change
  * applies, what a person who was not given a section is told, and the routes with two answers.
  */
+
+/** Keeps what it is given and sends nothing, so a test can read the password as the person would. */
+const mailbox = vi.hoisted(() => ({
+  configured: true,
+  refuses: '',
+  sent: [] as OutgoingEmail[],
+}));
+
+vi.mock('../src/email/mailer.js', () => ({
+  createMailer: (): Mailer => ({
+    get configured() {
+      return mailbox.configured;
+    },
+    send: (email) => {
+      if (mailbox.refuses !== '' && email.to[0]?.startsWith(mailbox.refuses) === true) {
+        return Promise.reject(new Error('refused'));
+      }
+      mailbox.sent.push(email);
+      return Promise.resolve();
+    },
+  }),
+}));
+
+beforeEach(() => {
+  Object.assign(mailbox, { configured: true, refuses: '', sent: [] });
+});
+
+/**
+ * The password out of the email to this person. The only other one is the super admin's
+ * confirmation, which has to be without it.
+ */
+const emailedPassword = (email: string): string => {
+  expect(mailbox.sent.map(({ to }) => to)).toEqual([[email], [superAdmin.email]]);
+  const [invitation, confirmation] = mailbox.sent;
+  const password = /Temporary password: (\S+)/.exec(invitation?.text ?? '')?.[1] ?? '';
+
+  expect(password).not.toBe('');
+  expect(confirmation?.text).toContain(email);
+  expect(JSON.stringify(confirmation)).not.toContain(password);
+  return password;
+};
 
 const PASSWORD = 'correct-horse-battery-staple';
 const NEW_PASSWORD = 'a-password-of-my-own-choosing';
@@ -34,7 +76,8 @@ type Member = {
 type Handover = {
   readonly userId: string;
   readonly email: string;
-  readonly temporaryPassword: string;
+  readonly delivery: string;
+  readonly temporaryPassword: string | null;
 };
 
 let passwordHash: string;
@@ -137,7 +180,7 @@ describe('the team list', () => {
 });
 
 describe('adding a person', () => {
-  it('hands over a password once, which has to be replaced, and gives only what was ticked', async () => {
+  it('emails a password, which has to be replaced, and gives only what was ticked', async () => {
     const email = `team.new.${uniqueSuffix()}@test.invalid`;
     const grants = { clinics: ['read'], hours: ['read', 'update'] };
     const added = await as(superToken).post(TEAM, {
@@ -149,7 +192,11 @@ describe('adding a person', () => {
 
     expect(added.status).toBe(201);
     expect(added.headers['cache-control']).toBe('no-store');
-    const { userId, temporaryPassword } = jsonBody<Handover>(added);
+    const { userId, delivery, temporaryPassword: returned } = jsonBody<Handover>(added);
+    const temporaryPassword = emailedPassword(email);
+    // Emailed, so not even the super admin who added them sees it.
+    expect({ delivery, returned }).toEqual({ delivery: 'EMAILED', returned: null });
+    expect(JSON.stringify(added.body)).not.toContain(temporaryPassword);
 
     const held = as(await tokenOf(email, temporaryPassword));
     expect((await held.get('/api/v1/organisations')).status).toBe(403);
@@ -181,6 +228,32 @@ describe('adding a person', () => {
     expect(JSON.stringify(row)).not.toContain(email);
     expect(JSON.stringify(row)).not.toContain(temporaryPassword);
   });
+
+  it.each([
+    ['NOT_CONFIGURED', { configured: false }],
+    ['FAILED', { refuses: 'team.new.' }],
+  ])(
+    'still adds them when the email is %s, and hands the password back',
+    async (delivery, state) => {
+      Object.assign(mailbox, state);
+      const email = `team.new.${uniqueSuffix()}@test.invalid`;
+      const added = await as(superToken).post(TEAM, {
+        fullName: 'New Person',
+        email,
+        role: 'INTERNAL_ADMIN',
+        grants: {},
+      });
+
+      expect(added.status).toBe(201);
+      const handover = jsonBody<Handover>(added);
+      expect(handover.delivery).toBe(delivery);
+      expect((await signIn(email, handover.temporaryPassword ?? '')).status).toBe(200);
+      // A refused address is not a way to add somebody without the super admin hearing of it.
+      expect(mailbox.sent.map(({ to }) => to)).toEqual(
+        delivery === 'FAILED' ? [[superAdmin.email]] : [],
+      );
+    },
+  );
 
   it('refuses an email that already signs in somewhere', async () => {
     const response = await as(superToken).post(TEAM, {
@@ -284,7 +357,8 @@ describe('a new temporary password', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
-    const { temporaryPassword } = jsonBody<Handover>(response);
+    expect(jsonBody<Handover>(response).temporaryPassword).toBeNull();
+    const temporaryPassword = emailedPassword(email);
     expect((await signIn(email)).status).toBe(401);
     expect(
       jsonBody<{ mustChangePassword: boolean }>(await signIn(email, temporaryPassword))

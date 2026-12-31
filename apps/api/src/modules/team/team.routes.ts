@@ -8,6 +8,7 @@ import {
 import { currentPrincipal } from '../../common/permissions.js';
 import { registerRoute } from '../../common/route-registry.js';
 import { validate, validatedData } from '../../common/validate.js';
+import { createMailer, type Mailer } from '../../email/mailer.js';
 import * as schemas from './team.schemas.js';
 import * as service from './team.service.js';
 import type { TeamMember } from './team.repository.js';
@@ -47,9 +48,9 @@ registerRoute({
 registerRoute({
   method: 'post',
   path: `${BASE}/team`,
-  summary: 'Add a person to the team, with a temporary password shown once',
+  summary: 'Add a person to the team and email them a temporary password',
   body: schemas.newTeamMemberSchema,
-  response: schemas.temporaryPasswordResponseSchema,
+  response: schemas.handedOverResponseSchema,
   permission: 'platform_users:write',
   phiSensitive: false,
   auditAction: 'platform_user.created',
@@ -69,9 +70,9 @@ registerRoute({
 registerRoute({
   method: 'post',
   path: `${BASE}/team/:userId/password`,
-  summary: 'Give an internal admin a new temporary password, shown once',
+  summary: 'Email an internal admin a new temporary password',
   params: schemas.memberParamsSchema,
-  response: schemas.temporaryPasswordResponseSchema,
+  response: schemas.handedOverResponseSchema,
   permission: 'platform_users:write',
   phiSensitive: false,
   auditAction: 'platform_user.password_reset',
@@ -88,7 +89,7 @@ const presentMember = (member: TeamMember) => ({
   lastSignInAt: member.lastLoginAt?.toISOString() ?? null,
 });
 
-export const teamRouter = (): Router => {
+export const teamRouter = (mailer: Mailer = createMailer()): Router => {
   const router = Router();
 
   router.get('/me/permissions', ...AUTHENTICATED, (_req: Request, res: Response) => {
@@ -110,7 +111,7 @@ export const teamRouter = (): Router => {
     validate({ body: schemas.newTeamMemberSchema }),
     async (req: Request, res: Response) => {
       const { body } = validatedData<unknown, unknown, NewTeamMemberInput>(req);
-      const added = await service.addTeamMember(currentPrincipal(), body);
+      const added = await service.addTeamMember(currentPrincipal(), body, mailer);
 
       res.set('Cache-Control', 'no-store');
       res.status(201).json(added);
@@ -137,7 +138,7 @@ export const teamRouter = (): Router => {
     validate({ params: schemas.memberParamsSchema }),
     async (req: Request, res: Response) => {
       const { params } = validatedData<schemas.MemberParams>(req);
-      const reset = await service.resetMemberPassword(currentPrincipal(), params.userId);
+      const reset = await service.resetMemberPassword(currentPrincipal(), params.userId, mailer);
 
       res.set('Cache-Control', 'no-store');
       res.status(200).json(reset);

@@ -24,9 +24,11 @@ export const teamResponseSchema = z.object({
   ),
 });
 
-export const temporaryPasswordResponseSchema = z.object({
+export const handedOverResponseSchema = z.object({
   userId: z.string(),
   fullName: z.string(),
   email: z.string(),
-  temporaryPassword: z.string(),
+  delivery: z.enum(['EMAILED', 'NOT_CONFIGURED', 'FAILED']),
+  /** Null once it has been emailed. */
+  temporaryPassword: z.string().nullable(),
 });

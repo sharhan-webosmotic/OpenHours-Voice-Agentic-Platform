@@ -3,12 +3,15 @@ import { ConflictError, NotFoundError, UnauthorizedError } from '../../common/er
 import { logger } from '../../common/logger.js';
 import { hashPassword } from '../../common/passwords.js';
 import { requirePermission, type Principal } from '../../common/permissions.js';
+import { config } from '../../config.js';
 import { lockPlatformTeam } from '../../db/advisory-lock.js';
 import { asSystem, type TenantDb } from '../../db/tenant-client.js';
+import type { Mailer, OutgoingEmail } from '../../email/mailer.js';
 import { record } from '../audit/audit.service.js';
 import { revokeAllTokensForUser } from '../auth/auth.repository.js';
 import { temporaryPassword } from '../clinic-users/temporary-password.js';
 import { uniqueViolationTarget } from '../organisations/organisations.repository.js';
+import { confirmationEmail, signInEmail, type PasswordReason } from './sign-in.email.js';
 import * as repository from './team.repository.js';
 
 /**
@@ -42,26 +45,88 @@ export const listTeam = async (principal: Principal): Promise<readonly repositor
 const sectionsOf = (grants: AdminGrants): string[] =>
   Object.entries(grants).flatMap(([area, actions]) => actions.map((action) => `${area}:${action}`));
 
-export type TemporaryPassword = {
-  readonly userId: string;
-  readonly fullName: string;
-  readonly email: string;
-  /** Returned to the caller exactly once. Stored only as an argon2 hash, never logged. */
-  readonly temporaryPassword: string;
+type Login = { readonly userId: string; readonly fullName: string; readonly email: string };
+
+/** A login that was saved, and the super admin who did it. */
+type Saved = { readonly login: Login; readonly by: repository.TeamMember | null };
+
+export type HandedOver = Login & {
+  /** Whether they were emailed their sign-in details, and why not. */
+  readonly delivery: 'EMAILED' | 'NOT_CONFIGURED' | 'FAILED';
+  /**
+   * Null once it has been emailed: then only the person themselves has it. Otherwise returned to
+   * the caller exactly once. Stored only as an argon2 hash, never logged.
+   */
+  readonly temporaryPassword: string | null;
 };
 
-/** Adds a person with a temporary password shown once, which the first sign-in replaces (D-003). */
+/** One email, and whether it went. Never an error: what it is about has already been saved. */
+const sent = async (
+  mailer: Mailer,
+  email: OutgoingEmail,
+  about: { readonly memberId: string; readonly email: 'sign-in' | 'confirmation' },
+): Promise<boolean> => {
+  try {
+    await mailer.send(email);
+    logger.info(about, 'team email sent');
+    return true;
+  } catch (error) {
+    logger.warn({ ...about, err: error }, 'team email not sent');
+    return false;
+  }
+};
+
+/**
+ * Emails a person their temporary password, or gives it back to be handed over when that fails.
+ * Then tells the super admin what was done from their account, whichever way it went: an address
+ * that refuses the first email must not be a way to add somebody without them hearing of it.
+ *
+ * AFTER THE TRANSACTION, never inside it: a slow mail server would hold the team's lock, and an
+ * email cannot be rolled back.
+ */
+const handOver = async (
+  mailer: Mailer,
+  { login, by }: Saved,
+  password: string,
+  reason: PasswordReason,
+): Promise<HandedOver> => {
+  const memberId = login.userId;
+
+  if (!mailer.configured) {
+    logger.warn({ memberId }, 'team email not sent: no mailbox is configured');
+    return { ...login, delivery: 'NOT_CONFIGURED', temporaryPassword: password };
+  }
+
+  const emailed = await sent(
+    mailer,
+    signInEmail({ person: login, password, reason, signInUrl: config.ADMIN_WEB_URL }),
+    { memberId, email: 'sign-in' },
+  );
+  if (by !== null) {
+    await sent(mailer, confirmationEmail({ superAdmin: by, person: login, reason, emailed }), {
+      memberId,
+      email: 'confirmation',
+    });
+  }
+
+  return emailed
+    ? { ...login, delivery: 'EMAILED', temporaryPassword: null }
+    : { ...login, delivery: 'FAILED', temporaryPassword: password };
+};
+
+/** Adds a person and emails them a temporary password, which the first sign-in replaces (D-003). */
 export const addTeamMember = async (
   principal: Principal,
   input: NewTeamMemberInput,
-): Promise<TemporaryPassword> => {
+  mailer: Mailer,
+): Promise<HandedOver> => {
   requirePermission('platform_users', 'write', principal);
 
   const password = temporaryPassword();
   // Hashed before the transaction opens: argon2 at the pinned cost would otherwise hold it.
   const passwordHash = await hashPassword(password);
 
-  return asSystem('team.add', async (db) => {
+  const saved = await asSystem('team.add', async (db): Promise<Saved> => {
     let userId: string;
     try {
       userId = await repository.createMember(db, { ...input, passwordHash });
@@ -87,8 +152,13 @@ export const addTeamMember = async (
     });
     logger.info({ memberId: userId, memberRole: input.role }, 'platform user created');
 
-    return { userId, fullName: input.fullName, email: input.email, temporaryPassword: password };
+    return {
+      login: { userId, fullName: input.fullName, email: input.email },
+      by: await repository.findMember(db, principal.userId),
+    };
   });
+
+  return handOver(mailer, saved, password, 'added');
 };
 
 /**
@@ -169,23 +239,24 @@ export const changeTeamMember = async (
 };
 
 /**
- * Gives an internal admin a new temporary password, shown once, and ends their sessions.
+ * Emails an internal admin a new temporary password, and ends their sessions.
  *
- * NOT FOR ANOTHER SUPER ADMIN. Whoever sees the password could sign in as that person, with an
- * access equal to their own, and the trail would name the wrong one. That stays with
+ * NOT FOR ANOTHER SUPER ADMIN. When the email cannot be sent the caller sees the password, and could
+ * sign in as an equal, so the trail would name the wrong one. That stays with
  * `pnpm reset-password`, which needs the database's own credentials.
  */
 export const resetMemberPassword = async (
   principal: Principal,
   userId: string,
-): Promise<TemporaryPassword> => {
+  mailer: Mailer,
+): Promise<HandedOver> => {
   requirePermission('platform_users', 'write', principal);
   refuseSelf(principal, userId);
 
   const password = temporaryPassword();
   const passwordHash = await hashPassword(password);
 
-  return asSystem('team.reset-password', async (db) => {
+  const saved = await asSystem('team.reset-password', async (db): Promise<Saved> => {
     const member = await memberToChange(db, principal, userId);
 
     if (member.role === 'SUPER_ADMIN') {
@@ -213,10 +284,10 @@ export const resetMemberPassword = async (
     logger.info({ memberId: userId, sessionsEnded }, 'platform user password reset');
 
     return {
-      userId,
-      fullName: member.fullName,
-      email: member.email,
-      temporaryPassword: password,
+      login: { userId, fullName: member.fullName, email: member.email },
+      by: await repository.findMember(db, principal.userId),
     };
   });
+
+  return handOver(mailer, saved, password, 'reset');
 };
