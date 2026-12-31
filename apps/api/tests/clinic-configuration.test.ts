@@ -976,6 +976,8 @@ describe('the Sarvam mapping and its tool secret', () => {
     });
 
     expect(response.status).toBe(409);
+    // Says where the right name is, because nothing on the Connection page lists the versions.
+    expect(problemBody(response).detail).toMatch(/Master prompt page/);
   });
 });
 
