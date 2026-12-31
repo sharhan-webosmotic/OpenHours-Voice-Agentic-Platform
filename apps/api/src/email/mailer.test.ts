@@ -20,6 +20,18 @@ describe('the mailer (D-048)', () => {
     await expect(mailer.send(email)).resolves.toBeUndefined();
   });
 
+  it('says what went wrong without the address the mail server quotes', async () => {
+    // Nothing listens on port 1, so this fails on this machine and reaches no mail server.
+    const mailer = createMailer(
+      makeTestConfig({ REPORT_EMAIL_HOST: '127.0.0.1', REPORT_EMAIL_PORT: 1 }),
+    );
+
+    const failure = await mailer.send(email).catch((error: unknown) => error);
+
+    expect(String(failure)).toMatch(/the mail server did not take the email: E[A-Z]+/);
+    expect(String(failure)).not.toContain('test.invalid');
+  });
+
   it('takes a picture the message shows itself as well as a file', async () => {
     const mailer = createMailer(makeTestConfig({ REPORT_EMAIL_HOST: 'json' }));
 
