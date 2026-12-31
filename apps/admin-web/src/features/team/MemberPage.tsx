@@ -83,7 +83,10 @@ export const MemberPage = () => {
     return (
       <div className="flex flex-col items-start gap-4">
         <Alert kind="danger">That person was not found.</Alert>
-        <Link to="/team" className="font-semibold text-accent text-sm hover:underline">
+        <Link
+          to="/team"
+          className="inline-flex min-h-10 items-center font-semibold text-accent text-sm hover:underline"
+        >
           Back to the team
         </Link>
       </div>
@@ -93,7 +96,7 @@ export const MemberPage = () => {
   const self = member.userId === user?.id;
 
   return (
-    <div className="flex max-w-4xl flex-col gap-5">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="m-0 font-bold text-default text-xl tracking-[-0.4px]">

@@ -60,7 +60,7 @@ export const AddMemberPage = () => {
   }
 
   return (
-    <div className="flex max-w-4xl flex-col gap-5">
+    <div className="flex flex-col gap-5">
       <h1 className="m-0 font-bold text-default text-xl tracking-[-0.4px]">Add a person</h1>
       <form
         noValidate
@@ -97,7 +97,10 @@ export const AddMemberPage = () => {
           <Button type="submit" loading={formState.isSubmitting}>
             Add this person
           </Button>
-          <Link to="/team" className="font-semibold text-muted text-sm hover:underline">
+          <Link
+            to="/team"
+            className="inline-flex min-h-10 items-center font-semibold text-muted text-sm hover:underline"
+          >
             Cancel
           </Link>
         </div>

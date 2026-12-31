@@ -84,10 +84,13 @@ export const AgentRow = ({ agent }: { readonly agent: PlatformAgent }) => {
         </span>
       </Cell>
       <Cell>
-        <span className="whitespace-nowrap">
-          {STATE_WORDS[agent.state]}
-          {version !== null && `, version ${version}`}
-        </span>
+        {STATE_WORDS[agent.state]}
+        {version !== null && (
+          <>
+            {', '}
+            <span className="whitespace-nowrap">version {version}</span>
+          </>
+        )}
       </Cell>
       <Cell className="max-md:col-span-2">
         {clinic === null ? (
